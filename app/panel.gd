@@ -125,7 +125,7 @@ func chip(x: float,y: float,s: String,c: Color,widest := 130.0) -> float:
 func graph(id: int,y: float):
 	var middle := y+ROW/2.0
 	var x := lane_x(data.graph.lanes-1)+20
-	if id < data.first() or (data.live and id < 0):
+	if data.live and id < 0:
 		if data.head >= 0:
 			link(Vector2(lane_x(0),middle),Vector2(lane_x(0),y+ROW),0,true)
 		draw_circle(Vector2(lane_x(0),middle),6,Color("092644"))

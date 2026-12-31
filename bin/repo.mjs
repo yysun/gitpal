@@ -57,7 +57,7 @@ function labels(decoration) {
   return decoration.split(', ').flatMap(entry => {
     const ref = entry.replace(/^HEAD -> /, '')
     const match = kinds.find(([prefix]) => ref.startsWith(prefix))
-    if (!match || (match[1] === 'remote' && ref.endsWith('/HEAD'))) return []
+    if (!match || (match[1] === 'remote' && /^refs\/remotes\/[^/]+\/HEAD$/.test(ref))) return []
     return [{ name: ref.slice(match[0].length), kind: match[1] }]
   })
 }
@@ -78,14 +78,20 @@ function childrenFirst(commits) {
 }
 
 // Recent commits of every local branch, always including HEAD's newest 100.
+// Before the first commit on a branch there is no HEAD to add.
 function recent(run, head) {
   const found = new Map()
-  for (const range of [['-200', '--branches', head], ['-100', head]]) {
+  for (const range of head ? [['-200', '--branches', head], ['-100', head]] : [['-200', '--branches']]) {
     const log = run('log', ...range, '-z', '--no-show-signature', '--no-notes', '--decorate=full',
       '--no-patch', '--format=%H%x00%cs%x00%s%x00%an%x00%P%x00%D', '--').split('\0')
     for (let i = 0; i + 5 < log.length; i += 6) {
       const [oid, date, subject, author, parents, refs] = log.slice(i, i + 6)
-      if (!found.has(oid)) found.set(oid, { oid, date, subject, author, parents: parents.split(' ').filter(Boolean), refs: labels(refs) })
+      if (found.has(oid)) continue
+      const known = parents.split(' ').filter(Boolean)
+      // Git hides the parents where a shallow clone stops. Name one that is
+      // never listed, so the commit does not look like the first.
+      if (!known.length && refs.split(', ').includes('grafted')) known.push('shallow')
+      found.set(oid, { oid, date, subject, author, parents: known, refs: labels(refs) })
     }
   }
   return childrenFirst([...found.values()])
@@ -99,7 +105,7 @@ export function inspect(cwd, git = findGit(undefined, cwd), opening = true) {
   const unborn = header.startsWith('## No commits yet on ') || header.startsWith('## Initial commit on ')
   const branch = header.replace(/^## (No commits yet on |Initial commit on )?/, '').split('...')[0]
   const head = unborn ? '' : run('rev-parse', '--verify', 'HEAD^{commit}')
-  const commits = unborn ? [] : recent(run, head)
+  const commits = recent(run, head)
   const label = unborn ? branch + ' · unborn' :
     (branch === 'HEAD (no branch)' ? 'Detached HEAD' : branch) + ' · ' + head.slice(0, 10)
   const history = commits.map(c => c.oid.slice(0, 8) + '   ' + c.date + '   ' + c.subject + '   ·   ' + c.author).join('\n')

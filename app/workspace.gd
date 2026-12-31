@@ -231,7 +231,7 @@ func switch_tree():
 
 func reset_view():
 	jump.text = "Jump to HEAD"
-	jump.disabled = data.live and data.commits.is_empty()
+	jump.disabled = data.live and data.head < 0
 	back.clear()
 	query.clear()
 	results.clear()
@@ -365,15 +365,18 @@ func merge_repo(info):
 	data.update_repo(snapshot)
 	data.lines = lines
 	get_window().title = "GitPal %s  |  %s  |  %s" % [snapshot.version,snapshot.label,snapshot.root]
-	jump.disabled = data.commits.is_empty()
+	jump.disabled = data.head < 0
 	refresh()
 	for panel in panels:
 		var anchor = anchors[panel.index]
 		var listed = panel.rows.map(data.oid) if panel.index == 1 else panel.rows
+		var places := {}
+		if not anchor[0].is_empty():
+			for row in listed.size():
+				places[listed[row]] = row
 		for key in anchor[0]:
-			var row = listed.find(key)
-			if row >= 0:
-				panel.scroll(row*panel.ROW + anchor[1] - panel.offset)
+			if places.has(key):
+				panel.scroll(places[key]*panel.ROW + anchor[1] - panel.offset)
 				break
 	if changed:
 		if not selection.is_empty() and selection[2] < editor.get_line_count():

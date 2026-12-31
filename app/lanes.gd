@@ -26,7 +26,7 @@ static func layout(commits: Array, head := "") -> Dictionary:
 			var parent = commit.parents[n]
 			var via := lane if n == 0 else waiting.find(parent)
 			if via < 0:
-				via = vacant(waiting, lane)
+				via = vacant(waiting)
 			waiting[via] = parent
 			row.down.append(via)
 			if via == 0:
@@ -35,9 +35,9 @@ static func layout(commits: Array, head := "") -> Dictionary:
 		rows.append(row)
 	return {"rows":rows, "lanes":lanes}
 
-static func vacant(waiting: Array, taken := -1) -> int:
+static func vacant(waiting: Array) -> int:
 	for k in waiting.size():
-		if waiting[k] == "" and k != taken:
+		if waiting[k] == "":
 			return k
 	waiting.append("")
 	return waiting.size()-1

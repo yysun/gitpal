@@ -1,5 +1,5 @@
 // Real Git and filesystem boundaries for the workspace reader.
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
@@ -94,7 +94,20 @@ test('history relates local branches and always includes HEAD', t => {
   assert.match(view.label, new RegExp('^Detached HEAD · ' + side.slice(0, 10)))
   run('symbolic-ref', 'HEAD', 'refs/heads/new')
   view = read()
-  assert.deepEqual([view.head, view.commits], ['', []])
+  assert.equal(view.head, '')
+  assert.equal(view.ids[0], tip, 'an orphan checkout keeps the other branches')
+})
+
+test('empty repositories and shallow clones', t => {
+  const { base, root, other, git, run } = fixture(t)
+  assert.deepEqual([inspect(other, git).head, inspect(other, git).commits], ['', []])
+  run('-c', 'user.name=T', '-c', 'user.email=t@example.org', '-c', 'commit.gpgsign=false', 'commit', '-qam', 'Second')
+  const clone = join(base, 'shallow')
+  run('clone', '-q', '--depth', '1', pathToFileURL(root).href, clone)
+  const { commits } = inspect(clone, git)
+  assert.equal(commits.length, 1)
+  assert.deepEqual(commits[0].parents, ['shallow'])
+  assert.deepEqual(inspect(root, git).commits.at(-1).parents, [])
 })
 
 test('outside Git starts a chooser without creating metadata', t => {
@@ -136,6 +149,11 @@ test('linked worktree watcher signals metadata changes and exits on pipe close',
   assert.equal(signals, '!', 'one trailing scan for 300 writes')
   child.stdin.end()
   assert.equal((await done)[0], 0)
+})
+
+if (process.env.GITPAL_TEST_ENGINE) test('Godot lane layout', () => {
+  assert.match(execFileSync(process.env.GITPAL_TEST_ENGINE, ['--headless', '--path', 'app', '--script', '../test/lanes.gd'],
+    { encoding: 'utf8', timeout: 30000, windowsHide: true }), /PASS lanes/)
 })
 
 if (process.env.GITPAL_TEST_ENGINE) test('Godot live repositories', t => {

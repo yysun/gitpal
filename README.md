@@ -72,7 +72,7 @@ On first use allow GitHub access for npm source retrieval and potentially a larg
 
 ## Development
 
-Run `npm ci` and `npm test` in the GitPal checkout. Set GITPAL_TEST_ENGINE to the absolute Godot 4.8 executable path to include the headless repository switching test after importing the project. For navigation checks use Godot 4.8 with `godot --headless --path app --import` then `godot --path app --script ../test/navigation.gd`. To inspect another worktree with your local changes, switch to that worktree and run `node "/absolute/path/to/gitpal/bin/gitpal.mjs"`.
+Run `npm ci` and `npm test` in the GitPal checkout. Set GITPAL_TEST_ENGINE to the absolute Godot 4.8 executable path to include the headless lane layout and repository switching tests after importing the project. For navigation checks use Godot 4.8 with `godot --headless --path app --import` then `godot --path app --script ../test/navigation.gd`. To inspect another worktree with your local changes, switch to that worktree and run `node "/absolute/path/to/gitpal/bin/gitpal.mjs"`.
 
 Run `node native/benchmark.mjs` to measure the watcher process alone in a disposable worktree. It reports working set, CPU time, percentage of one core and notification counts at idle and during sustained writes. CPU readings are limited by the system timer resolution.
 

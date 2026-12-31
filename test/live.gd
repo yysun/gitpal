@@ -77,8 +77,12 @@ func watch_changes():
 	git(["commit","-m","Second"])
 	await until(func(): return w.data.commits.size() == 2,"new head")
 	check(w.data.revision == 1 and editor.text == patch and w.data.codes[config.path] == "A","pinned patch")
+	var tip = w.snapshot.head
 	git(["switch","--orphan","empty"])
-	await until(func(): return root.title.contains("empty") and w.data.commits.is_empty(),"branch")
+	await until(func(): return root.title.contains("empty") and w.data.commits.size() == 2,"orphan keeps other branches")
+	check(w.data.head == -1 and w.jump.disabled and w.data.revision == 1,"no HEAD yet")
+	git(["branch","-D","main"])
+	await until(func(): return w.data.commits.is_empty(),"branch")
 	check(editor.text == patch and w.data.pinned_oid == oid,"off-log patch")
 	w.previous()
 	w.open(config.path,"Diff")
@@ -90,6 +94,7 @@ func watch_changes():
 	await until(func(): return not w.background.is_started(),"failure handled")
 	check(not w.dialog.visible and editor.text == patch,"quiet failure")
 	check(DirAccess.rename_absolute(meta+".hidden",meta) == OK,"restore git")
+	git(["branch","main",tip])
 	git(["switch","main"])
 	await until(func(): return w.data.commits.size() == 2,"retry")
 	# A retry can observe the checkout before its trailing notification arrives.
