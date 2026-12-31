@@ -124,6 +124,88 @@ func watch_changes():
 	await until(func(): return w.data.files().has("only-b"),"new watcher")
 	check(not w.data.files().has("only-a") and root.title.contains(config.b),"switch isolation")
 
+# Import n empty-tree commits in one Git process.
+func busy(branch, n, from, later = 5):
+	var body = ""
+	for i in n:
+		body += "commit refs/heads/%s\ncommitter T <t@example.org> %d +0000\ndata 4\nbusy\n" % [branch,int(Time.get_unix_time_from_system())+i+later]
+		if i == 0:
+			body += "from %s\n" % from
+		body += "\n"
+	var script = "require('child_process').execFileSync(process.argv[1],['-C',process.argv[2],'fast-import','--quiet','--force'],{input:Buffer.from(process.argv[3],'base64')})"
+	check(OS.execute(config.snapshot.node,["-e",script,config.snapshot.git,config.a,Marshalls.utf8_to_base64(body)]) == 0,"import "+branch)
+
+func tips():
+	return w.data.commits.filter(func(c): return not c.refs.is_empty()).map(func(c): return c.refs[0].name)
+
+func head_visible():
+	var graph = w.panels[1]
+	var y = graph.TOP + graph.rows.find(w.data.head)*graph.ROW - graph.offset
+	return y >= graph.TOP and y+graph.ROW <= graph.size.y-12
+
+func graph_rows():
+	var graph = w.panels[1]
+	w.read_repo("inspect",config.a)
+	await loaded()
+	check(graph.rows[0] == -1 and w.data.working == w.snapshot.working.size() and w.data.working > 0,"working tree row")
+	check(graph.offset == 0 and w.data.head == 0,"HEAD fits at launch")
+	var main = w.snapshot.head
+	w.activate(1,Vector2(100,graph.TOP+graph.ROW+5),false)
+	await loaded()
+	check(w.data.revision == 0 and w.data.subject(-1).begins_with(str(w.snapshot.working.size())),"count beside a commit")
+	w.activate(1,Vector2(100,graph.TOP+5),false)
+	check(w.data.revision == -1 and w.data.codes.size() == w.snapshot.working.size(),"row returns to working tree")
+	# Back keeps the place in Changes.
+	for i in 30:
+		write("many%02d" % i,"x")
+	await until(func(): return w.data.codes.has("many29"),"more changes")
+	w.panels[2].scroll(3*graph.ROW)
+	w.open("many00","File")
+	await loaded()
+	w.previous()
+	check(w.panels[2].offset == 3*graph.ROW and w.data.revision == -1,"Changes position")
+	w.select_revision(0)
+	await loaded()
+	w.search()
+	w.find_matches("Working tree")
+	w.choose(0)
+	check(w.data.revision == -1 and w.data.codes.has("many00"),"search working tree")
+	busy("feature/long-name",40,main)
+	await until(func(): return "feature/long-name" in tips(),"branch appears")
+	check(graph.offset == 0 and w.snapshot.head == main and root.title.contains(main.left(10)),"refresh keeps the view")
+	w.find_matches("feature/long")
+	check(w.results.item_count == 1,"search by label")
+	w.head()
+	await loaded()
+	check(graph.offset > 0 and head_visible(),"HEAD in view")
+	w.read_repo("inspect",config.a)
+	await loaded()
+	check(graph.offset > 0 and head_visible(),"HEAD in view at launch")
+	# The branch owning the top row disappears while a patch is open.
+	busy("doomed",3,main,1000)
+	await until(func(): return "doomed" in tips(),"doomed")
+	w.select_revision(w.data.head)
+	await loaded()
+	graph.scroll(graph.ROW+7-graph.offset)
+	var next = w.data.commits[3].oid
+	w.open(w.data.changes()[0],"Diff")
+	await loaded()
+	var patch = w.panels[1].editor.text
+	git(["branch","-D","doomed"])
+	await until(func(): return not "doomed" in tips(),"deleted")
+	check(w.data.oid(graph.rows[floori(graph.offset/graph.ROW)]) == next and int(graph.offset)%graph.ROW == 7,"next surviving row")
+	busy("flood",230,main,2000)
+	await until(func(): return "flood" in tips(),"flood")
+	check(w.data.head >= 0 and w.data.commits[w.data.head].oid == main,"HEAD past the limit")
+	check(w.data.commits[w.data.revision].oid == main and w.panels[1].editor.text == patch,"pinned past the limit")
+	w.previous()
+	check(w.data.mode == "Graph" and w.data.commits[w.data.revision].oid == main,"Back")
+	# A partly scrolled working tree row stays put.
+	graph.scroll(9-graph.offset)
+	write("nudge","x")
+	await until(func(): return w.data.files().has("nudge"),"nudge")
+	check(graph.offset == 9,"working tree row anchor")
+
 func run():
 	root.size = Vector2i(1000,650)
 	config = JSON.parse_string(FileAccess.get_file_as_string(OS.get_cmdline_user_args()[0]))
@@ -189,5 +271,6 @@ func run():
 	await loaded()
 	check(w.data.subject(0) == "Initial","recent")
 	await watch_changes()
+	await graph_rows()
 	print("PASS live repositories")
 	quit()

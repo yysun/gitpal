@@ -49,6 +49,54 @@ test('literal paths, root changes, guarded previews and external diff isolation'
   assert.throws(() => detail({ root, action: 'changes', oid: '--help' }, git))
 })
 
+test('history relates local branches and always includes HEAD', t => {
+  const { root, git, run } = fixture(t)
+  const tree = String(run('write-tree')).trim()
+  const commit = (subject, seconds, ...parents) => String(execFileSync(git, ['-C', root, 'commit-tree', tree, '-m', subject,
+    ...parents.flatMap(p => ['-p', p])], { windowsHide: true, env: { ...process.env,
+    GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@example.org', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@example.org',
+    GIT_AUTHOR_DATE: seconds + ' +0000', GIT_COMMITTER_DATE: seconds + ' +0000' } })).trim()
+  const read = () => {
+    const snapshot = inspect(root, git)
+    const ids = snapshot.commits.map(c => c.oid)
+    assert.equal(new Set(ids).size, ids.length, 'no duplicates')
+    snapshot.commits.forEach((c, i) => c.parents.forEach(p => assert.ok(!ids.includes(p) || ids.indexOf(p) > i, 'child first')))
+    return { ...snapshot, ids, at: oid => snapshot.commits[ids.indexOf(oid)] }
+  }
+  const base = commit('base', 1700000000)
+  const side = commit('side', 1700000100, base)
+  const merge = commit('merge', 1700000200, base, side)
+  const tied = commit('same second', 1700000200, merge)
+  const early = commit('clock behind', 1600000000, tied)
+  run('update-ref', 'refs/heads/main', merge)
+  run('update-ref', 'refs/heads/work', tied)
+  run('update-ref', 'refs/heads/z/early', early)
+  run('update-ref', 'refs/remotes/origin/main', side)
+  run('update-ref', 'refs/remotes/origin/HEAD', side)
+  run('update-ref', 'refs/tags/v1', base)
+  let view = read()
+  assert.deepEqual(view.ids, [early, tied, merge, side, base])
+  assert.deepEqual(view.at(merge).parents, [base, side])
+  assert.equal(view.head, merge)
+  assert.match(view.label, new RegExp('^main · ' + merge.slice(0, 10)))
+  assert.deepEqual(view.at(merge).refs, [{ name: 'main', kind: 'branch' }])
+  assert.deepEqual(view.at(side).refs, [{ name: 'origin/main', kind: 'remote' }])
+  assert.deepEqual(view.at(base).refs, [{ name: 'v1', kind: 'tag' }])
+
+  let tip = early
+  for (let i = 0; i < 205; i++) tip = commit('busy ' + i, 1700001000 + i, tip)
+  run('update-ref', 'refs/heads/busy', tip)
+  run('update-ref', '--no-deref', 'HEAD', side)
+  view = read()
+  assert.equal(view.ids[0], tip)
+  assert.equal(view.head, side)
+  assert.ok(view.at(side) && view.at(base))
+  assert.match(view.label, new RegExp('^Detached HEAD · ' + side.slice(0, 10)))
+  run('symbolic-ref', 'HEAD', 'refs/heads/new')
+  view = read()
+  assert.deepEqual([view.head, view.commits], ['', []])
+})
+
 test('outside Git starts a chooser without creating metadata', t => {
   const { base, git } = fixture(t)
   assert.equal(initial(base, git).chooser, true)

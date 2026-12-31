@@ -7,7 +7,10 @@ const MUTED = Color("a6bfd5")
 const CYAN = Color("61edff")
 const GREEN = Color("69edb4")
 const GOLD = Color("ffd26d")
-const ROW = 38
+const VIOLET = Color("bda4ff")
+const LANES = [CYAN, GREEN, GOLD, VIOLET, Color("ff938e"), Color("7fb2ff"), Color("f59fe0"), Color("9aa9b8")]
+const LABEL_END = 335.0
+const ROW = 32
 const TOP = 92
 var index: int
 var data
@@ -63,7 +66,7 @@ func refresh():
 					editor.set_line_background_color(i,Color(tint[prefix]))
 			editor.scroll_vertical = 0
 			editor.deselect()
-		rows = range(data.head,data.end_id())
+		rows = range(data.first(),data.end_id())
 	else:
 		rows = data.changes()
 	scroll(0)
@@ -97,24 +100,63 @@ func box(rect: Rect2, color: Color, radius := 7, outline := Color.TRANSPARENT):
 func label(x: float,y: float,s: String,c := INK,px := 17,width := -1):
 	draw_string(font,Vector2(x,y),s,HORIZONTAL_ALIGNMENT_LEFT,width,px,c)
 
+# Crowded graphs squeeze their lanes. Sharing one would join unrelated branches.
+func lane_x(lane: int) -> float:
+	return 24.0 + lane*minf(14,98.0/maxi(1,data.graph.lanes-1))
+
+func link(from: Vector2, to: Vector2, lane: int, pending := false):
+	if pending:
+		draw_dashed_line(from,to,GOLD,2,5,true,true)
+	else:
+		draw_line(from,to,LANES[lane%LANES.size()],3,true)
+
+func chip(x: float,y: float,s: String,c: Color,widest := 130.0) -> float:
+	# Similar branches often differ only at the end, so shorten the middle.
+	var text := s
+	var kept := s.length()
+	while kept > 2 and font.get_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,-1,14).x > widest-14:
+		kept -= 1
+		text = s.left(kept/2)+"…"+s.right(kept-kept/2)
+	var width := font.get_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,-1,14).x+14
+	box(Rect2(x,y+5,width,22),Color(c,0.2))
+	label(x+7,y+21,text,c,14)
+	return x+width+6
+
 func graph(id: int,y: float):
-	var phase: int = 0 if data.live else id % 12
-	if not data.live:
-		draw_line(Vector2(28,y),Vector2(28,y+ROW),CYAN,3,true)
-	if phase in [2,3,4]:
-		var a := Vector2(28,y+19) if phase == 2 else Vector2(52,y)
-		var b := Vector2(28,y+19) if phase == 4 else Vector2(52,y+ROW)
-		draw_line(a,b,GREEN,3,true)
-	var dot := Vector2(52 if phase == 3 else 28,y+19)
-	draw_circle(dot,7, GREEN if phase == 3 else CYAN,true,-1,true)
-	draw_circle(dot,4,Color("092644"))
-	var head: bool = id == data.head
-	if head:
-		box(Rect2(72,y+6,62,26),Color("12506a"))
-		label(79,y+25,"HEAD",CYAN,15)
-	label(144 if head else 74,y+25,data.subject(id),INK,17,338 if head else 408)
-	label(495,y+25,data.commits[id].author if data.live else data.AUTHORS[posmod(id,4)],MUTED,15,102)
-	label(604,y+25,data.hash_for(id),CYAN,15)
+	var middle := y+ROW/2.0
+	var x := lane_x(data.graph.lanes-1)+20
+	if id < data.first() or (data.live and id < 0):
+		if data.head >= 0:
+			link(Vector2(lane_x(0),middle),Vector2(lane_x(0),y+ROW),0,true)
+		draw_circle(Vector2(lane_x(0),middle),6,Color("092644"))
+		draw_circle(Vector2(lane_x(0),middle),6,GOLD,false,2,true)
+		label(x,y+22,"Working tree",INK,17)
+		chip(x+112,y,data.subject(id),GOLD if data.working else MUTED)
+		return
+	var row: Dictionary = data.lane_row(id)
+	var dot := Vector2(lane_x(row.lane),middle)
+	for k in row.through:
+		link(Vector2(lane_x(k),y),Vector2(lane_x(k),y+ROW),k,row.pending and k == 0)
+	for k in row.up:
+		link(Vector2(lane_x(k),y),dot,k,row.pending and k == 0)
+	for k in row.down:
+		link(dot,Vector2(lane_x(k),y+ROW),k)
+	draw_circle(dot,6,LANES[row.lane%LANES.size()],true,-1,true)
+	draw_circle(dot,3.5,Color("092644"))
+	if id == data.head:
+		x = chip(x,y,"HEAD",CYAN)
+	var refs: Array = data.labels(id)
+	for i in refs.size():
+		# Keep room for the subject. Search shows every label in full.
+		var room := LABEL_END-x-(0 if i == refs.size()-1 else 38)
+		if room < 50:
+			x = chip(x,y,"+%d" % (refs.size()-i),MUTED)
+			break
+		var title: String = data.KINDS[refs[i].kind]+refs[i].name
+		x = chip(x,y,title,{"branch":GREEN,"remote":VIOLET,"tag":GOLD}[refs[i].kind],minf(room,130))
+	label(x,y+22,data.subject(id),INK,17,int(487-x))
+	label(495,y+22,data.commits[id].author if data.live else data.AUTHORS[posmod(id,4)],MUTED,15,102)
+	label(604,y+22,data.hash_for(id),CYAN,15)
 
 func _draw():
 	var bounds := Rect2(Vector2(2,2),size-Vector2(4,4))
@@ -125,20 +167,20 @@ func _draw():
 			var value = rows[r]
 			var selected: bool = value == data.revision if index == 1 else value == data.file
 			if selected or r == hover:
-				box(Rect2(10,y+1,size.x-24,36),Color("164665" if selected else "103451"))
+				box(Rect2(10,y+1,size.x-24,ROW-2),Color("164665" if selected else "103451"))
 			match index:
 				0:
 					if folders.has(value):
-						label(20,y+25,("−   " if expanded.has(value) else "+   ")+value,GOLD,18)
+						label(20,y+22,("−   " if expanded.has(value) else "+   ")+value,GOLD,18)
 					else:
-						label(43 if "/" in value else 20,y+25,"·   "+value.get_file())
+						label(43 if "/" in value else 20,y+22,"·   "+value.get_file())
 				1: graph(value,y)
 				2:
 					var code = data.codes[value] if data.live else ("A" if r == 1 else "M")
-					label(16,y+25,code,GREEN if "A" in code else GOLD,15)
-					label(51,y+25,value,INK,16)
-		if rows.is_empty():
-			label(20,TOP+30,["No files","No commits yet","No changes"][index],MUTED)
+					label(16,y+22,code,GREEN if "A" in code else GOLD,15)
+					label(51,y+22,value,INK,16)
+		if rows.is_empty() or (index == 1 and data.live and data.commits.is_empty()):
+			label(20,TOP+30+rows.size()*ROW,["No files","No commits yet","No changes"][index],MUTED)
 		if limit() > 0:
 			var track := size.y-TOP-12
 			var thumb := maxf(32,track*track/(rows.size()*ROW))
@@ -152,8 +194,8 @@ func _draw():
 			label(20,73,"‹ Back",CYAN)
 			label(110,73,data.mode+"    /    "+data.file,CYAN)
 		else:
-			label(20,73,"Log" if data.live else "Graph",CYAN)
-			label(110,73,"History   /   %d commits" % rows.size(),MUTED,16)
+			label(20,73,"Graph",CYAN)
+			label(110,73,"History   /   %d commits" % (data.commits.size() if data.live else rows.size()),MUTED,16)
 			draw_line(Vector2(18,89),Vector2(78,89),CYAN,3)
 	elif index == 2:
 		label(20,73,data.hash_for(data.revision)+"    /    %d files" % rows.size(),CYAN)

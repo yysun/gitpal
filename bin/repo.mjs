@@ -51,6 +51,46 @@ function repository(cwd, git) {
   return { root, run }
 }
 
+// Name the branches, remote branches and tags in a full decoration.
+function labels(decoration) {
+  const kinds = [['refs/heads/', 'branch'], ['refs/remotes/', 'remote'], ['tag: refs/tags/', 'tag']]
+  return decoration.split(', ').flatMap(entry => {
+    const ref = entry.replace(/^HEAD -> /, '')
+    const match = kinds.find(([prefix]) => ref.startsWith(prefix))
+    if (!match || (match[1] === 'remote' && ref.endsWith('/HEAD'))) return []
+    return [{ name: ref.slice(match[0].length), kind: match[1] }]
+  })
+}
+
+// Git can print a parent first when dates tie or a clock was wrong. Lift each
+// child above its parent here. Asking Git to sort can walk the whole history.
+function childrenFirst(commits) {
+  const children = new Map(commits.map(c => [c.oid, []]))
+  for (const c of commits) for (const parent of c.parents) children.get(parent)?.push(c)
+  const placed = new Set()
+  const place = c => {
+    if (placed.has(c)) return
+    children.get(c.oid).forEach(place)
+    placed.add(c)
+  }
+  commits.forEach(place)
+  return [...placed]
+}
+
+// Recent commits of every local branch, always including HEAD's newest 100.
+function recent(run, head) {
+  const found = new Map()
+  for (const range of [['-200', '--branches', head], ['-100', head]]) {
+    const log = run('log', ...range, '-z', '--no-show-signature', '--no-notes', '--decorate=full',
+      '--no-patch', '--format=%H%x00%cs%x00%s%x00%an%x00%P%x00%D', '--').split('\0')
+    for (let i = 0; i + 5 < log.length; i += 6) {
+      const [oid, date, subject, author, parents, refs] = log.slice(i, i + 6)
+      if (!found.has(oid)) found.set(oid, { oid, date, subject, author, parents: parents.split(' ').filter(Boolean), refs: labels(refs) })
+    }
+  }
+  return childrenFirst([...found.values()])
+}
+
 export function inspect(cwd, git = findGit(undefined, cwd), opening = true) {
   const { root, run } = repository(cwd, git)
   const [header, ...entries] = run('status', '--porcelain=v1', '-z', '--branch', '--no-renames',
@@ -58,19 +98,14 @@ export function inspect(cwd, git = findGit(undefined, cwd), opening = true) {
   const working = entries.filter(Boolean).map(line => [line.slice(3), line.slice(0, 2).replaceAll(' ', '.')])
   const unborn = header.startsWith('## No commits yet on ') || header.startsWith('## Initial commit on ')
   const branch = header.replace(/^## (No commits yet on |Initial commit on )?/, '').split('...')[0]
-  const log = unborn ? [] : run('log', '-100', '-z', '--no-show-signature', '--no-notes', '--no-decorate',
-    '--no-patch', '--format=%H%x00%cs%x00%s%x00%an', 'HEAD', '--').split('\0')
-  const commits = []
-  for (let i = 0; i + 3 < log.length; i += 4) {
-    const [oid, date, subject, author] = log.slice(i, i + 4)
-    commits.push({ oid, date, subject, author })
-  }
+  const head = unborn ? '' : run('rev-parse', '--verify', 'HEAD^{commit}')
+  const commits = unborn ? [] : recent(run, head)
   const label = unborn ? branch + ' · unborn' :
-    (branch === 'HEAD (no branch)' ? 'Detached HEAD' : branch) + ' · ' + commits[0].oid.slice(0, 10)
+    (branch === 'HEAD (no branch)' ? 'Detached HEAD' : branch) + ' · ' + head.slice(0, 10)
   const history = commits.map(c => c.oid.slice(0, 8) + '   ' + c.date + '   ' + c.subject + '   ·   ' + c.author).join('\n')
   const status = working.map(([path, code]) => code + '  ' + path).join('\n')
   const files = [...new Set(run('ls-files', '-z', '--cached', '--others', '--exclude-standard').split('\0').filter(Boolean))].sort()
-  const result = { root, label, history, status, commits, working, files }
+  const result = { root, label, head, history, status, commits, working, files }
   if (opening) result.watchDirs = watchRoots(root, run)
   return result
 }

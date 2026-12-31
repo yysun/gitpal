@@ -33,7 +33,9 @@ GitPal waits for a short pause in writes before refreshing. During continuous wr
 
 The repository watcher is a bundled C executable for Windows x64 or macOS Intel and Apple Silicon. It uses the operating system's filesystem notifications. No extra runtime or compiler is needed. Node.js still launches GitPal and handles individual Git reads.
 
-**Files** lists tracked and nonignored untracked paths. Open a file for its current local text. **Changes** starts with Git status (index and worktree columns). Select a commit in the last 100 to see its changed paths, then choose a path for the patch. Merges compare against the first parent. Renames appear as deletion and addition. Choose **••• → Show working tree changes** to return to status, or **Refresh repository** to reload and reset the view.
+**Files** lists tracked and nonignored untracked paths. Open a file for its current local text. **Viewer** draws the 200 newest commits of HEAD and your local branches, and always at least HEAD's newest 100. Lines join each commit to its parents, with HEAD's line on the left. Labels name local branches (green), remote branches (violet) and tags (gold). A `+2` label means two more. Search finds commits by full label. Commits that only a remote branch, tag or stash can reach are not listed.
+
+**Changes** starts with Git status (index and worktree columns). Select a commit to see its changed paths, then choose a path for the patch. Merges compare against the first parent. Renames appear as deletion and addition. Select **Working tree**, the first row of the graph, to return to status. Use **••• → Refresh repository** to reload and reset the view.
 
 GitPal skips submodule changes, disables clean filters (so some files can appear modified), and skips link previews. Text previews are limited to 512 KiB and Git command output to 16 MiB.
 

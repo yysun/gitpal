@@ -63,6 +63,18 @@ func framed(i):
 	check(o.screen(i,o.SIZES[i]/2).distance_to(w.size/2)<1,"center")
 	bounds(i)
 
+func sizes():
+	for dim in [Vector2i(1440,900),Vector2i(1000,650),Vector2i(1440,700),Vector2i(560,360)]:
+		root.size = dim
+		for frame in 3:
+			await process_frame
+		for i in 3:
+			bounds(i)
+		var scales = [o.view(-1),o.view(1),o.view(1,1,Vector2(0.5,0.5),true)].map(func(state): return o.resolve(state).y)
+		check(scales[0] < scales[1] and scales[1] < scales[2],"overview, focus, fill at "+str(dim))
+	var panel = w.panels[1]
+	check(panel.row_at(Vector2(100,panel.TOP+18*panel.ROW-1)) == 17,"eighteen rows")
+
 func run():
 	root.size = Vector2i(1000,650)
 	root.add_child(w)
@@ -186,15 +198,15 @@ func run():
 	key(KEY_F)
 	key(KEY_ESCAPE)
 	check(not w.dialog.visible and o.stable.panel==-1,"dialog priority")
-	click(at(0,60,345))
+	click(at(0,60,300))
 	check(w.panels[0].expanded.has("test"),"folder")
-	click(at(0,80,385))
+	click(at(0,80,332))
 	check(d.mode=="File" and d.file.begins_with("test/"),"open file")
 	framed(1)
 	key(KEY_LEFT,false,true)
 	key(KEY_0)
-	graph.scroll(53*38-graph.offset)
-	click(at(1,120,92+9*38+14))
+	graph.scroll(53*graph.ROW-graph.offset)
+	click(at(1,120,graph.TOP+9*graph.ROW+14))
 	check(d.revision==62 and d.mode=="Graph" and w.panels[2].rows[0]==d.files()[2],"merge changes")
 	key(KEY_3)
 	click(at(2,110,110))
@@ -236,7 +248,7 @@ func run():
 	check(w.query.text=="merge" and w.results.item_count>0,"search retained")
 	key(KEY_ESCAPE)
 	key(KEY_LEFT,false,true)
-	check(d.mode=="Graph" and d.revision==62 and graph.rows.find(62)*38-graph.offset==9*38,"merge anchored")
+	check(d.mode=="Graph" and d.revision==62 and graph.rows.find(62)*graph.ROW-graph.offset==9*graph.ROW,"merge anchored")
 	w.head()
 	check(graph.offset==0 and d.revision==d.head,"HEAD")
 	framed(1)
@@ -270,5 +282,6 @@ func run():
 	for i in 3:
 		bounds(i)
 	check(w.bottom.get_parent().size.x <= w.size.x,"narrow controls")
+	await sizes()
 	print("PASS ",checks," checks")
 	quit()

@@ -9,12 +9,51 @@ const SUBJECTS = ["Keep the selected commit in view", "Polish the worktree switc
 	"Trim the search index", "Highlight changed lines", "Add keyboard shortcuts",
 	"Refresh the alpine theme", "Group files by folder", "Handle empty branches", "Update documentation"]
 const AUTHORS = ["A. Chen", "S. Park", "M. Rivera", "Y. Sun"]
+const Lanes = preload("res://lanes.gd")
+const KINDS := {"branch":"", "remote":"", "tag":"tag: "}
 var live := false
+var chooser := false
+var working := 0
+var graph := {"rows":[], "lanes":1}
 var commits := []
 var paths := []
 var codes := {}
 var branch := ""
 var pinned_oid := ""
+
+func _init():
+	relayout()
+
+func relayout():
+	if live:
+		graph = Lanes.layout(commits,commits[head].oid if head >= 0 else "")
+		return
+	# Every twelfth sample row merges a one-commit branch.
+	var listed := []
+	for id in range(head,end_id()):
+		var phase := posmod(id,12)
+		var parents := [str(id+2),str(id+1)] if phase == 2 else [str(id+1)]
+		listed.append({"oid":str(id), "parents":parents})
+	graph = Lanes.layout(listed)
+
+# The working tree is row -1 of an open repository. Never index commits with it.
+func first() -> int:
+	return -1 if live and not chooser else head if not live else 0
+
+func lane_row(id: int) -> Dictionary:
+	return graph.rows[id if live else id-head]
+
+func oid(id: int) -> String:
+	return "" if id < 0 else commits[id].oid
+
+func labels(id: int) -> Array:
+	return commits[id].refs if live and id >= 0 else []
+
+func search_text(id: int) -> String:
+	var names := labels(id).map(func(ref): return KINDS[ref.kind]+ref.name)
+	if live and id >= 0 and id == head:
+		names.push_front("HEAD")
+	return hash_for(id)+"   "+subject(id)+("" if names.is_empty() else "   ·   "+"  ".join(names))
 
 func attach(snapshot):
 	live = true
@@ -25,6 +64,10 @@ func update_repo(snapshot):
 	commits = snapshot.commits
 	paths = snapshot.files
 	branch = snapshot.label
+	chooser = snapshot.get("chooser",false)
+	working = snapshot.working.size()
+	head = commits.find_custom(func(c): return c.oid == snapshot.get("head",""))
+	relayout()
 	if pinned_oid.is_empty():
 		set_changes(snapshot.working)
 	else:
@@ -52,6 +95,8 @@ var lines := ""
 
 func subject(id: int) -> String:
 	if live:
+		if id < 0:
+			return "%d changed" % working if working else "Clean"
 		return commits[id].subject
 	if id < 0:
 		return "Refresh workspace #%d" % -id
@@ -89,6 +134,7 @@ func switch_tree():
 	file = ""
 	mode = "Graph"
 	lines = ""
+	relayout()
 
 func select(id: int):
 	generation += 1

@@ -203,8 +203,8 @@ func find_matches(term):
 	for path in data.files():
 		if term.to_lower() in path.to_lower():
 			results.set_item_metadata(results.add_item(path),path)
-	for id in range(data.head,data.end_id()):
-		var title = data.hash_for(id)+"   "+data.subject(id)
+	for id in range(data.first(),data.end_id()):
+		var title = data.search_text(id)
 		if term.to_lower() in title.to_lower():
 			results.set_item_metadata(results.add_item(title),id)
 
@@ -241,6 +241,8 @@ func reset_view():
 	panels[0].expanded = ["src"]
 	panels[1].editor.text = ""
 	data.lines = ""
+	if data.live and data.head >= 0:
+		reveal(data.head)
 	refresh()
 	focus(-1)
 
@@ -346,11 +348,12 @@ func merge_repo(info):
 		return
 	var anchors := []
 	for panel in panels:
+		# Commit positions shift on refresh, so remember ids from the top row down.
 		var row = floori(panel.offset/panel.ROW)
-		var key = panel.rows[row] if panel.offset > 0 and row < panel.rows.size() else null
-		if key != null and panel.index == 1:
-			key = data.commits[key].oid
-		anchors.append([key,panel.offset - row*panel.ROW])
+		var keys = panel.rows.slice(row) if panel.offset > 0 else []
+		if panel.index == 1:
+			keys = keys.map(data.oid)
+		anchors.append([keys,panel.offset - row*panel.ROW])
 	var editor = panels[1].editor
 	var changed = lines != data.lines
 	var scroll = Vector2(editor.scroll_horizontal,editor.scroll_vertical)
@@ -366,10 +369,12 @@ func merge_repo(info):
 	refresh()
 	for panel in panels:
 		var anchor = anchors[panel.index]
-		if anchor[0] != null:
-			var row = data.commits.find_custom(func(c): return c.oid == anchor[0]) if panel.index == 1 else panel.rows.find(anchor[0])
+		var listed = panel.rows.map(data.oid) if panel.index == 1 else panel.rows
+		for key in anchor[0]:
+			var row = listed.find(key)
 			if row >= 0:
 				panel.scroll(row*panel.ROW + anchor[1] - panel.offset)
+				break
 	if changed:
 		if not selection.is_empty() and selection[2] < editor.get_line_count():
 			editor.select.callv(selection)
@@ -492,7 +497,9 @@ func working_tree():
 	refresh()
 
 func select_revision(id):
-	if data.live:
+	if data.live and id < 0:
+		working_tree()
+	elif data.live:
 		read_repo("changes",snapshot.root,id)
 	else:
 		data.select(id)
@@ -501,6 +508,7 @@ func select_revision(id):
 func arrival():
 	dialog.hide()
 	data.head -= 1
+	data.relayout()
 	jump.text = "New • HEAD"
 	panels[1].offset += panels[1].ROW
 	panels[1].refresh()
@@ -511,16 +519,23 @@ func remove_file():
 	refresh()
 
 func head():
-	if data.live and data.commits.is_empty():
+	if data.live and data.head < 0:
 		return
 	jump.text = "Jump to HEAD"
 	locate(data.head)
 
 func locate(id):
 	select_revision(id)
-	panels[1].offset = (id-data.head)*panels[1].ROW
+	reveal(id)
 	refresh()
 	focus(1)
+
+# Stay at the top while the row fits there, so the working tree remains in view.
+func reveal(id):
+	var panel = panels[1]
+	var row = id-data.first()
+	var fits = floori((panel.size.y-panel.TOP-12)/panel.ROW)
+	panel.offset = 0 if row < fits else (row-2)*panel.ROW
 
 func open(path, mode):
 	var editor = panels[1].editor

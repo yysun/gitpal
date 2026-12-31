@@ -2,7 +2,7 @@
 # so neither fitting nor pointer mapping accumulates transform error.
 extends Node3D
 
-const SIZES = [Vector2(314,510), Vector2(720,560), Vector2(314,510)]
+const SIZES = [Vector2(314,620), Vector2(720,684), Vector2(314,620)]
 const ANGLE = 0.407
 const RADIUS = 1300.0
 const OVERVIEW = -1
@@ -57,8 +57,12 @@ func fit(dim: Vector2) -> float:
 func resolve(state: Dictionary) -> Vector4:
 	var i: int = state.panel
 	if i == OVERVIEW:
-		return Vector4(0, fit(Vector2(1520,600))*state.zoom, 0, 0)
-	var scale_factor: float = fit(SIZES[i]) * (1.0 if state.fill else 0.86) * state.zoom
+		return Vector4(0, fit(Vector2(1520,724))*state.zoom, 0, 0)
+	var ratio: Vector2 = space() / SIZES[i]
+	if not state.fill:
+		# Leave the neighbors visible at the sides. Height has little to spare.
+		ratio *= Vector2(0.86,0.95)
+	var scale_factor: float = minf(ratio.x,ratio.y) * state.zoom
 	var overflow: Vector2 = (SIZES[i] - space()/scale_factor).max(Vector2.ZERO)
 	var shift: Vector2 = overflow * (state.anchor - Vector2(0.5,0.5))
 	return Vector4(i-1, scale_factor, shift.x, shift.y)
