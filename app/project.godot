@@ -11,8 +11,8 @@ run/low_processor_mode=true
 driver/driver="Dummy"
 
 [display]
-window/size/viewport_width=1000
-window/size/viewport_height=650
+window/size/viewport_width=1440
+window/size/viewport_height=900
 
 [rendering]
 renderer/rendering_method="gl_compatibility"

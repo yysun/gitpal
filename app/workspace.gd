@@ -120,7 +120,7 @@ func button(parent, title, action) -> Button:
 	return b
 
 func _process(delta):
-	if active_until and not orbit.moving and Time.get_ticks_msec() >= active_until:
+	if active_until and not orbit.moving and not orbit.settling and orbit.lean == orbit.lean_goal and Time.get_ticks_msec() >= active_until:
 		OS.low_processor_usage_mode = true
 		active_until = 0
 	if worker.is_started() and not worker.is_alive():
@@ -135,6 +135,7 @@ func _process(delta):
 
 func refit():
 	cancel()
+	orbit.sharpen()
 	top.get_parent().position = Vector2(16,10)
 	top.get_parent().size = Vector2(size.x-32,44)
 	bottom.get_parent().reset_size()
@@ -147,6 +148,7 @@ func center_dialog():
 	dialog.position = (size-dialog.size)/2
 
 func prompt():
+	Input.set_default_cursor_shape(Input.CURSOR_ARROW)
 	if not gesture.is_empty():
 		cancel()
 	for item in options.get_children():
@@ -177,6 +179,8 @@ func copy_selection():
 func toggle_motion():
 	orbit.reduced = not orbit.reduced
 	if orbit.reduced:
+		orbit.lean = Vector2.ZERO
+		orbit.lean_goal = Vector2.ZERO
 		orbit.finish()
 	dialog.hide()
 
@@ -598,12 +602,15 @@ func zoom(factor: float, point := Vector2(-1,-1)):
 		if hit != i:
 			i = hit
 			amount = 1.0
-		anchor = orbit.pixel(i,point)/orbit.SIZES[i]
+		anchor = orbit.pixel(i,point)/orbit.shown(i)
 	elif factor > 1 and i < 0:
 		i = 1
 		amount = 1
 	amount = clampf(amount*factor,0.72,2.4)
-	orbit.go(orbit.view(i,amount,anchor,state.fill))
+	var next = orbit.view(i,amount,anchor,state.fill)
+	if hit < 0 or i == state.panel:
+		next.turn = state.turn
+	orbit.go(next)
 
 func escape():
 	if dialog.visible:
@@ -620,6 +627,8 @@ func cancel_pointer():
 		var release := InputEventMouseButton.new()
 		release.button_index = MOUSE_BUTTON_LEFT
 		forward(release,gesture.last)
+	elif gesture.get("kind") == "swap":
+		orbit.drop(gesture.order)
 	gesture.clear()
 
 func cancel():
@@ -634,7 +643,9 @@ func forward(event, local):
 
 func activate(i,p,double):
 	var panel = panels[i]
-	if (p.y < 52 and p.x >= panel.size.x-58) or (double and p.y < panel.TOP and not (i == 1 and data.mode != "Graph" and p.y >= 52 and p.x < 100)):
+	if double and orbit.stable.panel == i and p.y < 52:
+		focus(-1)
+	elif (p.y < 52 and p.x >= panel.size.x-58) or (double and p.y < panel.TOP and not (i == 1 and data.mode != "Graph" and p.y >= 52 and p.x < 100)):
 		focus(i)
 	elif i == 1 and data.mode != "Graph" and p.y >= 52 and p.y < panel.TOP and p.x < 100:
 		previous()
@@ -671,7 +682,7 @@ func key(event):
 			KEY_0, KEY_1, KEY_2, KEY_3: focus(event.keycode-KEY_1)
 			KEY_LEFT, KEY_RIGHT:
 				var i: int = orbit.target.panel
-				focus(clampi((1 if i < 0 else i)+(1 if event.keycode == KEY_RIGHT else -1),0,2))
+				focus(orbit.at_place(clampi((1 if i < 0 else orbit.place[i])+(1 if event.keycode == KEY_RIGHT else -1),0,2)))
 			KEY_F: fill()
 
 func _input(event):
@@ -705,11 +716,13 @@ func _input(event):
 		get_viewport().set_input_as_handled()
 		return
 	if top.get_parent().get_rect().has_point(pos) or bottom.get_parent().get_rect().has_point(pos):
+		Input.set_default_cursor_shape(Input.CURSOR_ARROW)
 		return
 	var i := orbit.hit(pos)
 	var p := orbit.pixel(i,pos) if i >= 0 else Vector2.ZERO
 	var editing: bool = i == 1 and data.mode != "Graph" and p.y >= panels[1].TOP
 	if event is InputEventMouseMotion:
+		orbit.point(pos)
 		if previous_hover >= 0 and previous_hover != i:
 			panels[previous_hover].hover = -1
 			panels[previous_hover].redraw()
@@ -717,6 +730,8 @@ func _input(event):
 		if i >= 0:
 			panels[i].hover = panels[i].row_at(p)
 			panels[i].redraw()
+		# Show what a drag would do: turn the view or pick up a panel.
+		Input.set_default_cursor_shape(Input.CURSOR_MOVE if i < 0 else Input.CURSOR_DRAG if p.y < panels[i].TOP else Input.CURSOR_ARROW)
 		if editing:
 			forward(event,p)
 		return
@@ -740,7 +755,11 @@ func _input(event):
 			p.y = maxf(p.y,panels[1].TOP+10)
 			forward(event,p)
 		else:
-			panels[i].scroll(direction*76*event.factor)
+			var step = direction*76*event.factor
+			if orbit.reduced:
+				panels[i].scroll(step)
+			else:
+				panels[i].glide(step)
 		return
 	if button_id not in [MOUSE_BUTTON_LEFT,MOUSE_BUTTON_RIGHT]:
 		return
@@ -754,8 +773,8 @@ func _input(event):
 		else:
 			kind = "click"
 	gesture = {"kind":kind,"origin":pos,"panel":i,"local":p,"last":p,"button":button_id,
-		"pose":orbit.pose,"double":event.double_click,"moved":false,"interrupted":orbit.moving}
-	if orbit.moving:
+		"turn":orbit.target.turn,"double":event.double_click,"moved":false,"interrupted":kind != "turn" and orbit.travelling()}
+	if gesture.interrupted:
 		orbit.moving = false
 
 func drag(event):
@@ -768,9 +787,16 @@ func drag(event):
 			return
 		if delta.length() > 5:
 			g.moved = true
+			if g.kind == "click" and g.local.y < panels[i].TOP:
+				g.kind = "swap"
+				g.order = orbit.place
 		if g.kind == "turn" and g.moved:
-			var step := clampf(g.pose.x-delta.x/(size.x*0.32),-1,1)
-			orbit.apply(Vector4(step,g.pose.y,0,0),clampf(delta.y/size.y,-0.09,0.09))
+			var turned = orbit.target.duplicate()
+			turned.turn = (g.turn-delta*0.004).clamp(-orbit.TURN,orbit.TURN)
+			orbit.held = true
+			orbit.steer(turned)
+		elif g.kind == "swap":
+			orbit.lift(i,g.origin,event.position,g.order)
 		elif g.kind == "scroll":
 			var panel = panels[i]
 			var height = panel.size.y-panel.TOP-12
@@ -781,7 +807,7 @@ func drag(event):
 			forward(event,g.last)
 	elif event is InputEventMouseButton and event.button_index == g.button and not event.pressed:
 		gesture = {}
-		if g.interrupted and not event.canceled:
+		if g.interrupted and not event.canceled and g.kind in ["click","editor","scroll"]:
 			# Hold projection during capture. A row action can supersede this focus.
 			orbit.go(orbit.view(i))
 		if event.canceled:
@@ -790,10 +816,17 @@ func drag(event):
 		elif g.kind == "editor":
 			forward(event,orbit.pixel(i,event.position))
 		elif g.kind == "turn":
+			orbit.held = false
 			if g.moved:
-				focus(roundi(orbit.pose.x)+1)
+				orbit.go(orbit.target)
+			elif g.double and i < 0:
+				focus(-1)
 			else:
+				orbit.go(orbit.target)
 				if g.button == MOUSE_BUTTON_RIGHT:
 					menu()
+		elif g.kind == "swap":
+			orbit.settle()
+			orbit.go(orbit.target)
 		elif g.kind == "click" and not g.moved:
 			activate(i,g.local,g.double)

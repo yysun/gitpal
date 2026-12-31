@@ -9,7 +9,6 @@ const GREEN = Color("69edb4")
 const GOLD = Color("ffd26d")
 const VIOLET = Color("bda4ff")
 const LANES = [CYAN, GREEN, GOLD, VIOLET, Color("ff938e"), Color("7fb2ff"), Color("f59fe0"), Color("9aa9b8")]
-const LABEL_END = 335.0
 const ROW = 32
 const TOP = 92
 var index: int
@@ -18,16 +17,17 @@ var rows := []
 var folders := {}
 var expanded := ["src"]
 var offset := 0.0
+var wanted := 0.0
 var hover := -1
 var editor := TextEdit.new()
 var font := ThemeDB.fallback_font
 
 func _ready():
+	set_process(false)
 	clip_contents = true
 	if index == 1:
 		add_child(editor)
 		editor.position = Vector2(12,TOP)
-		editor.size = size - Vector2(24,TOP+12)
 		editor.editable = false
 		var colors := CodeHighlighter.new()
 		colors.add_color_region("@@", "", CYAN)
@@ -42,6 +42,17 @@ func _ready():
 	else:
 		editor.free()
 	refresh()
+	resize(size)
+
+func resize(dim: Vector2):
+	size = dim
+	if index == 1:
+		editor.size = size - Vector2(24,TOP+12)
+	scroll(0)
+
+# A side position has no room for authors and hashes.
+func wide() -> bool:
+	return size.x > 600
 
 func refresh():
 	rows.clear()
@@ -76,6 +87,19 @@ func limit() -> float:
 
 func scroll(amount: float):
 	offset = clampf(offset+amount,0,limit())
+	wanted = offset
+	set_process(false)
+	redraw()
+
+# Wheel steps are coarse, so ease to where they lead.
+func glide(amount: float):
+	wanted = clampf(wanted+amount,0,limit())
+	set_process(true)
+
+func _process(delta):
+	offset = lerpf(offset,wanted,1-exp(-16*minf(delta,0.034)))
+	if absf(offset-wanted) < 0.4:
+		scroll(wanted-offset)
 	redraw()
 
 func redraw():
@@ -102,7 +126,7 @@ func label(x: float,y: float,s: String,c := INK,px := 17,width := -1):
 
 # Crowded graphs squeeze their lanes. Sharing one would join unrelated branches.
 func lane_x(lane: int) -> float:
-	return 24.0 + lane*minf(14,98.0/maxi(1,data.graph.lanes-1))
+	return 24.0 + lane*minf(14,(98.0 if wide() else 48.0)/maxi(1,data.graph.lanes-1))
 
 func link(from: Vector2, to: Vector2, lane: int, pending := false):
 	if pending:
@@ -146,15 +170,18 @@ func graph(id: int,y: float):
 	if id == data.head:
 		x = chip(x,y,"HEAD",CYAN)
 	var refs: Array = data.labels(id)
+	var end := 335.0 if wide() else 175.0
 	for i in refs.size():
 		# Keep room for the subject. Search shows every label in full.
-		var room := LABEL_END-x-(0 if i == refs.size()-1 else 38)
+		var room := end-x-(0 if i == refs.size()-1 else 38)
 		if room < 50:
 			x = chip(x,y,"+%d" % (refs.size()-i),MUTED)
 			break
 		var title: String = data.KINDS[refs[i].kind]+refs[i].name
 		x = chip(x,y,title,{"branch":GREEN,"remote":VIOLET,"tag":GOLD}[refs[i].kind],minf(room,130))
-	label(x,y+22,data.subject(id),INK,17,int(487-x))
+	label(x,y+22,data.subject(id),INK,17,int((487.0 if wide() else size.x-18)-x))
+	if not wide():
+		return
 	label(495,y+22,data.commits[id].author if data.live else data.AUTHORS[posmod(id,4)],MUTED,15,102)
 	label(604,y+22,data.hash_for(id),CYAN,15)
 
@@ -192,7 +219,7 @@ func _draw():
 	if index == 1:
 		if editor.visible:
 			label(20,73,"‹ Back",CYAN)
-			label(110,73,data.mode+"    /    "+data.file,CYAN)
+			label(110,73,data.mode+"    /    "+data.file,CYAN,17,int(size.x-130))
 		else:
 			label(20,73,"Graph",CYAN)
 			label(110,73,"History   /   %d commits" % (data.commits.size() if data.live else rows.size()),MUTED,16)

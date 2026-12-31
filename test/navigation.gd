@@ -5,6 +5,8 @@ var w = preload("res://workspace.gd").new()
 var o = w.orbit
 var d = w.data
 var checks := 0
+# Pass "retina" to repeat every check with doubled pixels.
+var density := 2 if "retina" in OS.get_cmdline_user_args() else 1
 
 func _initialize():
 	call_deferred("run")
@@ -54,29 +56,144 @@ func at(i,x,y):
 
 func bounds(i):
 	for corner in [Vector2.ZERO, Vector2.RIGHT,Vector2.DOWN,Vector2.ONE]:
-		var p = o.screen(i,corner*o.SIZES[i])
+		var p = o.screen(i,corner*o.shown(i))
 		check(Rect2(0,58,w.size.x,w.size.y-116).has_point(p),"corner outside "+str(p))
 
 func framed(i):
 	check(o.stable.panel == i and not o.moving,"focus "+str(i))
 	check(o.camera.basis.z.is_equal_approx(o.surfaces[i].basis.z),"square")
-	check(o.screen(i,o.SIZES[i]/2).distance_to(w.size/2)<1,"center")
+	check(o.screen(i,o.shown(i)/2).distance_to(w.size/2)<1,"center")
 	bounds(i)
 
 func sizes():
 	for dim in [Vector2i(1440,900),Vector2i(1000,650),Vector2i(1440,700),Vector2i(560,360)]:
-		root.size = dim
+		root.size = dim*density
 		for frame in 3:
 			await process_frame
 		for i in 3:
 			bounds(i)
+		o.drop([1,0,2])
+		for i in 3:
+			bounds(i)
+		o.drop([0,1,2])
 		var scales = [o.view(-1),o.view(1),o.view(1,1,Vector2(0.5,0.5),true)].map(func(state): return o.resolve(state).y)
 		check(scales[0] < scales[1] and scales[1] < scales[2],"overview, focus, fill at "+str(dim))
 	var panel = w.panels[1]
 	check(panel.row_at(Vector2(100,panel.TOP+18*panel.ROW-1)) == 17,"eighteen rows")
 
+func sky():
+	for x in range(5,int(w.size.x),15):
+		for y in [70,w.size.y-75]:
+			if o.hit(Vector2(x,y)) < 0:
+				return Vector2(x,y)
+	check(false,"no background visible")
+
+# Every step of a move stays close to the last, even when it is redirected.
+func smooth():
+	var last = o.turn.x
+	var pace := 0.0
+	var spot = sky()
+	mouse(spot)
+	for i in 60:
+		if i < 20:
+			move(spot+Vector2(i*6,0))
+		elif i == 20:
+			mouse(spot+Vector2(114,0),1,false)
+			check(absf(o.turn.x-o.target.turn.x) > 0.01,"a turn glides after release")
+		o._process(1/60.0)
+		var now = o.turn.x-last
+		check(absf(now-pace) < 0.012,"no jerk in frame "+str(i))
+		pace = now
+		last = o.turn.x
+	check(is_equal_approx(o.stable.turn.x,-0.456) and not o.moving,"the turn comes to rest")
+	spot = sky()
+	mouse(spot)
+	move(spot+Vector2(200,0))
+	o._process(0.034)
+	key(KEY_ESCAPE)
+	check(is_equal_approx(o.turn.x,-0.456),"escape returns to the view before the drag")
+	mouse(spot+Vector2(200,0),1,false)
+	key(KEY_ESCAPE)
+	o.finish()
+	mouse(at(1,160,200),5)
+	var panel = w.panels[1]
+	check(panel.offset == 0 and panel.wanted == 76,"wheel eases")
+	for i in 60:
+		panel._process(1/60.0)
+	check(panel.offset == 76 and not panel.is_processing(),"wheel arrives")
+	panel.scroll(-76)
+
+func leaning():
+	move(Vector2(3,w.size.y/2),0)
+	check(o.lean == Vector2.ZERO and o.lean_goal.x > 0.01,"lean eases in")
+	for i in 120:
+		o._process(1/60.0)
+	check(o.lean == o.lean_goal and o.turn == Vector2.ZERO,"lean comes to rest")
+	for i in 3:
+		bounds(i)
+	w.focus(1)
+	for i in 120:
+		o._process(1/60.0)
+	move(Vector2(3,w.size.y/2),0)
+	check(o.lean == Vector2.ZERO and o.lean_goal == Vector2.ZERO,"a panel being read stays still")
+	framed(1)
+	key(KEY_0)
+	o.finish()
+	move(w.size/2,0)
+
+func drop(from, to):
+	mouse(from)
+	move(from.lerp(to,0.5))
+	move(to)
+
+func swaps():
+	var before = [0,1,2].map(func(i): return o.screen(i,o.shown(i)/2).x)
+	var over = at(1,300,300)
+	drop(at(0,140,40),over)
+	check(o.place==[1,0,2] and w.panels[0].size==o.SIZES[1] and w.panels[1].size==o.SIZES[0],"sizes swap while dragging")
+	check(o.surfaces[1].transform.is_equal_approx(o.home(1)) and absf(o.surfaces[0].rotation.y) < 0.2,"directions swap while dragging")
+	check(o.screen(0,Vector2(140,40)*o.SIZES[1]/o.SIZES[0]).distance_to(over) < 60,"panel follows the pointer")
+	check(o.surfaces[0].material_override.render_priority == 1,"dragged panel in front")
+	move(at(1,150,300))
+	check(o.place==[0,1,2] and w.panels[1].size==o.SIZES[1],"moving back undoes it")
+	move(over)
+	key(KEY_ESCAPE)
+	mouse(over,1,false)
+	check(o.place==[0,1,2] and o.surfaces[0].transform.is_equal_approx(o.home(0)) and o.surfaces[0].material_override.render_priority == 0,"escape puts it back")
+	for pair in [[0,1],[1,2],[0,2]]:
+		var order = o.place.duplicate()
+		var to = at(pair[1],150,300)
+		drop(at(pair[0],140,40),to)
+		mouse(to,1,false)
+		check(o.place[pair[0]]==order[pair[1]] and o.place[pair[1]]==order[pair[0]],"swapped "+str(pair))
+		for i in 3:
+			var slot = o.place[i]
+			check(o.shown(i)==o.SIZES[slot] and w.panels[i].size==o.SIZES[slot],"size of the new place")
+			check(is_equal_approx(o.surfaces[i].rotation.y,(1-slot)*o.ANGLE),"direction of the new place")
+		check(w.panels[1].editor.size.x < w.panels[1].size.x,"editor fits")
+		var row = d.mode
+		for i in 3:
+			bounds(i)
+			check(o.hit(at(i,100,300))==i,"panel under pointer after swap")
+			key(KEY_1+i)
+			framed(i)
+			key(KEY_0)
+		check(row==d.mode and o.stable.panel==-1,"swap opens nothing")
+	key(KEY_LEFT)
+	key(KEY_LEFT)
+	framed(o.at_place(0))
+	key(KEY_0)
+	o.drop([0,1,2])
+	for i in 3:
+		check(absf(o.screen(i,o.shown(i)/2).x-before[i]) < 1,"original places")
+	click(at(1,140,26),true)
+	framed(1)
+	click(at(1,140,26),true)
+	check(o.stable.panel==-1,"double click again goes back")
+
 func run():
-	root.size = Vector2i(1000,650)
+	root.content_scale_factor = density
+	root.size = Vector2i(1000,650)*density
 	root.add_child(w)
 	for frame in 20:
 		await process_frame
@@ -89,7 +206,7 @@ func run():
 	check(o.moving,"animated")
 	o._process(0.05)
 	key(KEY_3)
-	await create_timer(0.3).timeout
+	await create_timer(0.9).timeout
 
 	framed(2)
 	key(KEY_0)
@@ -97,11 +214,13 @@ func run():
 	key(KEY_3)
 	o._process(0.025)
 	click(at(1,100,180))
-	await create_timer(0.26).timeout
+	await create_timer(0.9).timeout
 	check(d.revision == 2,"moving click")
 	framed(1)
 	key(KEY_0)
 	o.finish()
+	leaning()
+	smooth()
 	w.toggle_motion()
 	for cycle in 100:
 		for i in 3:
@@ -144,14 +263,24 @@ func run():
 	key(KEY_0)
 	mouse(bg)
 	move(bg+Vector2(390,70))
-	check(o.camera.rotation.x>0,"temporary tilt")
-	mouse(bg,1,false)
-	framed(0)
+	var turned = o.turn
+	check(is_equal_approx(turned.x,-0.7) and is_equal_approx(turned.y,-0.28),"turn follows the drag up to its limit")
+	mouse(bg+Vector2(390,70),1,false)
+	check(o.turn==turned and o.stable.panel==-1 and o.stable.turn==turned,"turn stays after release")
+	click(at(1,90,148))
+	check(d.revision==1,"row under a turned view")
+	mouse(sky(),4)
+	check(o.stable.turn==turned,"zoom keeps the turn")
+	key(KEY_ESCAPE)
+	check(o.turn==Vector2.ZERO and o.pose==o.resolve(o.view(-1)),"escape straightens")
 	mouse(w.size/2,2)
-	move(Vector2(0,200),2)
-	mouse(Vector2(0,200),2,false)
-	check(not w.dialog.visible and d.mode=="Graph","right drag")
-	framed(2)
+	move(w.size/2+Vector2(-100,0),2)
+	mouse(w.size/2+Vector2(-100,0),2,false)
+	check(not w.dialog.visible and d.mode=="Graph" and is_equal_approx(o.turn.x,0.4),"right drag")
+	click(sky(),true)
+	check(o.turn==Vector2.ZERO,"double click on the background straightens")
+	w.select_revision(0)
+	swaps()
 	click(w.size/2,false,2)
 	check(w.dialog.visible,"context")
 	key(KEY_ESCAPE)
@@ -165,10 +294,10 @@ func run():
 			2: move(bg,0)
 			3: root.dpi_changed.emit()
 		mouse(bg,1,false)
-		check(o.pose==o.resolve(o.view(-1)) and w.gesture.is_empty(),"cancel "+str(action))
+		check(o.pose==o.resolve(o.view(-1)) and o.turn==Vector2.ZERO and w.gesture.is_empty(),"cancel "+str(action))
 	mouse(bg)
 	move(bg+Vector2(350,10))
-	root.size = Vector2i(1160,760)
+	root.size = Vector2i(1160,760)*density
 	await process_frame
 	await process_frame
 	mouse(bg,1,false)
@@ -276,7 +405,7 @@ func run():
 	root.add_child(w)
 	o = w.orbit
 	check(w.orbit.stable.panel==-1 and w.gesture.is_empty() and w.data.mode=="Graph","restart")
-	root.size = Vector2i(560,360)
+	root.size = Vector2i(560,360)*density
 	for frame in 8:
 		await process_frame
 	for i in 3:

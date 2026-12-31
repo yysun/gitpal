@@ -19,6 +19,24 @@ func write_local(file: String, value: String) -> void:
 func owns_window() -> bool:
 	return read_local("owner").get_slice("\n", 0) == token
 
+# Window sizes are physical pixels, half as large as they sound on a Retina screen.
+func scale_window() -> float:
+	var density := DisplayServer.screen_get_scale(get_window().current_screen)
+	get_window().content_scale_factor = density
+	get_window().min_size = Vector2i(Vector2(560, 360) * density)
+	return density
+
+# Open at 1440 x 900, or the same shape within nine tenths of a smaller screen.
+func fit_screen() -> void:
+	var area := DisplayServer.screen_get_usable_rect(get_window().current_screen)
+	var wanted := Vector2(1440, 900) * scale_window()
+	if area.size.x <= 0:
+		return
+	var room := Vector2(area.size) * 0.9 / wanted
+	var extent := Vector2i(wanted * minf(1, minf(room.x, room.y)))
+	get_window().size = extent
+	get_window().position = area.position + (area.size - extent) / 2
+
 func _ready() -> void:
 	set_process(false)
 	var args := OS.get_cmdline_user_args()
@@ -32,7 +50,8 @@ func _ready() -> void:
 		get_tree().quit(1)
 		return
 	get_window().title = "GitPal %s  |  %s  |  %s" % [data.version, data.label, data.root]
-	get_window().min_size = Vector2i(560, 360)
+	fit_screen()
+	get_window().dpi_changed.connect(scale_window)
 	var workspace = preload('res://workspace.gd').new()
 	workspace.snapshot = data
 	add_child(workspace)
