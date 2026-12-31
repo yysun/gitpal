@@ -41,6 +41,7 @@ GitPal skips submodule changes, disables clean filters (so some files can appear
 
 - Drag the background, or right-drag anywhere, to rotate the view. It stays where you leave it. Double-click the background or press Escape to straighten it. The overview also leans slightly toward the pointer, unless Reduced motion is on.
 - Drag a panel by its header to another position to swap them. They trade size and direction as you drag, so bring one to the middle to enlarge it. Escape puts them back. The order lasts until you close the window, and 1–3 stay with their panels.
+- Click a side panel's title to bring it to the middle. Click the Viewer's title to restore the usual order. Opening a file, a diff or a commit from search also brings the Viewer back to the middle.
 - Double-click a header to face that panel, and again to go back. You can also press 1–3 or use the arrow keys. Press F to fill or restore and 0 for overview.
 - Scroll inside a panel. Use Alt+wheel, pinch, the background wheel or the zoom buttons to change framing.
 - Select a commit, then a changed file for its diff. Alt+Left goes back. Ctrl+K (Cmd+K on Mac) searches commits and files. Escape dismisses a dialog, cancels movement, leaves fill or returns to overview, one step at a time.

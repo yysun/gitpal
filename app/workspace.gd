@@ -7,6 +7,8 @@ var snapshot := {"history":"", "status":""}
 var panels := []
 var restore := {}
 var back := []
+const NONE := -2
+var titled := NONE # what the second press of a double-click faces
 var gesture := {}
 var dialog := PanelContainer.new()
 var options := VBoxContainer.new()
@@ -148,6 +150,7 @@ func center_dialog():
 	dialog.position = (size-dialog.size)/2
 
 func prompt():
+	titled = NONE
 	Input.set_default_cursor_shape(Input.CURSOR_ARROW)
 	if not gesture.is_empty():
 		cancel()
@@ -535,6 +538,7 @@ func locate(id):
 	select_revision(id)
 	reveal(id)
 	refresh()
+	face_viewer()
 	focus(1)
 
 # Stay at the top while the row fits there, so the working tree remains in view.
@@ -552,8 +556,7 @@ func open(path, mode):
 		if mode == "Diff" and data.mode == "Diff":
 			back.pop_back()
 		load_content(path,mode)
-	if orbit.target.panel != 1:
-		focus(1)
+	face_viewer()
 
 func load_content(path, mode):
 	var ticket = data.request(path,mode)
@@ -576,6 +579,15 @@ func previous():
 			pending.back_entry = entry
 		else:
 			restore_scroll(entry)
+	face_viewer()
+
+# Content needs the wide middle position to be readable.
+func face_viewer():
+	titled = 1
+	cancel_pointer()
+	if orbit.place[1] != 1:
+		orbit.bring(1)
+		orbit.go(orbit.target)
 	if orbit.target.panel != 1:
 		focus(1)
 
@@ -649,6 +661,11 @@ func activate(i,p,double):
 		focus(i)
 	elif i == 1 and data.mode != "Graph" and p.y >= 52 and p.y < panel.TOP and p.x < 100:
 		previous()
+	elif p.y < 52:
+		titled = -1 if orbit.stable.panel == i else i
+		var before: Array = orbit.place
+		orbit.bring(i)
+		orbit.go(orbit.target if orbit.target.panel < 0 or orbit.place == before else orbit.view(i))
 	else:
 		var r = panel.row_at(p)
 		if r < 0:
@@ -762,6 +779,12 @@ func _input(event):
 				panels[i].glide(step)
 		return
 	if button_id not in [MOUSE_BUTTON_LEFT,MOUSE_BUTTON_RIGHT]:
+		return
+	# The first click may have moved the panel away. The second is still meant for it.
+	var facing := titled
+	titled = NONE
+	if event.double_click and button_id == MOUSE_BUTTON_LEFT and facing != NONE:
+		focus(facing)
 		return
 	var kind := "turn"
 	if button_id == MOUSE_BUTTON_LEFT and i >= 0:

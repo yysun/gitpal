@@ -41,7 +41,14 @@ func mouse(pos, id := 1, down := true, double := false, alt := false):
 	root.push_input(e,true)
 
 func click(pos, double := false, id := 1):
-	mouse(pos,id,true,double)
+	mouse(pos,id)
+	mouse(pos,id,false)
+	if double:
+		again(pos,id)
+
+# Only the second press of a double-click is marked as one.
+func again(pos, id := 1):
+	mouse(pos,id,true,true)
 	mouse(pos,id,false)
 
 func move(pos,mask := 1):
@@ -122,6 +129,138 @@ func smooth():
 		panel._process(1/60.0)
 	check(panel.offset == 76 and not panel.is_processing(),"wheel arrives")
 	panel.scroll(-76)
+
+func title(i):
+	return at(i,60,30)
+
+func rest():
+	for i in 90:
+		o._process(1/60.0)
+
+# Runs with and without animation. Without it, the Viewer is already under the second press.
+func titles():
+	for i in [2,0,2,1]:
+		click(title(i))
+		rest()
+		var order := [0,1,2]
+		order[1] = i
+		order[i] = 1
+		check(o.place == order and o.stable.panel == -1,"title click brings the panel to the middle")
+	for wait in [0,6,20,90]:
+		for i in [0,2]:
+			var p = title(i)
+			click(p)
+			for n in wait:
+				o._process(1/60.0)
+			again(p)
+			rest()
+			check(o.place[i] == 1 and o.stable.panel == i,"a double click stays with its panel")
+			framed(i)
+			click(title(i),true)
+			rest()
+			check(o.place[i] == 1 and o.stable.panel == -1,"a double click goes back")
+			click(title(1))
+			rest()
+			check(o.place == [0,1,2],"the Viewer title restores the order")
+	var away = title(0)
+	click(away)
+	rest()
+	mouse(away,1,true,true) # the second press of a double click, then a drag
+	move(away+Vector2(300,0))
+	mouse(away+Vector2(300,0),1,false)
+	rest()
+	check(o.place == [1,0,2] and w.gesture.is_empty(),"dragging the second press moves nothing")
+	key(KEY_0)
+	rest()
+	click(title(2))
+	rest()
+	click(sky(),true)
+	check(o.stable.panel == -1 and o.place == [0,2,1],"clicks elsewhere are not redirected")
+	# The pointer decides, not the panel that was faced before.
+	o.drop([0,1,2])
+	w.focus(1)
+	rest()
+	var edge = title(2)
+	check(Rect2(Vector2.ZERO,w.size).has_point(edge) and o.hit(edge) == 2,"a neighbor's title shows beside the Viewer")
+	click(edge)
+	rest()
+	check(o.place == [0,2,1] and o.stable.panel == 2,"a neighbor's title faces that neighbor")
+	for y in [6,30,49]:
+		for i in 3:
+			o.drop([0,1,2])
+			w.focus(i)
+			rest()
+			click(at(i,60,y),true)
+			rest()
+			check(o.stable.panel == -1,"a double click leaves a faced panel")
+	for i in [0,2]:
+		for wait in [0,6,20]:
+			w.focus(-1)
+			o.bring(i)
+			rest()
+			var row = at(i,150,w.panels[i].TOP+16+(32 if i == 0 else 0))
+			click(row)
+			check(d.mode != "Graph","row opens")
+			for n in wait:
+				o._process(1/60.0)
+			again(row)
+			rest()
+			check(o.place == [0,1,2] and o.stable.panel == 1,"double clicking a row ends at the Viewer")
+			w.focus(-1)
+			o.bring(i)
+			rest()
+			var link = at(1,40,73)
+			click(link)
+			for n in wait:
+				o._process(1/60.0)
+			again(link)
+			rest()
+			check(o.place == [0,1,2] and o.stable.panel == 1 and d.mode == "Graph","double clicking Back ends at the Viewer")
+			w.back.clear()
+	w.focus(-1)
+	rest()
+	click(title(2))
+	w.search()
+	w.dialog.hide()
+	again(w.size/2)
+	check(o.stable.panel != 2,"a dialog ends the double click")
+	w.open(d.changes()[0],"Diff")
+	o.bring(0)
+	w.focus(-1)
+	rest()
+	drop(at(1,140,40),at(0,300,300))
+	w.previous()
+	mouse(at(0,300,300),1,false)
+	rest()
+	check(o.place == [0,1,2] and o.stable.panel == 1,"Back during a drag still shows the Viewer")
+	# Everything that shows content in the Viewer needs its wide position.
+	for facing in [-1,2,1]:
+		for act in ["change","file","head"]:
+			o.bring(2)
+			w.focus(facing)
+			rest()
+			match act:
+				"change": w.open(d.changes()[0],"Diff")
+				"file": w.open(d.files()[0],"File")
+				"head": w.head()
+			rest()
+			check(o.place == [0,1,2] and o.stable.panel == 1 and w.panels[1].wide(),"content opens in the middle: "+act)
+			framed(1)
+			w.back.clear()
+			d.select(d.revision)
+			w.refresh()
+	o.drop([2,1,0])
+	w.focus(-1)
+	rest()
+	w.open(d.changes()[0],"Diff")
+	check(o.place == [2,1,0],"a dragged order stays while the Viewer is in the middle")
+	o.bring(2)
+	rest()
+	w.previous()
+	rest()
+	check(o.place == [0,1,2] and d.mode == "Graph" and o.stable.panel == 1,"back also shows the Viewer")
+	w.focus(-1)
+	rest()
 
 func leaning():
 	move(Vector2(3,w.size.y/2),0)
@@ -221,6 +360,7 @@ func run():
 	o.finish()
 	leaning()
 	smooth()
+	titles()
 	w.toggle_motion()
 	for cycle in 100:
 		for i in 3:
@@ -233,6 +373,7 @@ func run():
 		click(at(i,140,26),true)
 		framed(i)
 		key(KEY_0)
+	o.drop([0,1,2])
 	key(KEY_LEFT)
 	key(KEY_LEFT)
 	framed(0)
@@ -279,6 +420,8 @@ func run():
 	check(not w.dialog.visible and d.mode=="Graph" and is_equal_approx(o.turn.x,0.4),"right drag")
 	click(sky(),true)
 	check(o.turn==Vector2.ZERO,"double click on the background straightens")
+	w.select_revision(0)
+	titles()
 	w.select_revision(0)
 	swaps()
 	click(w.size/2,false,2)
