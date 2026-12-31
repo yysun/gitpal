@@ -1,6 +1,6 @@
 // Inspect the caller through a fixed Git executable. Never run repository helpers.
 import { execFileSync } from 'node:child_process'
-import { existsSync, realpathSync } from 'node:fs'
+import { existsSync, realpathSync, lstatSync, readFileSync } from 'node:fs'
 import { join, dirname, isAbsolute, resolve, delimiter, relative } from 'node:path'
 
 export function supported(platform = process.platform, arch = process.arch) {
@@ -24,11 +24,12 @@ export function findGit(paths = process.env.PATH ?? '', cwd = process.cwd()) {
   throw Error('Install Git and add it to PATH, then retry.')
 }
 
-export function inspect(cwd, git = findGit(undefined, cwd)) {
+function repository(cwd, git) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^GIT_/i.test(key)))
+  env.LC_ALL = 'C'
   env.GIT_OPTIONAL_LOCKS = '0'
   env.GIT_NO_LAZY_FETCH = '1'
-  const options = ['--no-pager', '-C', resolve(cwd), '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=' + dirname(git),
+  const options = ['--no-pager', '--literal-pathspecs', '-C', resolve(cwd), '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=' + dirname(git),
     '-c', 'color.ui=false', '-c', 'core.quotePath=false']
   function run(...args) {
     return execFileSync(git, [...options, ...args], {
@@ -46,17 +47,62 @@ export function inspect(cwd, git = findGit(undefined, cwd)) {
     if (/^filter\..+\.(clean|process)$/i.test(key)) options.push('-c', key + '=')
     if (/^filter\..+\.required$/i.test(key)) options.push('-c', key + '=false')
   }
-  const [oid, head, ...changes] = run('status', '--porcelain=v2', '--branch', '--ignore-submodules=all',
-    '--no-ahead-behind', '--untracked-files=normal').split('\n')
-  const unborn = oid === '# branch.oid (initial)'
-  const branch = head.slice('# branch.head '.length)
-  const revision = oid.slice('# branch.oid '.length, '# branch.oid '.length + 10)
-  const label = unborn ? branch + ' · unborn' : (branch === '(detached)' ? 'Detached HEAD' : branch) + ' · ' + revision
-  const history = unborn ? '' : run('log', '-100', '--no-show-signature', '--no-notes', '--no-decorate',
-    '--no-patch', '--format=%h   %cs   %s   ·   %an', 'HEAD', '--')
-  const status = changes.filter(line => !line.startsWith('# ')).map(line =>
-    line.replace(/^1 (\S+) (?:\S+ ){6}/, '$1  ').replace(/^2 (\S+) (?:\S+ ){7}/, '$1  ')
-      .replace(/^u (\S+) (?:\S+ ){8}/, '$1  ')).join('\n')
-  return { root, label, history, status }
+  return { root, run }
+}
+
+export function inspect(cwd, git = findGit(undefined, cwd)) {
+  const { root, run } = repository(cwd, git)
+  const [header, ...entries] = run('status', '--porcelain=v1', '-z', '--branch', '--no-renames',
+    '--ignore-submodules=all', '--no-ahead-behind', '--untracked-files=all').split('\0')
+  const working = entries.filter(Boolean).map(line => [line.slice(3), line.slice(0, 2).replaceAll(' ', '.')])
+  const unborn = header.startsWith('## No commits yet on ') || header.startsWith('## Initial commit on ')
+  const branch = header.replace(/^## (No commits yet on |Initial commit on )?/, '').split('...')[0]
+  const log = unborn ? [] : run('log', '-100', '-z', '--no-show-signature', '--no-notes', '--no-decorate',
+    '--no-patch', '--format=%H%x00%cs%x00%s%x00%an', 'HEAD', '--').split('\0')
+  const commits = []
+  for (let i = 0; i + 3 < log.length; i += 4) {
+    const [oid, date, subject, author] = log.slice(i, i + 4)
+    commits.push({ oid, date, subject, author })
+  }
+  const label = unborn ? branch + ' · unborn' :
+    (branch === 'HEAD (no branch)' ? 'Detached HEAD' : branch) + ' · ' + commits[0].oid.slice(0, 10)
+  const history = commits.map(c => c.oid.slice(0, 8) + '   ' + c.date + '   ' + c.subject + '   ·   ' + c.author).join('\n')
+  const status = working.map(([path, code]) => code + '  ' + path).join('\n')
+  const files = [...new Set(run('ls-files', '-z', '--cached', '--others', '--exclude-standard').split('\0').filter(Boolean))].sort()
+  return { root, label, history, status, commits, working, files }
+}
+
+const limit = 512 * 1024
+
+function localText(root, path) {
+  let file = root
+  for (const part of path.split('/')) {
+    if (!part || part === '.' || part === '..' || /^\.git$/i.test(part) ||
+        (process.platform === 'win32' && /[\\:]/.test(part))) throw Error('Invalid file path')
+    file = join(file, part)
+    if (lstatSync(file).isSymbolicLink()) return 'Symbolic link · preview disabled'
+  }
+  const stat = lstatSync(file)
+  if (!stat.isFile()) return 'Not a regular file'
+  if (stat.size > limit) return 'File exceeds 512 KiB preview limit'
+  const bytes = readFileSync(file)
+  return bytes.includes(0) ? 'Binary file' : bytes.toString('utf8')
+}
+
+export function detail({ root, action, path, oid }, git) {
+  if (action === 'file') return { text: localText(root, path) }
+  if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(oid)) throw Error('Invalid revision')
+  const { run } = repository(root, git)
+  const args = ['show', '--format=', '--no-show-signature', '--no-notes', '--no-ext-diff', '--no-textconv',
+    '--diff-merges=first-parent', '--root', '--no-renames', '--ignore-submodules=all']
+  if (action === 'changes') {
+    const fields = run(...args, '--name-status', '-z', oid, '--').split('\0')
+    const changes = []
+    for (let i = 0; i + 1 < fields.length; i += 2) changes.push([fields[i + 1], fields[i]])
+    return { changes }
+  }
+  if (action !== 'diff') throw Error('Unknown action')
+  const text = run(...args, '--patch', oid, '--', path)
+  return { text: text.length > limit ? 'Patch exceeds preview limit' : text || 'No patch available' }
 }
 
