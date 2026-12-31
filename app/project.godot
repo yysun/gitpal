@@ -1,0 +1,14 @@
+; GitPal's private read-only snapshot viewer.
+config_version=5
+
+[application]
+config/name="GitPal"
+run/main_scene="res://main.tscn"
+
+[display]
+window/size/viewport_width=1000
+window/size/viewport_height=650
+
+[rendering]
+renderer/rendering_method="gl_compatibility"
+environment/defaults/default_clear_color=Color(0.043, 0.067, 0.106, 1)

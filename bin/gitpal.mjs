@@ -1,0 +1,29 @@
+#!/usr/bin/env node
+// Launch only the packaged project. The worktree is an input to Git, never Godot's cwd.
+import { readFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { launch } from 'godotpal'
+import { inspect, supported } from './repo.mjs'
+import { serialized, openWindow } from './window.mjs'
+
+try {
+  supported()
+  const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url)))
+  const snapshot = { version, ...inspect(process.cwd()) }
+  const base = process.platform === 'win32' ? process.env.LOCALAPPDATA : join(homedir(), 'Library', 'Caches')
+  if (!base) throw Error('Restore LOCALAPPDATA and retry.')
+  console.error('GitPal ' + version + ' · checking window for ' + snapshot.root)
+  const running = await serialized(join(base, 'GitPal', 'windows'), snapshot.root, dir =>
+    openWindow(dir, snapshot, args => {
+      console.error('Checking Godot 4.8-stable. Waiting for shared setup, downloading or importing if needed…')
+      return launch({ project: fileURLToPath(new URL('../app/', import.meta.url)), version: '4.8-stable', args })
+    }))
+  console.log('GitPal ' + running + ' · ' + snapshot.root)
+  if (running !== version) console.log('Close this window and rerun the command to open GitPal ' + version + '.')
+} catch (error) {
+  console.error('GitPal: ' + error.message)
+  console.error('Check permissions, free space and file locks before retrying.')
+  process.exitCode = 1
+}
