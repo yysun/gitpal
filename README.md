@@ -67,7 +67,7 @@ On first use allow GitHub access for npm source retrieval and potentially a larg
 
 * Before the GitPal banner, check `node -v`, `npm -v`, `git --version`, npm execution policy, proxy and GitHub permissions. Check tags with `git ls-remote --tags https://github.com/yysun/gitpal`. Resolve npm errors with your administrator if necessary. Clearing npm's cache can force another source retrieval.
 * For engine errors, check connectivity, free space, permissions and file locks. Retry after setup or import interruption. Under `%LOCALAPPDATA%` on Windows or `~/Library/Caches` on macOS, shared engines live in `Pal/runtimes/godot/4.8-stable/<platform>`. Close apps using a rejected entry and remove only the identified invalid executable or bundle before retrying. Leave other versions and application data intact.
-* A compatible signed Godot.app in /Applications or ~/Applications can be used directly. Verified legacy PeekPal engines can be copied without changing the original. Older PeekPal releases still use their own cache and may download separately.
+* On macOS, GitPal uses the shared runtime even if you have the Godot editor installed. Verified legacy PeekPal engines can be copied without changing the original. Older PeekPal releases still use their own cache and may download separately.
 * Imports live under `GodotPal/imports` by source location, engine, platform and content. A new npm path may require a fresh import. For viewer errors check display support and `Godot/app_userdata/GitPal/logs` under %APPDATA% or ~/Library/Application Support. GitPal keeps window records under `GitPal/windows` in the local cache. Dead sessions can be relaunched.
 
 ## Development
