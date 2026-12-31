@@ -1,6 +1,6 @@
 // Inspect the caller through a fixed Git executable. Never run repository helpers.
 import { execFileSync } from 'node:child_process'
-import { existsSync, realpathSync, lstatSync, readFileSync } from 'node:fs'
+import { existsSync, realpathSync, lstatSync, readFileSync, opendirSync } from 'node:fs'
 import { join, dirname, isAbsolute, resolve, delimiter, relative } from 'node:path'
 
 export function supported(platform = process.platform, arch = process.arch) {
@@ -75,6 +75,7 @@ export function inspect(cwd, git = findGit(undefined, cwd)) {
 const limit = 512 * 1024
 
 function localText(root, path) {
+  if (realpathSync.native(root) !== root) throw Error('Repository location changed. Reopen the repository.')
   let file = root
   for (const part of path.split('/')) {
     if (!part || part === '.' || part === '..' || /^\.git$/i.test(part) ||
@@ -113,5 +114,29 @@ export function initial(cwd, git) {
     return { root: realpathSync.native(cwd), chooser: true, label: 'Open a repository',
       working: [], commits: [], files: [], history: '', status: '' }
   }
+}
+
+// Only enumerate the selected tree. Never run Git until the user chooses a candidate.
+export function discover(folder, budget = 50000) {
+  const queue = [realpathSync.native(folder)]
+  const roots = []
+  let partial = false
+  for (let i = 0; i < queue.length; i++) {
+    const dir = queue[i]
+    let stream
+    try {
+      if (lstatSync(dir).isSymbolicLink()) continue
+      stream = opendirSync(dir)
+      for (let entry; (entry = stream.readSync());) {
+        if (--budget < 0) return { roots, partial: true }
+        if (entry.isSymbolicLink()) continue
+        if (entry.name === '.git' && (entry.isFile() || entry.isDirectory())) roots.push(dir)
+        else if (entry.isDirectory() && entry.name !== 'node_modules') queue.push(join(dir, entry.name))
+      }
+    } catch {
+      partial = true
+    } finally { stream?.closeSync() }
+  }
+  return { roots, partial }
 }
 

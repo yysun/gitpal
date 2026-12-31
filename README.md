@@ -23,7 +23,9 @@ To add **GitPal** to another project, open that project in Codex Desktop, choose
 
 ## What you can see
 
-GitPal starts in the current worktree, even from a subdirectory. Outside Git it opens the repository chooser. Use the repository button beside **GitPal** to open another folder. The title shows the active root and branch. Repeating the launch command focuses the window associated with its original launch folder, even after switching.
+GitPal starts in the current worktree, even from a subdirectory. Outside Git it opens the repository chooser. Use the repository button beside **GitPal** to open another folder. Choose **Find local repositories…** to scan a parent folder for worktrees, including linked worktrees. The scan skips directory links, Git metadata and node_modules. Inaccessible directories or a 50,000-entry limit produce a partial result. Each candidate is checked when opened. Recent repositories last until you close the window.
+
+The title shows the active root and branch. Repeating the launch command focuses the window associated with its original launch folder, even after switching.
 
 **Files** lists tracked and nonignored untracked paths. Open a file for its current local text. **Changes** starts with Git status (index and worktree columns). Select a commit in the last 100 to see its changed paths, then choose a path for the patch. Merges compare against the first parent. Renames appear as deletion and addition. Choose **••• → Show working tree changes** to return to status, or **Refresh repository** to reload and reset the view.
 
@@ -62,7 +64,7 @@ On first use allow GitHub access for npm source retrieval and potentially a larg
 
 ## Development
 
-Run `npm ci` and `npm test` in the GitPal checkout. For navigation checks use Godot 4.8 with `godot --headless --path app --import` then `godot --path app --script ../test/navigation.gd`. To inspect another worktree with your local changes, switch to that worktree and run `node "/absolute/path/to/gitpal/bin/gitpal.mjs"`.
+Run `npm ci` and `npm test` in the GitPal checkout. Set GITPAL_TEST_ENGINE to the absolute Godot 4.8 executable path to include the headless repository switching test after importing the project. For navigation checks use Godot 4.8 with `godot --headless --path app --import` then `godot --path app --script ../test/navigation.gd`. To inspect another worktree with your local changes, switch to that worktree and run `node "/absolute/path/to/gitpal/bin/gitpal.mjs"`.
 
 ## License
 

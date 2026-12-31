@@ -238,6 +238,8 @@ func reset_view():
 	refresh()
 	focus(-1)
 
+var recent := []
+
 func apply_repo(info):
 	snapshot.merge(info,true)
 	data.attach(snapshot)
@@ -247,10 +249,30 @@ func apply_repo(info):
 	reset_view()
 	if snapshot.get("chooser",false):
 		chooser()
+	else:
+		recent.erase(snapshot.root)
+		recent.push_front(snapshot.root)
 
-func chooser():
+func chooser(found = null):
 	prompt()
 	button(options,"Open repository…",pick.bind(false))
+	button(options,"Find local repositories…",pick.bind(true))
+	var paths = recent if found == null else found.roots
+	var heading := Label.new()
+	heading.text = "Recent repositories" if found == null else "Found %d repositories" % paths.size()
+	if found != null and found.partial:
+		heading.text += "  ·  Partial scan"
+	if paths.is_empty() and found == null:
+		heading.text = "Choose a repository or scan its parent folder."
+	options.add_child(heading)
+	if not paths.is_empty():
+		var list := ItemList.new()
+		list.custom_minimum_size.y = minf(180,size.y-205)
+		list.allow_reselect = true
+		for path in paths:
+			list.add_item(path)
+		list.item_selected.connect(func(i): read_repo("inspect",paths[i]))
+		options.add_child(list)
 	button(options,"Close",dialog.hide)
 	center_dialog()
 
@@ -293,7 +315,7 @@ func read_repo(action,root_path,revision = -1,path = ""):
 	pending = {"action":action,"git":snapshot.git,"root":root_path,"path":path,"id":revision}
 	if revision >= 0:
 		pending.oid = data.commits[revision].oid
-	if worker.start(execute.bind(snapshot.node,snapshot.helper,pending)) != OK:
+	if worker.start(execute.bind(snapshot.node,snapshot.helper,pending.duplicate())) != OK:
 		complete({"error":"Could not start reader"})
 
 func _exit_tree():
@@ -313,6 +335,8 @@ func complete(result):
 		center_dialog()
 		return
 	match pending.action:
+		"scan":
+			chooser(result)
 		"inspect":
 			result.chooser = false
 			apply_repo(result)
@@ -325,6 +349,12 @@ func complete(result):
 		"file","diff":
 			data.lines = result.get("text",result.get("error",""))
 			refresh()
+			if pending.has("back_entry"):
+				restore_scroll(pending.back_entry)
+
+func restore_scroll(entry):
+	panels[1].editor.scroll_vertical = entry[2]
+	panels[1].editor.scroll_horizontal = entry[3]
 
 func working_tree():
 	dialog.hide()
@@ -393,8 +423,10 @@ func previous():
 		refresh()
 	else:
 		load_content(entry[1],entry[0])
-		panels[1].editor.scroll_vertical = entry[2]
-		panels[1].editor.scroll_horizontal = entry[3]
+		if data.live:
+			pending.back_entry = entry
+		else:
+			restore_scroll(entry)
 	if orbit.target.panel != 1:
 		focus(1)
 

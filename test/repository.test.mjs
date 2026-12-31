@@ -1,14 +1,15 @@
 // Real Git and filesystem boundaries for the workspace reader.
+import { fileURLToPath } from 'node:url'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync, symlinkSync, existsSync } from 'node:fs'
+import { realpathSync, mkdtempSync, mkdirSync, rmSync, writeFileSync, symlinkSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { initial, inspect, detail, findGit } from '../bin/repo.mjs'
+import { discover, initial, inspect, detail, findGit } from '../bin/repo.mjs'
 
-export function fixture(t) {
-  const base = mkdtempSync(join(tmpdir(), 'GitPal é 测试 '))
+function fixture(t) {
+  const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'GitPal é 测试 ')))
   t.after(() => rmSync(base, { recursive: true, force: true, maxRetries: 4 }))
   const root = join(base, 'A')
   const other = join(base, 'B')
@@ -40,6 +41,7 @@ test('literal paths, root changes, guarded previews and external diff isolation'
   assert.throws(() => read('file', 'missing'))
   symlinkSync(other, join(root, 'link'), 'junction')
   assert.match(read('file', 'link/new.txt').text, /disabled/)
+  assert.throws(() => detail({ root: join(root, 'link'), action: 'file', path: 'new.txt' }, git), /location changed/)
   writeFileSync(join(root, path), Buffer.alloc(8))
   assert.match(read('file').text, /Binary/)
   assert.throws(() => detail({ root, action: 'changes', oid: '--help' }, git))
@@ -50,4 +52,26 @@ test('outside Git starts a chooser without creating metadata', t => {
   assert.equal(initial(base, git).chooser, true)
   assert.equal(existsSync(join(base, '.git')), false)
   assert.throws(() => initial(join(base, 'absent'), git))
+})
+
+test('bounded discovery includes linked trees and skips links and dependencies', t => {
+  const { base, root, other, run } = fixture(t)
+  const linked = join(base, 'linked')
+  run('worktree', 'add', '-q', '--detach', linked)
+  mkdirSync(join(base, 'node_modules', 'fake', '.git'), { recursive: true })
+  symlinkSync(other, join(root, 'alias'), 'junction')
+  assert.deepEqual(discover(base).roots.sort(), [root, other, linked].sort())
+  assert.equal(discover(base, 1).partial, true)
+})
+
+if (process.env.GITPAL_TEST_ENGINE) test('Godot live repositories', t => {
+  const { base, root, other, path, git } = fixture(t)
+  const config = join(base, 'launch.json')
+  const snapshot = { ...initial(base, git), git, version: 'test', node: process.execPath,
+    helper: fileURLToPath(new URL('../bin/reader.mjs', import.meta.url)) }
+  writeFileSync(config, JSON.stringify({ snapshot, a: root, b: other, base, path }))
+  const output = execFileSync(process.env.GITPAL_TEST_ENGINE,
+    ['--headless', '--path', 'app', '--script', '../test/live.gd', '--', config],
+    { encoding: 'utf8', timeout: 30000, windowsHide: true })
+  assert.match(output, /PASS live repositories/)
 })

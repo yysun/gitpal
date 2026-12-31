@@ -20,7 +20,10 @@ func key(code, ctrl := false, alt := false):
 	var e = InputEventKey.new()
 	e.keycode = code
 	e.pressed = true
-	e.ctrl_pressed = ctrl
+	if OS.get_name() == "macOS":
+		e.meta_pressed = ctrl
+	else:
+		e.ctrl_pressed = ctrl
 	e.alt_pressed = alt
 	root.push_input(e,true)
 
