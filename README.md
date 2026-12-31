@@ -39,7 +39,7 @@ The repository watcher is a bundled C executable for Windows x64 or macOS Intel 
 
 GitPal skips submodule changes, disables clean filters (so some files can appear modified), and skips link previews. Text previews are limited to 512 KiB and Git command output to 16 MiB.
 
-- Drag the background, or right-drag anywhere, to rotate the view. It stays where you leave it. Double-click the background or press Escape to straighten it. The overview also leans slightly toward the pointer, unless Reduced motion is on.
+- Drag the background or a panel's list, or right-drag anywhere, to rotate the view. In an open file or diff, dragging selects text. It stays where you leave it. Double-click the background or press Escape to straighten it. The overview also leans slightly toward the pointer, unless Reduced motion is on.
 - Drag a panel by its header to another position to swap them. They trade size and direction as you drag, so bring one to the middle to enlarge it. Escape puts them back. The order lasts until you close the window, and 1–3 stay with their panels.
 - Click a side panel's title to bring it to the middle. Click the Viewer's title to restore the usual order. Opening a file, a diff or a commit from search also brings the Viewer back to the middle.
 - Double-click a header to face that panel, and again to go back. You can also press 1–3 or use the arrow keys. Press F to fill or restore and 0 for overview.

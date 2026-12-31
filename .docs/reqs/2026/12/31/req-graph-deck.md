@@ -2,6 +2,8 @@
 
 Story `graph-deck` · 2026-12-31 · Requirements
 
+The row count and text sizes below are superseded by [denser-panels](../../../../done/2026/12/31/denser-panels.md).
+
 ## Problem and outcome
 
 Someone checking a repository from Codex cannot see how branches relate. With real repositories the Viewer draws unconnected dots, reads only HEAD's history and labels nothing but HEAD. It shows 12 commits and leaves wide empty bands above and below.

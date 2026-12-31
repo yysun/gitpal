@@ -16,7 +16,7 @@ var query := LineEdit.new()
 var results := ItemList.new()
 
 var top := HBoxContainer.new()
-var bottom := HBoxContainer.new()
+var views := HBoxContainer.new()
 var tree_button: Button
 var search_button: Button
 var jump: Button
@@ -26,13 +26,15 @@ var active_until := 0
 func _ready():
 	if snapshot.has("root"):
 		data.attach(snapshot)
+	theme = Theme.new()
+	theme.default_font_size = 13
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	mouse_filter = MOUSE_FILTER_IGNORE
 	var layer := CanvasLayer.new()
 	layer.layer = -1
 	add_child(layer)
 	var bg := TextureRect.new()
-	bg.texture = preload("res://alpine.png")
+	bg.texture = preload("res://earth.png")
 	bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	bg.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	bg.mouse_filter = MOUSE_FILTER_IGNORE
@@ -52,7 +54,7 @@ func _ready():
 		orbit.mount(i,panel)
 	bar(top)
 	var logo := button(top,"GitPal" if data.live else "GitPal   /   Demo",menu)
-	logo.add_theme_font_size_override("font_size",18)
+	logo.add_theme_font_size_override("font_size",16)
 	logo.add_theme_color_override("font_color",Color("ffffff"))
 	tree_button = button(top,"main  ▾",switch_tree)
 	tree_button.clip_text = true
@@ -69,15 +71,22 @@ func _ready():
 	field.set_content_margin_all(4)
 	search_button.add_theme_stylebox_override("normal",field)
 	search_button.add_theme_color_override("font_color",Color("adc5da"))
+	top.add_child(views)
+	button(views,"−",zoom.bind(0.82))
+	button(views,"",focus.bind(-1))
+	for i in 3:
+		button(views,"",focus.bind(i))
+	button(views,"",fill)
+	button(views,"+",zoom.bind(1.22))
+	# Only the current view is not flat, so only it shows this.
+	var current := skin()
+	current.bg_color = Color("1b5c7d")
+	current.set_corner_radius_all(6)
+	current.set_content_margin_all(4)
+	for view in views.get_children():
+		view.add_theme_stylebox_override("normal",current)
 	jump = button(top,"Jump to HEAD",head)
 	button(top,"•••",menu)
-	bar(bottom)
-	button(bottom,"−",zoom.bind(0.82))
-	button(bottom,"Overview",focus.bind(-1))
-	for i in 3:
-		button(bottom,["1  Files","2  Viewer","3  Changes"][i],focus.bind(i))
-	button(bottom,"Fill  F",fill)
-	button(bottom,"+",zoom.bind(1.22))
 	add_child(dialog)
 	dialog.add_theme_stylebox_override("panel",skin())
 	dialog.add_child(options)
@@ -115,7 +124,7 @@ func button(parent, title, action) -> Button:
 	b.text = title
 	b.flat = true
 	b.focus_mode = FOCUS_NONE
-	b.add_theme_font_size_override("font_size",15)
+	b.add_theme_font_size_override("font_size",13)
 	b.add_theme_color_override("font_color",Color("aff4ff"))
 	b.pressed.connect(action)
 	parent.add_child(b)
@@ -131,17 +140,22 @@ func _process(delta):
 		watch_repo(delta,has_display and get_window().mode == Window.MODE_MINIMIZED)
 	var current: int = orbit.target.panel+1
 	for i in 4:
-		var control = bottom.get_child(i+1)
+		var control = views.get_child(i+1)
 		if control.flat == (i == current):
 			control.flat = i != current
 
 func refit():
 	cancel()
 	orbit.sharpen()
+	# A narrow header keeps only the shortcut keys.
+	var brief := size.x < 900
+	for i in 5:
+		views.get_child(i+1).text = ["0","1","2","3","F"][i] if brief else ["Overview","1  Files","2  Viewer","3  Changes","Fill  F"][i]
+		views.get_child(i+1).tooltip_text = ["Overview","Files","Viewer","Changes","Fill"][i] if brief else ""
+	views.add_theme_constant_override("separation",0 if brief else 4)
+	tree_button.custom_minimum_size.x = 90 if brief else 150
 	top.get_parent().position = Vector2(16,10)
 	top.get_parent().size = Vector2(size.x-32,44)
-	bottom.get_parent().reset_size()
-	bottom.get_parent().position = Vector2((size.x-bottom.get_parent().size.x)/2,size.y-56)
 	if dialog.visible:
 		center_dialog()
 
@@ -545,7 +559,8 @@ func locate(id):
 func reveal(id):
 	var panel = panels[1]
 	var row = id-data.first()
-	var fits = floori((panel.size.y-panel.TOP-12)/panel.ROW)
+	# Focus is shorter than the overview, and the row has to fit in both.
+	var fits = floori((orbit.extent(1,orbit.view(1)).y-panel.TOP-12)/panel.ROW)
 	panel.offset = 0 if row < fits else (row-2)*panel.ROW
 
 func open(path, mode):
@@ -732,7 +747,7 @@ func _input(event):
 		drag(event)
 		get_viewport().set_input_as_handled()
 		return
-	if top.get_parent().get_rect().has_point(pos) or bottom.get_parent().get_rect().has_point(pos):
+	if top.get_parent().get_rect().has_point(pos):
 		Input.set_default_cursor_shape(Input.CURSOR_ARROW)
 		return
 	var i := orbit.hit(pos)
@@ -810,9 +825,12 @@ func drag(event):
 			return
 		if delta.length() > 5:
 			g.moved = true
-			if g.kind == "click" and g.local.y < panels[i].TOP:
-				g.kind = "swap"
+			if g.kind == "click":
+				# A header picks up its panel. The list below it turns the view.
+				g.kind = "swap" if g.local.y < panels[i].TOP else "turn"
 				g.order = orbit.place
+				if g.kind == "turn":
+					Input.set_default_cursor_shape(Input.CURSOR_MOVE)
 		if g.kind == "turn" and g.moved:
 			var turned = orbit.target.duplicate()
 			turned.turn = (g.turn-delta*0.004).clamp(-orbit.TURN,orbit.TURN)

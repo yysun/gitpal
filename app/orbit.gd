@@ -2,7 +2,15 @@
 # window and panel order, so neither fitting nor pointer mapping accumulates error.
 extends Node3D
 
-const SIZES = [Vector2(314,620), Vector2(720,684), Vector2(314,620)]
+const WIDTHS = [314.0, 720.0, 314.0]
+const SPREAD = 1520.0 # the width of all three positions in the overview
+const SHORTEST = 684.0
+const TALLEST = 1400.0
+const EDGE = 1.16 # how much the outer edge of an angled panel is enlarged
+const ABOVE = 62.0 # window pixels kept for the header
+const BELOW = 10.0
+const CLOSER = 1.15 # how much a focused panel is enlarged over the overview
+const CLOSEST = 1.25
 const ANGLE = 0.407
 const MIDDLE = 0.28 # half the angle that the middle position covers
 const TURN = Vector2(0.7,0.35)
@@ -24,6 +32,8 @@ var held := false # a drag is still moving the goal
 var place := [0,1,2] # the position of each panel, from the left
 var settling := false
 var settled := 0.0
+var room := Vector2(720,SHORTEST) # what each viewport can hold
+var aims := [] # the sizes that panels have or are on their way to
 var origins := []
 var extents := []
 var carried := -1
@@ -36,23 +46,25 @@ func view(panel: int, zoom := 1.0, anchor := Vector2(0.5,0.5), fill := false) ->
 
 func _ready():
 	add_child(camera)
+	camera.projection = Camera3D.PROJECTION_FRUSTUM
+	camera.near = 10
 	camera.far = 5000
 	camera.current = true
 	apply(resolve(stable))
 
 func mount(i: int, panel: Control):
 	var vp := SubViewport.new()
-	vp.size = SIZES[1]
-	vp.size_2d_override = SIZES[1]
+	vp.size = room
+	vp.size_2d_override = room
 	vp.size_2d_override_stretch = true
 	vp.transparent_bg = true
 	vp.render_target_update_mode = SubViewport.UPDATE_ONCE
 	add_child(vp)
-	panel.size = SIZES[1]
+	panel.size = room
 	vp.add_child(panel)
 	var plane := MeshInstance3D.new()
 	plane.mesh = QuadMesh.new()
-	plane.mesh.size = SIZES[1]
+	plane.mesh.size = room
 	plane.transform = home(i)
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -67,9 +79,17 @@ func mount(i: int, panel: Control):
 func at_place(slot: int) -> int:
 	return place.find(slot)
 
+# Panels are as tall as the window allows. Enlarging the text therefore shows fewer rows.
+func tall(state: Dictionary) -> float:
+	return minf(TALLEST,space().y*(0.95 if state.panel != OVERVIEW and not state.fill else 1.0)/base(state))
+
 # A position owns its size and direction. A panel takes both when it moves there.
-func extent(i: int) -> Vector2:
-	return SIZES[place[i]]
+func size_at(slot: int, state: Dictionary) -> Vector2:
+	var straight: bool = slot == (1 if state.panel == OVERVIEW else place[state.panel])
+	return Vector2(WIDTHS[slot],floorf(tall(state)/(1.0 if straight else EDGE)))
+
+func extent(i: int, state := target) -> Vector2:
+	return size_at(place[i],state)
 
 # The size on screen now, which is on its way to extent() during a swap.
 func shown(i: int) -> Vector2:
@@ -78,9 +98,9 @@ func shown(i: int) -> Vector2:
 # Each viewport has room for the largest size, so growing only changes how much is shown.
 func resize(i: int, dim: Vector2):
 	var plane = surfaces[i]
+	plane.material_override.uv1_scale = Vector3(dim.x/room.x,dim.y/room.y,1)
 	if plane.mesh.size != dim:
 		plane.mesh.size = dim
-		plane.material_override.uv1_scale = Vector3(dim.x/SIZES[1].x,dim.y/SIZES[1].y,1)
 		panels[i].resize(dim)
 
 func home(i: int) -> Transform3D:
@@ -92,6 +112,7 @@ func at_slot(slot: int) -> Transform3D:
 
 # Glide to the current order. A panel still in hand only takes on its new size.
 func settle(keep := -1):
+	aims = range(3).map(func(i): return extent(i))
 	carried = keep
 	origins = surfaces.map(func(plane): return plane.transform)
 	extents = surfaces.map(func(plane): return plane.mesh.size)
@@ -99,6 +120,11 @@ func settle(keep := -1):
 	settling = true
 	if reduced:
 		land(1)
+
+# Focus and fill change how tall panels are.
+func reshape():
+	if surfaces.size() == 3 and aims != range(3).map(func(i): return extent(i)):
+		settle(carried)
 
 func land(amount: float):
 	settling = amount < 1
@@ -114,8 +140,8 @@ func land(amount: float):
 func lift(i: int, from: Vector2, to: Vector2, order: Array):
 	var rest := at_slot(order[i])
 	var plane := Plane(rest.basis.z,rest.origin)
-	var a = plane.intersects_ray(camera.position,camera.project_ray_normal(from))
-	var b = plane.intersects_ray(camera.position,camera.project_ray_normal(to))
+	var a = plane.intersects_ray(camera.position,ray(from))
+	var b = plane.intersects_ray(camera.position,ray(to))
 	if a == null or b == null:
 		return
 	var toward := atan2(-b.x,-b.z)
@@ -130,7 +156,7 @@ func lift(i: int, from: Vector2, to: Vector2, order: Array):
 	# Transparent panels draw by the distance to their centers, which can hide this one.
 	surfaces[i].material_override.render_priority = 1
 	# Keep the same part of the header under the pointer as the size changes.
-	var ratio: Vector2 = extent(i)/SIZES[order[i]]
+	var ratio: Vector2 = extent(i)/size_at(order[i],target)
 	var grab: Vector3 = rest.basis.inverse()*(a-rest.origin)
 	var spot: Vector3 = b-rest.basis*(grab*Vector3(ratio.x,ratio.y,1))
 	spot *= (RADIUS-70)/Vector2(spot.x,spot.z).length()
@@ -153,34 +179,41 @@ func drop(order: Array):
 	place = order
 	settle()
 
-# Draw panels at twice their size once a window shows them enlarged.
+# Fit the viewports to the window. Draw panels at twice their size once it shows them enlarged.
 func sharpen():
-	var shown: float = fit(SIZES[1]) * get_window().content_scale_factor
+	room = Vector2(WIDTHS[1],ceilf(tall(view(OVERVIEW))))
+	var shown: float = base(view(1,1,Vector2(0.5,0.5),true)) * get_window().content_scale_factor
 	var density := 2 if shown > 1.3 else 1
 	for vp in find_children("*","SubViewport",false,false):
-		var wanted := Vector2i(vp.size_2d_override*density)
-		if vp.size != wanted:
+		var wanted := Vector2i(room*density)
+		if vp.size != wanted or vp.size_2d_override != Vector2i(room):
+			vp.size_2d_override = room
 			vp.size = wanted
 			vp.get_child(0).redraw()
+	settle()
+	land(1)
 
 func space() -> Vector2:
-	return get_viewport().get_visible_rect().size - Vector2(32,140)
+	return get_viewport().get_visible_rect().size - Vector2(32,ABOVE+BELOW)
 
-func fit(dim: Vector2) -> float:
-	var ratio := space() / dim
-	return minf(ratio.x, ratio.y)
+# The middle of the space below the header.
+func center() -> Vector2:
+	return get_viewport().get_visible_rect().size/2 + Vector2(0,(ABOVE-BELOW)/2)
+
+# Pixels per unit before any zoom.
+func base(state: Dictionary) -> float:
+	var overview := minf(space().x/SPREAD,space().y/SHORTEST)
+	if state.panel == OVERVIEW:
+		return overview
+	return minf(overview*(CLOSEST if state.fill else CLOSER),space().x/WIDTHS[1])
 
 # Pose components are panel angle in steps, pixels per unit and local offset.
 func resolve(state: Dictionary) -> Vector4:
 	var i: int = state.panel
 	if i == OVERVIEW:
-		return Vector4(0, fit(Vector2(1520,724))*state.zoom, 0, 0)
-	var ratio: Vector2 = space() / extent(i)
-	if not state.fill:
-		# Leave the neighbors visible at the sides. Height has little to spare.
-		ratio *= Vector2(0.86,0.95)
-	var scale_factor: float = minf(ratio.x,ratio.y) * state.zoom
-	var overflow: Vector2 = (extent(i) - space()/scale_factor).max(Vector2.ZERO)
+		return Vector4(0, base(state)*state.zoom, 0, 0)
+	var scale_factor: float = base(state) * state.zoom
+	var overflow: Vector2 = (extent(i,state) - space()/scale_factor).max(Vector2.ZERO)
 	var shift: Vector2 = overflow * (state.anchor - Vector2(0.5,0.5))
 	return Vector4((1-place[i])*ANGLE, scale_factor, shift.x, shift.y)
 
@@ -191,12 +224,16 @@ func apply(p: Vector4, swing := Vector2.ZERO):
 	var faced := Basis(Vector3.UP,p.x) * Vector3(p.z,-p.w,-RADIUS)
 	camera.basis = Basis.from_euler(Vector3(swing.y+lean.y,p.x+swing.x+lean.x,0))
 	camera.position = faced + camera.basis.z*RADIUS
-	camera.fov = rad_to_deg(2*atan(get_viewport().get_visible_rect().size.y/(2*RADIUS*p.y)))
+	# Shift the picture, not the camera, so the space below the header keeps a true perspective.
+	var per_pixel := camera.near/(RADIUS*p.y)
+	camera.size = get_viewport().get_visible_rect().size.y*per_pixel
+	camera.frustum_offset = Vector2(0,(ABOVE-BELOW)/2*per_pixel)
 
 # One critically damped spring drives every camera move. It keeps its speed when
 # the goal changes, so redirecting a move or letting go of a turn never jerks.
 func go(state: Dictionary):
 	target = state
+	reshape()
 	if target.panel != OVERVIEW or reduced:
 		lean_goal = Vector2.ZERO
 	moving = true
@@ -236,6 +273,7 @@ func finish():
 func cancel():
 	target = stable
 	held = false
+	reshape()
 	finish()
 
 func _process(delta: float):
@@ -264,10 +302,14 @@ func _process(delta: float):
 	if carried >= 0:
 		surfaces[carried].transform = surfaces[carried].transform.interpolate_with(carry,1-exp(-28*delta))
 
+# The direction from the camera through a window pixel, allowing for the space kept for the header.
+func ray(point: Vector2) -> Vector3:
+	var off := point-center()
+	return (camera.basis*Vector3(off.x,-off.y,-RADIUS*pose.y)).normalized()
+
 func pixel(i: int, point: Vector2) -> Vector2:
 	var plane = surfaces[i]
-	var ray := camera.project_ray_normal(point)
-	var hit = Plane(plane.basis.z, plane.position).intersects_ray(camera.position,ray)
+	var hit = Plane(plane.basis.z, plane.position).intersects_ray(camera.position,ray(point))
 	if hit == null:
 		return Vector2(-10000,-10000)
 	var local: Vector3 = plane.to_local(hit)
@@ -275,7 +317,8 @@ func pixel(i: int, point: Vector2) -> Vector2:
 
 func screen(i: int, point: Vector2) -> Vector2:
 	var d: Vector2 = point - shown(i)/2
-	return camera.unproject_position(surfaces[i].to_global(Vector3(d.x,-d.y,0)))
+	var seen: Vector3 = camera.basis.inverse()*(surfaces[i].to_global(Vector3(d.x,-d.y,0))-camera.position)
+	return center() + Vector2(seen.x,-seen.y)*RADIUS*pose.y/-seen.z
 
 # The nearest panel under the pointer. Turned panels can overlap on screen.
 func hit(point: Vector2) -> int:

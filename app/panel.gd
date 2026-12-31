@@ -9,7 +9,8 @@ const GREEN = Color("69edb4")
 const GOLD = Color("ffd26d")
 const VIOLET = Color("bda4ff")
 const LANES = [CYAN, GREEN, GOLD, VIOLET, Color("ff938e"), Color("7fb2ff"), Color("f59fe0"), Color("9aa9b8")]
-const ROW = 32
+const CODE = preload("res://code.tres")
+const ROW = 24
 const TOP = 92
 var index: int
 var data
@@ -30,6 +31,11 @@ func _ready():
 		editor.position = Vector2(12,TOP)
 		editor.editable = false
 		var colors := CodeHighlighter.new()
+		# These default to black, which hides them on the dark background.
+		colors.number_color = INK
+		colors.symbol_color = INK
+		colors.function_color = INK
+		colors.member_variable_color = INK
 		colors.add_color_region("@@", "", CYAN)
 		colors.add_color_region("+", "", GREEN)
 		colors.add_color_region("-", "", Color("ff938e"))
@@ -37,8 +43,9 @@ func _ready():
 		editor.context_menu_enabled = false
 		editor.add_theme_color_override("font_readonly_color", INK)
 		editor.add_theme_color_override("background_color",Color("061629"))
-		editor.add_theme_constant_override("line_spacing",6)
-		editor.add_theme_font_size_override("font_size",17)
+		editor.add_theme_constant_override("line_spacing",3)
+		editor.add_theme_font_override("font",CODE)
+		editor.add_theme_font_size_override("font_size",13)
 	else:
 		editor.free()
 	refresh()
@@ -121,8 +128,13 @@ func box(rect: Rect2, color: Color, radius := 7, outline := Color.TRANSPARENT):
 	style.border_color = outline
 	draw_style_box(style,rect)
 
-func label(x: float,y: float,s: String,c := INK,px := 17,width := -1):
-	draw_string(font,Vector2(x,y),s,HORIZONTAL_ALIGNMENT_LEFT,width,px,c)
+# Side positions are angled toward the viewer, which enlarges them. Smaller text there
+# looks the same size as in the middle.
+func sized(px: int) -> int:
+	return px if wide() else roundi(px*0.88)
+
+func label(x: float,y: float,s: String,c := INK,px := 14,width := -1,face: Font = font):
+	draw_string(face,Vector2(x,y),s,HORIZONTAL_ALIGNMENT_LEFT,width,sized(px),c)
 
 # Crowded graphs squeeze their lanes. Sharing one would join unrelated branches.
 func lane_x(lane: int) -> float:
@@ -132,18 +144,18 @@ func link(from: Vector2, to: Vector2, lane: int, pending := false):
 	if pending:
 		draw_dashed_line(from,to,GOLD,2,5,true,true)
 	else:
-		draw_line(from,to,LANES[lane%LANES.size()],3,true)
+		draw_line(from,to,LANES[lane%LANES.size()],2,true)
 
 func chip(x: float,y: float,s: String,c: Color,widest := 130.0) -> float:
 	# Similar branches often differ only at the end, so shorten the middle.
 	var text := s
 	var kept := s.length()
-	while kept > 2 and font.get_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,-1,14).x > widest-14:
+	while kept > 2 and font.get_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,-1,sized(12)).x > widest-14:
 		kept -= 1
 		text = s.left(kept/2)+"…"+s.right(kept-kept/2)
-	var width := font.get_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,-1,14).x+14
-	box(Rect2(x,y+5,width,22),Color(c,0.2))
-	label(x+7,y+21,text,c,14)
+	var width := font.get_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,-1,sized(12)).x+14
+	box(Rect2(x,y+3,width,18),Color(c,0.2),5)
+	label(x+7,y+16,text,c,12)
 	return x+width+6
 
 func graph(id: int,y: float):
@@ -152,10 +164,10 @@ func graph(id: int,y: float):
 	if data.live and id < 0:
 		if data.head >= 0:
 			link(Vector2(lane_x(0),middle),Vector2(lane_x(0),y+ROW),0,true)
-		draw_circle(Vector2(lane_x(0),middle),6,Color("092644"))
-		draw_circle(Vector2(lane_x(0),middle),6,GOLD,false,2,true)
-		label(x,y+22,"Working tree",INK,17)
-		chip(x+112,y,data.subject(id),GOLD if data.working else MUTED)
+		draw_circle(Vector2(lane_x(0),middle),5,Color("092644"))
+		draw_circle(Vector2(lane_x(0),middle),5,GOLD,false,2,true)
+		label(x,y+17,"Working tree")
+		chip(x+92,y,data.subject(id),GOLD if data.working else MUTED)
 		return
 	var row: Dictionary = data.lane_row(id)
 	var dot := Vector2(lane_x(row.lane),middle)
@@ -165,8 +177,8 @@ func graph(id: int,y: float):
 		link(Vector2(lane_x(k),y),dot,k,row.pending and k == 0)
 	for k in row.down:
 		link(dot,Vector2(lane_x(k),y+ROW),k)
-	draw_circle(dot,6,LANES[row.lane%LANES.size()],true,-1,true)
-	draw_circle(dot,3.5,Color("092644"))
+	draw_circle(dot,5,LANES[row.lane%LANES.size()],true,-1,true)
+	draw_circle(dot,3,Color("092644"))
 	if id == data.head:
 		x = chip(x,y,"HEAD",CYAN)
 	var refs: Array = data.labels(id)
@@ -179,11 +191,11 @@ func graph(id: int,y: float):
 			break
 		var title: String = data.KINDS[refs[i].kind]+refs[i].name
 		x = chip(x,y,title,{"branch":GREEN,"remote":VIOLET,"tag":GOLD}[refs[i].kind],minf(room,130))
-	label(x,y+22,data.subject(id),INK,17,int((487.0 if wide() else size.x-18)-x))
+	label(x,y+17,data.subject(id),INK,14,int((532.0 if wide() else size.x-18)-x))
 	if not wide():
 		return
-	label(495,y+22,data.commits[id].author if data.live else data.AUTHORS[posmod(id,4)],MUTED,15,102)
-	label(604,y+22,data.hash_for(id),CYAN,15)
+	label(544,y+17,data.commits[id].author if data.live else data.AUTHORS[posmod(id,4)],MUTED,13,84)
+	label(632,y+17,data.hash_for(id),CYAN,12,-1,CODE)
 
 func _draw():
 	var bounds := Rect2(Vector2(2,2),size-Vector2(4,4))
@@ -198,14 +210,14 @@ func _draw():
 			match index:
 				0:
 					if folders.has(value):
-						label(20,y+22,("−   " if expanded.has(value) else "+   ")+value,GOLD,18)
+						label(20,y+17,("−   " if expanded.has(value) else "+   ")+value,GOLD)
 					else:
-						label(43 if "/" in value else 20,y+22,"·   "+value.get_file())
+						label(43 if "/" in value else 20,y+17,"·   "+value.get_file())
 				1: graph(value,y)
 				2:
 					var code = data.codes[value] if data.live else ("A" if r == 1 else "M")
-					label(16,y+22,code,GREEN if "A" in code else GOLD,15)
-					label(51,y+22,value,INK,16)
+					label(16,y+17,code,GREEN if "A" in code else GOLD,13)
+					label(44,y+17,value)
 		if rows.is_empty() or (index == 1 and data.live and data.commits.is_empty()):
 			label(20,TOP+30+rows.size()*ROW,["No files","No commits yet","No changes"][index],MUTED)
 		if limit() > 0:
@@ -214,17 +226,17 @@ func _draw():
 			box(Rect2(size.x-13,TOP+offset/limit()*(track-thumb),6,thumb),Color("47829d"),3)
 	box(Rect2(5,5,size.x-10,TOP-5),Color("09233c"),12)
 	draw_line(Vector2(5,TOP-1),Vector2(size.x-5,TOP-1),Color("22516a"),1)
-	label(20,36,["Files","Viewer","Changes"][index],INK,21)
-	label(size.x-42,36,"[ %d ]" % (index+1),CYAN,15)
+	label(20,36,["Files","Viewer","Changes"][index],INK,18)
+	label(size.x-42,36,"[ %d ]" % (index+1),CYAN,13)
 	if index == 1:
 		if editor.visible:
 			label(20,73,"‹ Back",CYAN)
-			label(110,73,data.mode+"    /    "+data.file,CYAN,17,int(size.x-130))
+			label(110,73,data.mode+"    /    "+data.file,CYAN,14,int(size.x-130))
 		else:
 			label(20,73,"Graph",CYAN)
-			label(110,73,"History   /   %d commits" % (data.commits.size() if data.live else rows.size()),MUTED,16)
-			draw_line(Vector2(18,89),Vector2(78,89),CYAN,3)
+			label(110,73,"History   /   %d commits" % (data.commits.size() if data.live else rows.size()),MUTED)
+			draw_line(Vector2(18,89),Vector2(62,89),CYAN,3)
 	elif index == 2:
 		label(20,73,data.hash_for(data.revision)+"    /    %d files" % rows.size(),CYAN)
 	else:
-		label(20,73,data.branch if data.live else ("preview" if data.tree else "main"),GREEN,16,size.x-34)
+		label(20,73,data.branch if data.live else ("preview" if data.tree else "main"),GREEN,14,size.x-34)

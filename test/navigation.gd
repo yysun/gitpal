@@ -58,18 +58,22 @@ func move(pos,mask := 1):
 	e.button_mask = mask
 	root.push_input(e,true)
 
+# The middle of a row while its list is at the top.
+func row(i,x,n):
+	return at(i,x,w.panels[i].TOP+(n+0.5)*w.panels[i].ROW)
+
 func at(i,x,y):
 	return o.screen(i,Vector2(x,y))
 
 func bounds(i):
 	for corner in [Vector2.ZERO, Vector2.RIGHT,Vector2.DOWN,Vector2.ONE]:
 		var p = o.screen(i,corner*o.shown(i))
-		check(Rect2(0,58,w.size.x,w.size.y-116).has_point(p),"corner outside "+str(p))
+		check(Rect2(0,58,w.size.x,w.size.y-60).has_point(p),"corner outside "+str(p))
 
 func framed(i):
 	check(o.stable.panel == i and not o.moving,"focus "+str(i))
 	check(o.camera.basis.z.is_equal_approx(o.surfaces[i].basis.z),"square")
-	check(o.screen(i,o.shown(i)/2).distance_to(w.size/2)<1,"center")
+	check(o.screen(i,o.shown(i)/2).distance_to(o.center())<1,"center")
 	bounds(i)
 
 func sizes():
@@ -83,10 +87,13 @@ func sizes():
 		for i in 3:
 			bounds(i)
 		o.drop([0,1,2])
+		var panel = w.panels[1]
+		if dim.y == 900:
+			check(panel.row_at(Vector2(100,panel.TOP+32*panel.ROW-1)) == 31,"thirty-two rows")
+		check(o.screen(1,o.pixel(1,Vector2(300,300))).distance_to(Vector2(300,300)) < 0.01,"pixels round trip")
+		check(o.camera.unproject_position(o.surfaces[0].position).distance_to(at(0,o.shown(0).x/2,o.shown(0).y/2)) < 0.5,"pointer matches the picture")
 		var scales = [o.view(-1),o.view(1),o.view(1,1,Vector2(0.5,0.5),true)].map(func(state): return o.resolve(state).y)
 		check(scales[0] < scales[1] and scales[1] < scales[2],"overview, focus, fill at "+str(dim))
-	var panel = w.panels[1]
-	check(panel.row_at(Vector2(100,panel.TOP+18*panel.ROW-1)) == 17,"eighteen rows")
 
 func sky():
 	for x in range(5,int(w.size.x),15):
@@ -198,12 +205,12 @@ func titles():
 			w.focus(-1)
 			o.bring(i)
 			rest()
-			var row = at(i,150,w.panels[i].TOP+16+(32 if i == 0 else 0))
-			click(row)
+			var spot = row(i,150,1 if i == 0 else 0)
+			click(spot)
 			check(d.mode != "Graph","row opens")
 			for n in wait:
 				o._process(1/60.0)
-			again(row)
+			again(spot)
 			rest()
 			check(o.place == [0,1,2] and o.stable.panel == 1,"double clicking a row ends at the Viewer")
 			w.focus(-1)
@@ -289,12 +296,12 @@ func swaps():
 	var before = [0,1,2].map(func(i): return o.screen(i,o.shown(i)/2).x)
 	var over = at(1,300,300)
 	drop(at(0,140,40),over)
-	check(o.place==[1,0,2] and w.panels[0].size==o.SIZES[1] and w.panels[1].size==o.SIZES[0],"sizes swap while dragging")
+	check(o.place==[1,0,2] and w.panels[0].size==o.size_at(1,o.target) and w.panels[1].size==o.size_at(0,o.target),"sizes swap while dragging")
 	check(o.surfaces[1].transform.is_equal_approx(o.home(1)) and absf(o.surfaces[0].rotation.y) < 0.2,"directions swap while dragging")
-	check(o.screen(0,Vector2(140,40)*o.SIZES[1]/o.SIZES[0]).distance_to(over) < 60,"panel follows the pointer")
+	check(o.screen(0,Vector2(140,40)*o.size_at(1,o.target)/o.size_at(0,o.target)).distance_to(over) < 60,"panel follows the pointer")
 	check(o.surfaces[0].material_override.render_priority == 1,"dragged panel in front")
 	move(at(1,150,300))
-	check(o.place==[0,1,2] and w.panels[1].size==o.SIZES[1],"moving back undoes it")
+	check(o.place==[0,1,2] and w.panels[1].size==o.size_at(1,o.target),"moving back undoes it")
 	move(over)
 	key(KEY_ESCAPE)
 	mouse(over,1,false)
@@ -307,17 +314,17 @@ func swaps():
 		check(o.place[pair[0]]==order[pair[1]] and o.place[pair[1]]==order[pair[0]],"swapped "+str(pair))
 		for i in 3:
 			var slot = o.place[i]
-			check(o.shown(i)==o.SIZES[slot] and w.panels[i].size==o.SIZES[slot],"size of the new place")
+			check(o.shown(i)==o.size_at(slot,o.target) and w.panels[i].size==o.size_at(slot,o.target),"size of the new place")
 			check(is_equal_approx(o.surfaces[i].rotation.y,(1-slot)*o.ANGLE),"direction of the new place")
 		check(w.panels[1].editor.size.x < w.panels[1].size.x,"editor fits")
-		var row = d.mode
+		var mode = d.mode
 		for i in 3:
 			bounds(i)
 			check(o.hit(at(i,100,300))==i,"panel under pointer after swap")
 			key(KEY_1+i)
 			framed(i)
 			key(KEY_0)
-		check(row==d.mode and o.stable.panel==-1,"swap opens nothing")
+		check(mode==d.mode and o.stable.panel==-1,"swap opens nothing")
 	key(KEY_LEFT)
 	key(KEY_LEFT)
 	framed(o.at_place(0))
@@ -352,7 +359,7 @@ func run():
 	o.finish()
 	key(KEY_3)
 	o._process(0.025)
-	click(at(1,100,180))
+	click(row(1,100,2))
 	await create_timer(0.9).timeout
 	check(d.revision == 2,"moving click")
 	framed(1)
@@ -381,10 +388,10 @@ func run():
 		key(KEY_RIGHT)
 	framed(2)
 	key(KEY_0)
-	click(w.bottom.get_child(2).get_global_rect().get_center())
+	click(w.views.get_child(2).get_global_rect().get_center())
 	framed(0)
 	key(KEY_0)
-	var bg = Vector2(460,88)
+	var bg = sky()
 	mouse(bg,4)
 	check(o.stable.zoom>1,"background wheel")
 	key(KEY_0)
@@ -408,7 +415,7 @@ func run():
 	check(is_equal_approx(turned.x,-0.7) and is_equal_approx(turned.y,-0.28),"turn follows the drag up to its limit")
 	mouse(bg+Vector2(390,70),1,false)
 	check(o.turn==turned and o.stable.panel==-1 and o.stable.turn==turned,"turn stays after release")
-	click(at(1,90,148))
+	click(row(1,90,1))
 	check(d.revision==1,"row under a turned view")
 	mouse(sky(),4)
 	check(o.stable.turn==turned,"zoom keeps the turn")
@@ -420,6 +427,17 @@ func run():
 	check(not w.dialog.visible and d.mode=="Graph" and is_equal_approx(o.turn.x,0.4),"right drag")
 	click(sky(),true)
 	check(o.turn==Vector2.ZERO,"double click on the background straightens")
+	for i in 3:
+		var chosen = d.revision
+		var order = o.place.duplicate()
+		var spot = row(i,100,3)
+		mouse(spot)
+		move(spot+Vector2(-100,50))
+		mouse(spot+Vector2(-100,50),1,false)
+		check(is_equal_approx(o.turn.x,0.4) and is_equal_approx(o.turn.y,-0.2),"dragging a list turns the view "+str(i))
+		check(d.revision==chosen and d.mode=="Graph" and o.place==order and w.gesture.is_empty(),"a turn selects nothing "+str(i))
+		key(KEY_ESCAPE)
+		check(o.turn==Vector2.ZERO,"escape straightens a list drag")
 	w.select_revision(0)
 	titles()
 	w.select_revision(0)
@@ -445,7 +463,7 @@ func run():
 	await process_frame
 	mouse(bg,1,false)
 	check(o.stable.panel==-1,"resize cancel")
-	click(at(1,90,148))
+	click(row(1,90,1))
 	check(d.revision==1,"resize row")
 	click(at(0,290,25))
 	framed(0)
@@ -459,8 +477,8 @@ func run():
 	root.push_input(pan,true)
 	check(graph.offset>0 and o.stable.panel==-1,"pan")
 	mouse(at(1,710,108))
-	move(at(2,110,480))
-	mouse(at(2,110,480),1,false)
+	move(at(2,110,600))
+	mouse(at(2,110,600),1,false)
 	check(graph.offset>1000 and o.stable.panel==-1,"scrollbar")
 	key(KEY_K,true)
 	check(w.dialog.visible and w.query.has_focus(),"search")
@@ -470,9 +488,9 @@ func run():
 	key(KEY_F)
 	key(KEY_ESCAPE)
 	check(not w.dialog.visible and o.stable.panel==-1,"dialog priority")
-	click(at(0,60,300))
+	click(row(0,60,6))
 	check(w.panels[0].expanded.has("test"),"folder")
-	click(at(0,80,332))
+	click(row(0,80,7))
 	check(d.mode=="File" and d.file.begins_with("test/"),"open file")
 	framed(1)
 	key(KEY_LEFT,false,true)
@@ -481,11 +499,11 @@ func run():
 	click(at(1,120,graph.TOP+9*graph.ROW+14))
 	check(d.revision==62 and d.mode=="Graph" and w.panels[2].rows[0]==d.files()[2],"merge changes")
 	key(KEY_3)
-	click(at(2,110,110))
+	click(row(2,110,0))
 	check(d.mode=="Diff","diff")
 	framed(1)
 	# Both side panels remain partly visible at this aspect ratio.
-	var other = at(2,35,150)
+	var other = row(2,35,1)
 	check(Rect2(Vector2.ZERO,w.size).has_point(other),"accessible change")
 	click(other)
 	check(d.file==d.changes()[1] and w.back.size()==1,"change diff")
@@ -553,7 +571,7 @@ func run():
 		await process_frame
 	for i in 3:
 		bounds(i)
-	check(w.bottom.get_parent().size.x <= w.size.x,"narrow controls")
+	check(w.top.get_parent().get_combined_minimum_size().x <= w.size.x-32,"narrow controls")
 	await sizes()
 	print("PASS ",checks," checks")
 	quit()

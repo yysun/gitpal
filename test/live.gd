@@ -36,9 +36,9 @@ func git(args):
 func watch_changes():
 	var body = "text\n".repeat(200)
 	write(config.path,body)
-	for i in 25:
+	for i in 35:
 		write("item%02d" % i,"x")
-	await until(func(): return w.data.files().size() == 26,"native additions")
+	await until(func(): return w.data.files().size() == 36,"native additions")
 	w.panels[0].expanded.append("keep")
 	w.panels[0].scroll(4*w.panels[0].ROW)
 	w.open(config.path,"File")
