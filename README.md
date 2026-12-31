@@ -23,7 +23,12 @@ To add **GitPal** to another project, open that project in Codex Desktop, choose
 
 ## What you can see
 
-Open a read-only snapshot of a Git worktree. The title shows the GitPal version, branch or detached HEAD and worktree root. Select text in Recent commits (up to 100) or Changes (Git status codes). Close and reopen to refresh. Submodule changes are excluded and files using clean filters may appear modified because GitPal disables those helpers.
+GitPal opens a **sample 3D workspace**. Files, the Graph and Changes use simulated data. The window title identifies the actual launch worktree. Choose **••• → View Git snapshot** for the original read-only recent commits (up to 100) and Git status. Close and reopen to refresh that snapshot. Submodule changes are excluded and files using clean filters may appear modified because GitPal disables those helpers.
+
+- Double-click a header, press 1–3 or use the arrow keys to face a panel. Drag the background or right-drag anywhere to turn. Press F to fill or restore and 0 for overview.
+- Scroll inside a panel. Use Alt+wheel, pinch, the background wheel or the zoom buttons to change framing.
+- Select a commit, then a changed file for its diff. Alt+Left goes back. Ctrl+K searches sample commits and files. Escape dismisses a dialog, cancels movement, leaves fill or returns to overview, one step at a time.
+- Use **•••** for reduced motion, sample worktree switching and simulated arrivals or missing local files. The sample resets when the window closes.
 
 ## Launch
 
@@ -53,7 +58,7 @@ On first use allow GitHub access for npm source retrieval and potentially a larg
 
 ## Development
 
-Run `npm ci` and `npm test` in the GitPal checkout. To inspect another worktree with your local changes, switch to that worktree and run `node "/absolute/path/to/gitpal/bin/gitpal.mjs"`.
+Run `npm ci` and `npm test` in the GitPal checkout. For navigation checks use Godot 4.8 with `godot --headless --path app --import` then `godot --path app --script ../test/navigation.gd`. To inspect another worktree with your local changes, switch to that worktree and run `node "/absolute/path/to/gitpal/bin/gitpal.mjs"`.
 
 ## License
 
