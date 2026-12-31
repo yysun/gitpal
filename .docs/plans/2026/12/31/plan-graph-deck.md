@@ -14,20 +14,26 @@ Base 9299001. Implements [the requirements](../../../../reqs/2026/12/31/req-grap
 ## Phased Tasks
 
 ### 1. Reader supplies the graph
-- [ ] `bin/repo.mjs`: `head`, and `parents` and `refs` ({name, kind}) per commit. Label from HEAD, not the first row.
-- [ ] `test/repository.test.mjs`: merge, local-only branch, tag, remote ref, detached HEAD, HEAD older than 200 newer commits on another branch, asserting both HEAD and the other tip are present, with no duplicate ids. Two branches one commit apart with the same commit second, and a child dated before its parent, both list child before parent. Orphan checkout, empty repository and shallow clone.
+- [x] `bin/repo.mjs`: `head`, and `parents` and `refs` ({name, kind}) per commit. Label from HEAD, not the first row.
+- [x] `test/repository.test.mjs`: merge, local-only branch, tag, remote ref, detached HEAD, HEAD older than 200 newer commits on another branch, asserting both HEAD and the other tip are present, with no duplicate ids. Two branches one commit apart with the same commit second, and a child dated before its parent, both list child before parent. Orphan checkout, empty repository and shallow clone.
 
 ### 2. Graph shows lanes, labels and the working tree
-- [ ] `app/lanes.gd`: layout. `test/lanes.gd`: linear, fork and merge, octopus, unrelated roots, unlisted parents running to the end, more than 8 lanes, HEAD below other branches.
-- [ ] `app/sample.gd`, `app/panel.gd`, `app/workspace.gd`: rows, labels, dashed link, search by label, HEAD in view (scroll from launch or Jump only when row 0 upward does not show it), anchors by commit id with the extra row. Row highlight fits the shorter row.
+- [x] `app/lanes.gd`: layout. `test/lanes.gd`: linear, fork and merge, octopus, unrelated roots, unlisted parents running to the end, more than 8 lanes, HEAD below other branches.
+- [x] `app/sample.gd`, `app/panel.gd`, `app/workspace.gd`: rows, labels, dashed link, search by label, HEAD in view (scroll from launch or Jump only when row 0 upward does not show it), anchors by commit id with the extra row. Row highlight fits the shorter row.
 
 ### 3. More rows fit
-- [ ] `app/orbit.gd`, `app/panel.gd`: sizes above. Update coordinates in `test/navigation.gd` without dropping checks; assert 18 rows, and fill larger than focus larger than overview, including 560 × 360 and 1440 × 700.
+- [x] `app/orbit.gd`, `app/panel.gd`: sizes above. Update coordinates in `test/navigation.gd` without dropping checks; assert 18 rows, and fill larger than focus larger than overview, including 560 × 360 and 1440 × 700.
 
 ### 4. Live behavior and docs
-- [ ] `test/live.gd`: working tree row, branch created and committed elsewhere during an open patch, selection and offset kept. Delete the branch owning the top row. Refresh with the working tree row partly scrolled. Refresh across the 200 limit keeps both HEAD and the other tip, and an open pinned patch. Choosing the working tree from search opens its changes. Back from a working tree file keeps a scrolled Changes offset. Launch and Jump leave offset 0 when HEAD is on the first screen and scroll with 40 newer commits.
-- [ ] README.md: graph contents, limit, labels, working tree row.
-- [ ] Rendered check of `test/idle.gd` for zero static draws, and screenshots of a branching repository.
+- [x] `test/live.gd`: working tree row, branch created and committed elsewhere during an open patch, selection and offset kept. Delete the branch owning the top row. Refresh with the working tree row partly scrolled. Refresh across the 200 limit keeps both HEAD and the other tip, and an open pinned patch. Choosing the working tree from search opens its changes. Back from a working tree file keeps a scrolled Changes offset. Launch and Jump leave offset 0 when HEAD is on the first screen and scroll with 40 newer commits.
+- [x] README.md: graph contents, limit, labels, working tree row.
+- [x] Rendered check of `test/idle.gd` for zero static draws, and screenshots of a branching repository.
+
+Milestones ce24e40 and ba061f7. On macOS with Godot 4.8 the navigation (2,626 checks), lane, live and reader tests pass on ba061f7. Screenshots at 1440 × 900 and 1000 × 650 show 18 rows and ten separate lanes with long names.
+
+The idle probe passed with zero static draws on ba061f7 in two runs. Other runs failed or timed out, on this code and on the unchanged base 9299001. The logged base failure drew one frame in 1.5 seconds in an unfocused window, before the static measurement, so it explains the failed turns and says nothing about idle draws. The reviewer's probes add one pass with zero draws, one failed turn, and live graphs that mostly drew nothing. One live second drew 102 frames, probably from mouse movement, which was not recorded.
+
+`test/launcher.test.mjs` test 2 fails on macOS before and after this story, because the temporary folder is reached through a symlink. With `TMPDIR` resolved it passes.
 
 ## Risks
 

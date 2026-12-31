@@ -1,4 +1,6 @@
 # Live repositories
+Superseded in part: [graph-deck](req-graph-deck.md) replaces the last 100 commits of HEAD.
+
 The 3D viewer uses samples despite launching inside a repository. Replace simulated production data and actions from 3d-navigation. Update README.md. No indexed living docs.
 
 - [x] Launch shows the real root, branch or detached/unborn state, recent searchable commits, local files and working status.

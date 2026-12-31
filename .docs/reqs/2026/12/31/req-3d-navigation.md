@@ -1,5 +1,7 @@
 # GitPal 3D navigation
 
+Superseded in part: [graph-deck](req-graph-deck.md) changes the panel proportions.
+
 Story `3d-navigation` · 2026-12-31 · Requirements
 
 ## Problem and outcome
