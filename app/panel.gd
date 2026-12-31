@@ -12,6 +12,7 @@ const TOP = 92
 var index: int
 var data
 var rows := []
+var folders := {}
 var expanded := ["src"]
 var offset := 0.0
 var hover := -1
@@ -42,9 +43,11 @@ func _ready():
 func refresh():
 	rows.clear()
 	if index == 0:
+		folders.clear()
 		for path in data.files():
 			var folder = path.get_base_dir()
-			if folder != "" and not rows.has(folder):
+			if folder != "" and not folders.has(folder):
+				folders[folder] = true
 				rows.append(folder)
 			if folder == "" or expanded.has(folder):
 				rows.append(path)
@@ -60,7 +63,7 @@ func refresh():
 					editor.set_line_background_color(i,Color(tint[prefix]))
 			editor.scroll_vertical = 0
 			editor.deselect()
-		rows = range(data.head,96)
+		rows = range(data.head,data.end_id())
 	else:
 		rows = data.changes()
 	scroll(0)
@@ -95,8 +98,9 @@ func label(x: float,y: float,s: String,c := INK,px := 17,width := -1):
 	draw_string(font,Vector2(x,y),s,HORIZONTAL_ALIGNMENT_LEFT,width,px,c)
 
 func graph(id: int,y: float):
-	var phase := id % 12
-	draw_line(Vector2(28,y),Vector2(28,y+ROW),CYAN,3,true)
+	var phase: int = 0 if data.live else id % 12
+	if not data.live:
+		draw_line(Vector2(28,y),Vector2(28,y+ROW),CYAN,3,true)
 	if phase in [2,3,4]:
 		var a := Vector2(28,y+19) if phase == 2 else Vector2(52,y)
 		var b := Vector2(28,y+19) if phase == 4 else Vector2(52,y+ROW)
@@ -109,7 +113,7 @@ func graph(id: int,y: float):
 		box(Rect2(72,y+6,62,26),Color("12506a"))
 		label(79,y+25,"HEAD",CYAN,15)
 	label(144 if head else 74,y+25,data.subject(id),INK,17,338 if head else 408)
-	label(495,y+25,data.AUTHORS[posmod(id,4)],MUTED,15)
+	label(495,y+25,data.commits[id].author if data.live else data.AUTHORS[posmod(id,4)],MUTED,15,102)
 	label(604,y+25,data.hash_for(id),CYAN,15)
 
 func _draw():
@@ -124,14 +128,17 @@ func _draw():
 				box(Rect2(10,y+1,size.x-24,36),Color("164665" if selected else "103451"))
 			match index:
 				0:
-					if not data.files().has(value):
+					if folders.has(value):
 						label(20,y+25,("−   " if expanded.has(value) else "+   ")+value,GOLD,18)
 					else:
 						label(43 if "/" in value else 20,y+25,"·   "+value.get_file())
 				1: graph(value,y)
 				2:
-					label(20,y+25,"A" if r == 1 else "M",GREEN if r == 1 else GOLD)
+					var code = data.codes[value] if data.live else ("A" if r == 1 else "M")
+					label(16,y+25,code,GREEN if "A" in code else GOLD,15)
 					label(51,y+25,value,INK,16)
+		if rows.is_empty():
+			label(20,TOP+30,["No files","No commits yet","No changes"][index],MUTED)
 		if limit() > 0:
 			var track := size.y-TOP-12
 			var thumb := maxf(32,track*track/(rows.size()*ROW))
@@ -145,10 +152,10 @@ func _draw():
 			label(20,73,"‹ Back",CYAN)
 			label(110,73,data.mode+"    /    "+data.file,CYAN)
 		else:
-			label(20,73,"Graph",CYAN)
+			label(20,73,"Log" if data.live else "Graph",CYAN)
 			label(110,73,"History   /   %d commits" % rows.size(),MUTED,16)
 			draw_line(Vector2(18,89),Vector2(78,89),CYAN,3)
 	elif index == 2:
 		label(20,73,data.hash_for(data.revision)+"    /    %d files" % rows.size(),CYAN)
 	else:
-		label(20,73,"preview" if data.tree else "main",GREEN)
+		label(20,73,data.branch if data.live else ("preview" if data.tree else "main"),GREEN,16,size.x-34)

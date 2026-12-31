@@ -23,12 +23,16 @@ To add **GitPal** to another project, open that project in Codex Desktop, choose
 
 ## What you can see
 
-GitPal opens a **sample 3D workspace**. Files, the Graph and Changes use simulated data. The window title identifies the actual launch worktree. Choose **••• → View Git snapshot** for the original read-only recent commits (up to 100) and Git status. Close and reopen to refresh that snapshot. Submodule changes are excluded and files using clean filters may appear modified because GitPal disables those helpers.
+GitPal starts in the current worktree, even from a subdirectory. Outside Git it opens the repository chooser. Use the repository button beside **GitPal** to open another folder. The title shows the active root and branch. Repeating the launch command focuses the window associated with its original launch folder, even after switching.
+
+**Files** lists tracked and nonignored untracked paths. Open a file for its current local text. **Changes** starts with Git status (index and worktree columns). Select a commit in the last 100 to see its changed paths, then choose a path for the patch. Merges compare against the first parent. Renames appear as deletion and addition. Choose **••• → Show working tree changes** to return to status, or **Refresh repository** to reload and reset the view.
+
+GitPal skips submodule changes, disables clean filters (so some files can appear modified), and skips link previews. Text previews are limited to 512 KiB and Git command output to 16 MiB.
 
 - Double-click a header, press 1–3 or use the arrow keys to face a panel. Drag the background or right-drag anywhere to turn. Press F to fill or restore and 0 for overview.
 - Scroll inside a panel. Use Alt+wheel, pinch, the background wheel or the zoom buttons to change framing.
-- Select a commit, then a changed file for its diff. Alt+Left goes back. Ctrl+K searches sample commits and files. Escape dismisses a dialog, cancels movement, leaves fill or returns to overview, one step at a time.
-- Use **•••** for reduced motion, sample worktree switching and simulated arrivals or missing local files. The sample resets when the window closes.
+- Select a commit, then a changed file for its diff. Alt+Left goes back. Ctrl+K (Cmd+K on Mac) searches commits and files. Escape dismisses a dialog, cancels movement, leaves fill or returns to overview, one step at a time.
+- Use **•••** for reduced motion and the text snapshot of history and status.
 
 ## Launch
 

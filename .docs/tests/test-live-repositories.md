@@ -4,3 +4,4 @@ Use temporary worktrees A (text committed, modified locally) and B (unborn with 
 2. Open the directory picker then cancel. Try the non-repo. A stays usable. Choose B and verify title, empty history, new files and cleared navigation. Edit B and refresh to see new data.
 3. On macOS run node bin/gitpal.mjs from this checkout with dependencies installed. Confirm first frame, Cmd+K search, select another repository via the picker and inspect a file.
 4. Scan the parent of A and B. Check both appear, select one from results then reopen the other from recent repositories.
+5. Start outside Git. Verify the chooser appears, no .git is created, and opening A loads its data.

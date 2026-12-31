@@ -1,4 +1,5 @@
-# Stable sample IDs let updates prepend commits without disturbing a reader.
+# Workspace selection model. Only standalone navigation tests omit a launch snapshot.
+
 extends RefCounted
 
 const FILES = ["src/navigation.gd", "src/workspace.gd", "src/graph.gd", "src/search.gd",
@@ -8,6 +9,28 @@ const SUBJECTS = ["Keep the selected commit in view", "Polish the worktree switc
 	"Trim the search index", "Highlight changed lines", "Add keyboard shortcuts",
 	"Refresh the alpine theme", "Group files by folder", "Handle empty branches", "Update documentation"]
 const AUTHORS = ["A. Chen", "S. Park", "M. Rivera", "Y. Sun"]
+var live := false
+var commits := []
+var paths := []
+var codes := {}
+var branch := ""
+
+func attach(snapshot):
+	live = true
+	commits = snapshot.commits
+	paths = snapshot.files
+	branch = snapshot.label
+	select(-1)
+	set_changes(snapshot.working)
+
+func set_changes(entries):
+	codes.clear()
+	for pair in entries:
+		codes[pair[0]] = pair[1]
+
+func end_id():
+	return commits.size() if live else 96
+
 var tree := 0
 var head := 0
 var revision := 0
@@ -18,6 +41,8 @@ var generation := 0
 var lines := ""
 
 func subject(id: int) -> String:
+	if live:
+		return commits[id].subject
 	if id < 0:
 		return "Refresh workspace #%d" % -id
 	if id % 12 == 2:
@@ -25,16 +50,22 @@ func subject(id: int) -> String:
 	return SUBJECTS[id % SUBJECTS.size()]
 
 func hash_for(id: int) -> String:
+	if live:
+		return "Working tree" if id < 0 else commits[id].oid.left(8)
 	return "%07x" % ((0xf10c080 + id * 3974137 + tree * 53291) & 0xfffffff)
 
 func files() -> Array:
+	if live:
+		return paths
 	return FILES if tree == 0 else ["src/preview.gd", "README.md"]
 
 func changes() -> Array:
-	var paths := files()
+	if live:
+		return codes.keys()
+	var sample_paths := files()
 	var result := []
-	for i in mini(4, paths.size()):
-		result.append(paths[posmod(revision + i, paths.size())])
+	for i in mini(4, sample_paths.size()):
+		result.append(sample_paths[posmod(revision + i, sample_paths.size())])
 	return result
 
 func switch_tree():

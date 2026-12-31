@@ -39,7 +39,7 @@ function repository(cwd, git) {
   }
   let root
   try { root = realpathSync.native(run('rev-parse', '--show-toplevel')) }
-  catch (error) { throw Error('Run inside a Git worktree with Git installed. ' + (error.stderr || error.message)) }
+  catch (error) { throw Error('Run inside a Git worktree with Git installed. ' + (error.stderr || error.message), { cause: error }) }
 
   options.push('-C', root)
   // A status scan can otherwise invoke a configured clean or process filter.
@@ -104,5 +104,14 @@ export function detail({ root, action, path, oid }, git) {
   if (action !== 'diff') throw Error('Unknown action')
   const text = run(...args, '--patch', oid, '--', path)
   return { text: text.length > limit ? 'Patch exceeds preview limit' : text || 'No patch available' }
+}
+
+export function initial(cwd, git) {
+  try { return inspect(cwd, git) }
+  catch (error) {
+    if (!/^fatal: not a git repository \(or /.test(error.cause?.stderr)) throw error
+    return { root: realpathSync.native(cwd), chooser: true, label: 'Open a repository',
+      working: [], commits: [], files: [], history: '', status: '' }
+  }
 }
 

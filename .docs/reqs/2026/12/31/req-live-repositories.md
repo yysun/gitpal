@@ -11,3 +11,4 @@ Manual refresh, last 100 commits, first-parent comparisons for merges. No Git wr
 
 Local discovery
 - [ ] List repositories visited in this window and discover local worktrees under a chosen folder without scanning unrelated locations. Include linked trees, avoid following directory links and handle partial results.
+- [ ] Outside a worktree, start in the chooser with direct open and discovery. Do not initialize Git or conceal missing Git. Supersedes the non-repository launch rejection in npx-godot-distribution.

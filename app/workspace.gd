@@ -1,4 +1,4 @@
-# Coordinate the fixed HUD, sample content and pointer ownership in window pixels.
+# Coordinate the fixed HUD, repository reads and pointer ownership in window pixels.
 extends Control
 
 var orbit := preload("res://orbit.gd").new()
@@ -21,6 +21,8 @@ var jump: Button
 var previous_hover := -1
 
 func _ready():
+	if snapshot.has("root"):
+		data.attach(snapshot)
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	mouse_filter = MOUSE_FILTER_IGNORE
 	var layer := CanvasLayer.new()
@@ -46,11 +48,14 @@ func _ready():
 		panels.append(panel)
 		orbit.mount(i,panel)
 	bar(top)
-	var logo := button(top,"GitPal   /   Demo",menu)
+	var logo := button(top,"GitPal" if data.live else "GitPal   /   Demo",menu)
 	logo.add_theme_font_size_override("font_size",18)
 	logo.add_theme_color_override("font_color",Color("ffffff"))
 	tree_button = button(top,"main  ▾",switch_tree)
-	search_button = button(top,"Search commits or files     Ctrl K",search)
+	tree_button.clip_text = true
+	tree_button.custom_minimum_size.x = 150
+	var shortcut = "Cmd K" if OS.get_name() == "macOS" else "Ctrl K"
+	search_button = button(top,"Search commits or files     "+shortcut,search)
 	search_button.size_flags_horizontal = SIZE_EXPAND_FILL
 	search_button.clip_text = true
 	search_button.flat = false
@@ -83,6 +88,8 @@ func _ready():
 	resized.connect(refit)
 	get_window().focus_exited.connect(cancel)
 	get_window().dpi_changed.connect(refit)
+	if data.live:
+		apply_repo({})
 	refit()
 
 func skin() -> StyleBoxFlat:
@@ -112,6 +119,8 @@ func button(parent, title, action) -> Button:
 	return b
 
 func _process(_delta):
+	if worker.is_started() and not worker.is_alive():
+		complete(worker.wait_to_finish())
 	var current: int = orbit.target.panel+1
 	for i in 4:
 		var control = bottom.get_child(i+1)
@@ -146,10 +155,10 @@ func menu():
 	prompt()
 	if data.mode != "Graph" and panels[1].editor.has_selection():
 		button(options,"Copy selection",copy_selection)
-	button(options,"Switch sample worktree   /   "+tree_button.text,switch_tree)
-	button(options,"Simulate new commit",arrival)
-	if data.mode == "File":
-		button(options,"Simulate missing file",remove_file)
+	button(options,"Switch repository…",switch_tree)
+	if data.live and not snapshot.get("chooser",false):
+		button(options,"Refresh repository",read_repo.bind("inspect",snapshot.root))
+		button(options,"Show working tree changes",working_tree)
 	button(options,"Reduced motion   /   "+("On" if orbit.reduced else "Off"),toggle_motion)
 	button(options,"View Git snapshot",show_snapshot)
 	button(options,"Close",dialog.hide)
@@ -188,7 +197,7 @@ func find_matches(term):
 	for path in data.files():
 		if term.to_lower() in path.to_lower():
 			results.set_item_metadata(results.add_item(path),path)
-	for id in range(data.head,96):
+	for id in range(data.head,data.end_id()):
 		var title = data.hash_for(id)+"   "+data.subject(id)
 		if term.to_lower() in title.to_lower():
 			results.set_item_metadata(results.add_item(title),id)
@@ -206,17 +215,131 @@ func refresh():
 		panel.refresh()
 
 func switch_tree():
+	if data.live:
+		chooser()
+		return
 	dialog.hide()
 	data.switch_tree()
 	tree_button.text = "preview  ▾" if data.tree else "main  ▾"
+	reset_view()
+
+func reset_view():
 	jump.text = "Jump to HEAD"
+	jump.disabled = data.live and data.commits.is_empty()
 	back.clear()
 	query.clear()
+	results.clear()
 	for panel in panels:
 		panel.offset = 0
-	panels[1].editor.deselect()
+		panel.hover = -1
+	panels[0].expanded = ["src"]
+	panels[1].editor.text = ""
+	data.lines = ""
 	refresh()
 	focus(-1)
+
+func apply_repo(info):
+	snapshot.merge(info,true)
+	data.attach(snapshot)
+	get_window().title = "GitPal %s  |  %s  |  %s" % [snapshot.version,snapshot.label,snapshot.root]
+	tree_button.text = "Open repository…" if snapshot.get("chooser",false) else snapshot.root.replace("\\","/").get_file()+"  ▾"
+	tree_button.tooltip_text = snapshot.root
+	reset_view()
+	if snapshot.get("chooser",false):
+		chooser()
+
+func chooser():
+	prompt()
+	button(options,"Open repository…",pick.bind(false))
+	button(options,"Close",dialog.hide)
+	center_dialog()
+
+func pick(scan):
+	dialog.hide()
+	var picker := FileDialog.new()
+	picker.access = FileDialog.ACCESS_FILESYSTEM
+	picker.file_mode = FileDialog.FILE_MODE_OPEN_DIR
+	picker.use_native_dialog = true
+	picker.title = "Choose folder to scan" if scan else "Open repository"
+	add_child(picker)
+	picker.current_dir = snapshot.root.replace("\\","/")
+	picker.dir_selected.connect(func(path):
+		picker.queue_free()
+		read_repo("scan" if scan else "inspect",path))
+	picker.canceled.connect(func():
+		picker.queue_free()
+		chooser())
+	picker.popup_centered_ratio(0.75)
+
+# A single modal request keeps the active repository stable until the result arrives.
+var worker := Thread.new()
+var pending := {}
+
+static func execute(node,helper,request):
+	var output := []
+	var encoded := Marshalls.utf8_to_base64(JSON.stringify(request))
+	if OS.execute(node,[helper,encoded],output) == 0 and not output.is_empty():
+		var result = JSON.parse_string(Marshalls.base64_to_utf8(output[0].strip_edges()))
+		if result is Dictionary:
+			return result
+	return {"error":"Could not start the GitPal reader. Close and relaunch GitPal."}
+
+func read_repo(action,root_path,revision = -1,path = ""):
+	if worker.is_started():
+		return
+	prompt()
+	button(options,"Reading…",func(): pass)
+	center_dialog()
+	pending = {"action":action,"git":snapshot.git,"root":root_path,"path":path,"id":revision}
+	if revision >= 0:
+		pending.oid = data.commits[revision].oid
+	if worker.start(execute.bind(snapshot.node,snapshot.helper,pending)) != OK:
+		complete({"error":"Could not start reader"})
+
+func _exit_tree():
+	if worker.is_started():
+		worker.wait_to_finish()
+
+func complete(result):
+	dialog.hide()
+	if result.has("error") and pending.action not in ["file","diff"]:
+		prompt()
+		var message := Label.new()
+		message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		message.text = result.error
+		options.add_child(message)
+		button(options,"Open another repository…",chooser)
+		button(options,"Close",dialog.hide)
+		center_dialog()
+		return
+	match pending.action:
+		"inspect":
+			result.chooser = false
+			apply_repo(result)
+		"changes":
+			back.clear()
+			data.select(pending.id)
+			data.set_changes(result.changes)
+			panels[2].offset = 0
+			refresh()
+		"file","diff":
+			data.lines = result.get("text",result.get("error",""))
+			refresh()
+
+func working_tree():
+	dialog.hide()
+	data.select(-1)
+	data.set_changes(snapshot.working)
+	back.clear()
+	panels[2].offset = 0
+	refresh()
+
+func select_revision(id):
+	if data.live:
+		read_repo("changes",snapshot.root,id)
+	else:
+		data.select(id)
+		refresh()
 
 func arrival():
 	dialog.hide()
@@ -231,12 +354,13 @@ func remove_file():
 	refresh()
 
 func head():
+	if data.live and data.commits.is_empty():
+		return
 	jump.text = "Jump to HEAD"
 	locate(data.head)
 
 func locate(id):
-	back.clear()
-	data.select(id)
+	select_revision(id)
 	panels[1].offset = (id-data.head)*panels[1].ROW
 	refresh()
 	focus(1)
@@ -254,7 +378,10 @@ func open(path, mode):
 
 func load_content(path, mode):
 	var ticket = data.request(path,mode)
-	data.receive(ticket,data.sample())
+	if data.live:
+		read_repo(mode.to_lower(),snapshot.root,data.revision if mode == "Diff" else -1,path)
+	else:
+		data.receive(ticket,data.sample())
 	refresh()
 
 func previous():
@@ -341,7 +468,7 @@ func activate(i,p,double):
 		var value = panel.rows[r]
 		match i:
 			0:
-				if data.files().has(value):
+				if not panel.folders.has(value):
 					open(value,"File")
 				else:
 					if panel.expanded.has(value):
@@ -350,20 +477,19 @@ func activate(i,p,double):
 						panel.expanded.append(value)
 					panel.refresh()
 			1:
-				data.select(value)
-				refresh()
-			2: open(value,"Diff")
+				select_revision(value)
+			2: open(value,"File" if data.live and data.revision < 0 else "Diff")
 
 func key(event):
 	if event.keycode == KEY_ESCAPE:
 		escape()
-	elif event.ctrl_pressed and event.keycode == KEY_K:
+	elif event.is_command_or_control_pressed() and event.keycode == KEY_K:
 		search()
 	elif event.alt_pressed and event.keycode == KEY_LEFT:
 		previous()
-	elif event.ctrl_pressed and event.keycode == KEY_C and data.mode != "Graph":
+	elif event.is_command_or_control_pressed() and event.keycode == KEY_C and data.mode != "Graph":
 		panels[1].editor.copy()
-	elif not event.alt_pressed and not event.ctrl_pressed:
+	elif not event.alt_pressed and not event.is_command_or_control_pressed():
 		match event.keycode:
 			KEY_0, KEY_1, KEY_2, KEY_3: focus(event.keycode-KEY_1)
 			KEY_LEFT, KEY_RIGHT:
@@ -372,6 +498,9 @@ func key(event):
 			KEY_F: fill()
 
 func _input(event):
+	if worker.is_started():
+		get_viewport().set_input_as_handled()
+		return
 	if dialog.visible:
 		if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
 			escape()

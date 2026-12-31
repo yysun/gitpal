@@ -13,3 +13,8 @@ Base aa8409cfe33543ccbeaf6f9adb18c52700a63e3f. No migrations or one-way changes.
 
 ### 3. Local discovery
 - [ ] User asked about finding local repos. Add in-memory recent roots and explicit bounded folder scan to switcher via same worker. Skip metadata, dependencies, links and inaccessible folders. Mark partial results. Validate chosen candidate via normal switch. Test discovery and recent selection, update README. No persisted history.
+
+### 4. Launch outside Git
+- [ ] User raised non-repo startup. Before workspace integration, adapt launcher to return an empty chooser snapshot for Git's non-repository diagnostic only. Keep inspect rejection and other failures. Key chooser window to launch directory. Exercise chooser startup and recovery through scan or direct selection.
+
+Milestone f0dade5 passed focused Node repository tests. Godot 4.8 probe returned JSON [42].

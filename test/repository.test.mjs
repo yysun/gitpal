@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync, symlinkSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { inspect, detail, findGit } from '../bin/repo.mjs'
+import { initial, inspect, detail, findGit } from '../bin/repo.mjs'
 
 export function fixture(t) {
   const base = mkdtempSync(join(tmpdir(), 'GitPal é 测试 '))
@@ -43,4 +43,11 @@ test('literal paths, root changes, guarded previews and external diff isolation'
   writeFileSync(join(root, path), Buffer.alloc(8))
   assert.match(read('file').text, /Binary/)
   assert.throws(() => detail({ root, action: 'changes', oid: '--help' }, git))
+})
+
+test('outside Git starts a chooser without creating metadata', t => {
+  const { base, git } = fixture(t)
+  assert.equal(initial(base, git).chooser, true)
+  assert.equal(existsSync(join(base, '.git')), false)
+  assert.throws(() => initial(join(base, 'absent'), git))
 })
