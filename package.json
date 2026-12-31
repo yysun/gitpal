@@ -1,0 +1,13 @@
+{
+  "name": "gitpal",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "bin": { "gitpal": "bin/gitpal.mjs" },
+  "files": ["bin", "app", "!app/.godot/**"],
+  "scripts": { "test": "node --test" },
+  "dependencies": {
+    "godotpal": "github:yysun/godotpal#bc827a4d23ee8cd2dd103ea411b8df139638a1f3"
+  }
+}
