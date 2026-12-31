@@ -11,9 +11,9 @@ export function supported(platform = process.platform, arch = process.arch) {
 }
 
 export function findGit(paths = process.env.PATH ?? '', cwd = process.cwd()) {
-  let boundary = resolve(cwd)
+  let boundary = realpathSync.native(cwd)
   while (!existsSync(join(boundary, '.git')) && dirname(boundary) !== boundary) boundary = dirname(boundary)
-  if (dirname(boundary) === boundary) boundary = resolve(cwd)
+  if (dirname(boundary) === boundary) boundary = realpathSync.native(cwd)
   for (const dir of paths.split(delimiter)) {
     if (!isAbsolute(dir) || /(^|[\\/])node_modules([\\/]|$)/i.test(dir)) continue
     const file = join(dir, process.platform === 'win32' ? 'git.exe' : 'git')
