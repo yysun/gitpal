@@ -19,6 +19,7 @@ var tree_button: Button
 var search_button: Button
 var jump: Button
 var previous_hover := -1
+var active_until := 0
 
 func _ready():
 	if snapshot.has("root"):
@@ -119,6 +120,9 @@ func button(parent, title, action) -> Button:
 	return b
 
 func _process(delta):
+	if active_until and not orbit.moving and Time.get_ticks_msec() >= active_until:
+		OS.low_processor_usage_mode = true
+		active_until = 0
 	if worker.is_started() and not worker.is_alive():
 		complete(worker.wait_to_finish())
 	if data.live and not snapshot.get("chooser",false):
@@ -653,6 +657,9 @@ func key(event):
 			KEY_F: fill()
 
 func _input(event):
+	# Keep the engine's idle sleep out of pointer handling and animated turns.
+	OS.low_processor_usage_mode = false
+	active_until = Time.get_ticks_msec() + 250
 	if worker.is_started():
 		get_viewport().set_input_as_handled()
 		return
