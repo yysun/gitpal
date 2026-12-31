@@ -8,3 +8,8 @@ script = ""
 name = "GitPal"
 icon = "run"
 command = 'npx --yes "github:yysun/gitpal"'
+
+[[actions]]
+name = "GitPal Local"
+icon = "run"
+command = "node bin/gitpal.mjs"

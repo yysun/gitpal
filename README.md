@@ -10,15 +10,16 @@ Windows x64 has been tested locally. macOS support is awaiting verification.
 
 ## Codex toolbar
 
-This repository includes a [GitPal action](.codex/environments/environment.toml). Open the repository root in Codex Desktop and select **GitPal** from the toolbar’s **Run** menu to inspect the active worktree.
+Open the GitPal repository root in Codex Desktop and choose one of the [configured actions](.codex/environments/environment.toml) from the toolbar’s **Run** menu. Both inspect the active worktree.
 
-To add the same shortcut to another project, open that project in Codex Desktop, choose **Run → Add action**, name it **GitPal**, and save this command.
+| Action | Command | When to use it |
+| --- | --- | --- |
+| **GitPal** | `npx --yes "github:yysun/gitpal"` | Run the GitHub default branch. |
+| **GitPal Local** | `node bin/gitpal.mjs` | Try changes in this checkout, including uncommitted edits. |
 
-```sh
-npx --yes "github:yysun/gitpal"
-```
+Before using **GitPal Local** for the first time in a worktree, run `npm ci` at its root. Close the existing GitPal window before switching actions or testing new edits. Otherwise, the launcher focuses the open window.
 
-The action runs the GitHub default branch and skips the npm installation prompt. Omit `--yes` if you prefer to review the prompt. To run your local GitPal changes instead, follow the [development instructions](#development).
+To add **GitPal** to another project, open that project in Codex Desktop, choose **Run → Add action**, name it **GitPal**, and paste the npx command from the table. Omit `--yes` if you prefer to review the npm installation prompt.
 
 ## What you can see
 
