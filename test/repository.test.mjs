@@ -2,7 +2,8 @@
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
+import { once } from 'node:events'
 import { realpathSync, mkdtempSync, mkdirSync, rmSync, writeFileSync, symlinkSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -64,6 +65,22 @@ test('bounded discovery includes linked trees and skips links and dependencies',
   assert.equal(discover(base, 1).partial, true)
 })
 
+test('linked worktree watcher signals metadata changes and exits on pipe close', { timeout: 10000 }, async t => {
+  const { base, git, run } = fixture(t)
+  const root = join(base, 'linked')
+  run('worktree', 'add', '-q', '--detach', root)
+  const request = Buffer.from(JSON.stringify({ action: 'watch', root, git })).toString('base64')
+  const child = spawn(process.execPath, ['bin/reader.mjs', request], { windowsHide: true })
+  t.after(() => child.stdin.end())
+  const done = once(child, 'exit')
+  assert.equal(String((await once(child.stdout, 'data'))[0]), '!')
+  const changed = once(child.stdout, 'data')
+  run('branch', 'another')
+  assert.equal(String((await changed)[0]), '!')
+  child.stdin.end()
+  assert.equal((await done)[0], 0)
+})
+
 if (process.env.GITPAL_TEST_ENGINE) test('Godot live repositories', t => {
   const { base, root, other, path, git } = fixture(t)
   const config = join(base, 'launch.json')
@@ -72,6 +89,6 @@ if (process.env.GITPAL_TEST_ENGINE) test('Godot live repositories', t => {
   writeFileSync(config, JSON.stringify({ snapshot, a: root, b: other, base, path }))
   const output = execFileSync(process.env.GITPAL_TEST_ENGINE,
     ['--headless', '--path', 'app', '--script', '../test/live.gd', '--', config],
-    { encoding: 'utf8', timeout: 30000, windowsHide: true })
+    { encoding: 'utf8', timeout: 60000, windowsHide: true })
   assert.match(output, /PASS live repositories/)
 })

@@ -118,9 +118,11 @@ func button(parent, title, action) -> Button:
 	parent.add_child(b)
 	return b
 
-func _process(_delta):
+func _process(delta):
 	if worker.is_started() and not worker.is_alive():
 		complete(worker.wait_to_finish())
+	if data.live and not snapshot.get("chooser",false):
+		watch_repo(delta)
 	var current: int = orbit.target.panel+1
 	for i in 4:
 		var control = bottom.get_child(i+1)
@@ -252,6 +254,93 @@ func apply_repo(info):
 	else:
 		recent.erase(snapshot.root)
 		recent.push_front(snapshot.root)
+		start_watch()
+
+# The pipe carries invalidations only. Foreground reads supersede any in-flight
+# background result, including a switch away and back to the same worktree.
+var watcher := {}
+var background := Thread.new()
+var obsolete := false
+var dirty := false
+var cooldown := 0.0
+var backup := 30.0
+
+func stop_watch():
+	if not watcher.is_empty():
+		watcher.stdio.close()
+		watcher.stderr.close()
+		watcher.clear()
+
+func start_watch():
+	stop_watch()
+	var request = {"action":"watch","root":snapshot.root,"git":snapshot.git}
+	watcher = OS.execute_with_pipe(snapshot.node,[snapshot.helper,Marshalls.utf8_to_base64(JSON.stringify(request))],false)
+	backup = 30.0
+
+func watch_repo(delta):
+	cooldown -= delta
+	backup -= delta
+	if not watcher.is_empty() and not watcher.stdio.get_buffer(256).is_empty():
+		dirty = true
+	if backup <= 0:
+		backup = 30.0
+		dirty = true
+		if watcher.is_empty() or not OS.is_process_running(watcher.pid):
+			start_watch()
+	if worker.is_started() or dialog.visible or not gesture.is_empty():
+		return
+	if background.is_started():
+		if background.is_alive():
+			return
+		var result = background.wait_to_finish()
+		if obsolete or result.get("root") != snapshot.root:
+			dirty = true
+			cooldown = 2.0
+		else:
+			merge_repo(result)
+	if dirty and cooldown <= 0:
+		var path = data.file if data.mode == "File" else ""
+		var request = {"action":"inspect","git":snapshot.git,"root":snapshot.root,"path":path}
+		obsolete = false
+		dirty = background.start(execute.bind(snapshot.node,snapshot.helper,request)) != OK
+		cooldown = 1.0
+
+func merge_repo(info):
+	var lines = info.get("preview",data.lines) if data.mode == "File" else data.lines
+	info.erase("preview")
+	if lines == data.lines and info.keys().all(func(k): return info[k] == snapshot[k]):
+		return
+	var anchors := []
+	for panel in panels:
+		var row = floori(panel.offset/panel.ROW)
+		var key = panel.rows[row] if panel.offset > 0 and row < panel.rows.size() else null
+		if key != null and panel.index == 1:
+			key = data.commits[key].oid
+		anchors.append([key,panel.offset - row*panel.ROW])
+	var editor = panels[1].editor
+	var changed = lines != data.lines
+	var scroll = Vector2(editor.scroll_horizontal,editor.scroll_vertical)
+	var selection = []
+	if changed and editor.has_selection():
+		selection = [editor.get_selection_from_line(),editor.get_selection_from_column(),
+			editor.get_selection_to_line(),editor.get_selection_to_column()]
+	snapshot.merge(info,true)
+	data.update_repo(snapshot)
+	data.lines = lines
+	get_window().title = "GitPal %s  |  %s  |  %s" % [snapshot.version,snapshot.label,snapshot.root]
+	jump.disabled = data.commits.is_empty()
+	refresh()
+	for panel in panels:
+		var anchor = anchors[panel.index]
+		if anchor[0] != null:
+			var row = data.commits.find_custom(func(c): return c.oid == anchor[0]) if panel.index == 1 else panel.rows.find(anchor[0])
+			if row >= 0:
+				panel.scroll(row*panel.ROW + anchor[1] - panel.offset)
+	if changed:
+		if not selection.is_empty() and selection[2] < editor.get_line_count():
+			editor.select.callv(selection)
+		editor.scroll_vertical = scroll.y
+		editor.scroll_horizontal = scroll.x
 
 func chooser(found = null):
 	prompt()
@@ -309,16 +398,20 @@ static func execute(node,helper,request):
 func read_repo(action,root_path,revision = -1,path = ""):
 	if worker.is_started():
 		return
+	obsolete = true
 	prompt()
 	button(options,"Reading…",func(): pass)
 	center_dialog()
 	pending = {"action":action,"git":snapshot.git,"root":root_path,"path":path,"id":revision}
 	if revision >= 0:
-		pending.oid = data.commits[revision].oid
+		pending.oid = data.pinned_oid if action == "diff" else data.commits[revision].oid
 	if worker.start(execute.bind(snapshot.node,snapshot.helper,pending.duplicate())) != OK:
 		complete({"error":"Could not start reader"})
 
 func _exit_tree():
+	stop_watch()
+	if background.is_started():
+		background.wait_to_finish()
 	if worker.is_started():
 		worker.wait_to_finish()
 

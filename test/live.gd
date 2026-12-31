@@ -18,6 +18,92 @@ func loaded():
 		await process_frame
 	await process_frame
 
+func until(condition, reason):
+	var deadline = Time.get_ticks_msec() + 7500
+	while not condition.call():
+		check(Time.get_ticks_msec() < deadline,reason)
+		await process_frame
+
+func write(path, body):
+	var stream = FileAccess.open(config.a.path_join(path),FileAccess.WRITE)
+	stream.store_string(body)
+	stream.close()
+
+func git(args):
+	check(OS.execute(config.snapshot.git,["-C",config.a,"-c","user.name=Tester",
+		"-c","user.email=test@example.org","-c","commit.gpgsign=false"] + args) == 0,str(args))
+
+func watch_changes():
+	var body = "text\n".repeat(200)
+	write(config.path,body)
+	for i in 25:
+		write("item%02d" % i,"x")
+	await until(func(): return w.data.files().size() == 26,"native additions")
+	w.panels[0].expanded.append("keep")
+	w.panels[0].scroll(4*w.panels[0].ROW)
+	w.open(config.path,"File")
+	await loaded()
+	var editor = w.panels[1].editor
+	editor.select(41,0,41,3)
+	editor.scroll_vertical = 40
+	var pose = w.orbit.target.duplicate()
+	var history = w.back.duplicate()
+	write("000","x")
+	write(config.path,body+"updated")
+	await until(func(): return editor.text.ends_with("updated"),"same status edit")
+	check(editor.scroll_vertical == 40 and editor.get_selected_text() == "tex","editor position")
+	check(w.back == history and w.orbit.target == pose and w.panels[0].expanded.has("keep"),"view state")
+	check(w.panels[0].offset == 5*w.panels[0].ROW,"list anchor")
+	check(DirAccess.remove_absolute(config.a.path_join(config.path)) == OK,"delete")
+	await until(func(): return editor.text.contains("Missing file"),"missing preview")
+	w.menu()
+	write(config.path,"restored")
+	await create_timer(1.2).timeout
+	check(w.dialog.visible and editor.text.contains("Missing file"),"dialog preserved")
+	w.dialog.hide()
+	await until(func(): return editor.text == "restored","recreated preview")
+	w.previous()
+	git(["add","--",config.path])
+	await until(func(): return w.data.codes.get(config.path) == "M.","staged change")
+	w.select_revision(0)
+	await loaded()
+	w.open(config.path,"Diff")
+	await loaded()
+	var patch = editor.text
+	var oid = w.data.commits[0].oid
+	git(["commit","-m","Second"])
+	await until(func(): return w.data.commits.size() == 2,"new head")
+	check(w.data.revision == 1 and editor.text == patch and w.data.codes[config.path] == "A","pinned patch")
+	git(["switch","--orphan","empty"])
+	await until(func(): return root.title.contains("empty") and w.data.commits.is_empty(),"branch")
+	check(editor.text == patch and w.data.pinned_oid == oid,"off-log patch")
+	w.previous()
+	w.open(config.path,"Diff")
+	await loaded()
+	check(editor.text == patch and patch.contains("+original"),"reopen pinned patch")
+	var meta = config.a.path_join(".git")
+	check(DirAccess.rename_absolute(meta,meta+".hidden") == OK,"hide git")
+	await until(func(): return w.background.is_started(),"failure read")
+	await until(func(): return not w.background.is_started(),"failure handled")
+	check(not w.dialog.visible and editor.text == patch,"quiet failure")
+	check(DirAccess.rename_absolute(meta+".hidden",meta) == OK,"restore git")
+	git(["switch","main"])
+	await until(func(): return w.data.commits.size() == 2,"retry")
+	await create_timer(1.3).timeout
+	check(not w.background.is_started() and not w.dirty,"idle")
+	w.stop_watch()
+	write("backup","x")
+	w.backup = 0
+	await until(func(): return w.data.files().has("backup"),"backup scan")
+	write("again","x")
+	await until(func(): return w.background.is_started(),"read before switch")
+	w.read_repo("inspect",config.b)
+	await loaded()
+	write("only-a","x")
+	FileAccess.open(config.b.path_join("only-b"),FileAccess.WRITE).close()
+	await until(func(): return w.data.files().has("only-b"),"new watcher")
+	check(not w.data.files().has("only-a") and root.title.contains(config.b),"switch isolation")
+
 func run():
 	root.size = Vector2i(1000,650)
 	config = JSON.parse_string(FileAccess.get_file_as_string(OS.get_cmdline_user_args()[0]))
@@ -82,5 +168,6 @@ func run():
 	w.options.get_child(-2).item_selected.emit(1)
 	await loaded()
 	check(w.data.subject(0) == "Initial","recent")
+	await watch_changes()
 	print("PASS live repositories")
 	quit()

@@ -72,6 +72,21 @@ export function inspect(cwd, git = findGit(undefined, cwd)) {
   return { root, label, history, status, commits, working, files }
 }
 
+// Linked worktrees can keep both HEAD and shared refs outside the visible tree.
+export function watchRoots(cwd, git) {
+  const { root, run } = repository(cwd, git)
+  if (root !== cwd) throw Error('Repository location changed')
+  const dirs = [root]
+  for (const flag of ['--git-common-dir', '--git-dir']) {
+    const dir = realpathSync.native(run('rev-parse', '--path-format=absolute', flag))
+    if (!dirs.some(parent => {
+      const path = relative(parent, dir)
+      return !isAbsolute(path) && !/^\.\.([\\/]|$)/.test(path)
+    })) dirs.push(dir)
+  }
+  return dirs
+}
+
 const limit = 512 * 1024
 
 function localText(root, path) {

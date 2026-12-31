@@ -14,14 +14,24 @@ var commits := []
 var paths := []
 var codes := {}
 var branch := ""
+var pinned_oid := ""
 
 func attach(snapshot):
 	live = true
+	select(-1)
+	update_repo(snapshot)
+
+func update_repo(snapshot):
 	commits = snapshot.commits
 	paths = snapshot.files
 	branch = snapshot.label
-	select(-1)
-	set_changes(snapshot.working)
+	if pinned_oid.is_empty():
+		set_changes(snapshot.working)
+	else:
+		# A branch switch can move the selected patch outside the recent log.
+		revision = commits.find_custom(func(c): return c.oid == pinned_oid)
+		if revision < 0:
+			revision = commits.size()
 
 func set_changes(entries):
 	codes.clear()
@@ -51,7 +61,9 @@ func subject(id: int) -> String:
 
 func hash_for(id: int) -> String:
 	if live:
-		return "Working tree" if id < 0 else commits[id].oid.left(8)
+		if id < 0:
+			return "Working tree"
+		return (pinned_oid if id == commits.size() else commits[id].oid).left(8)
 	return "%07x" % ((0xf10c080 + id * 3974137 + tree * 53291) & 0xfffffff)
 
 func files() -> Array:
@@ -80,6 +92,8 @@ func switch_tree():
 
 func select(id: int):
 	generation += 1
+	if live and id < commits.size():
+		pinned_oid = "" if id < 0 else commits[id].oid
 	revision = id
 	mode = "Graph"
 	file = ""
