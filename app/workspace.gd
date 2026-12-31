@@ -280,8 +280,7 @@ func stop_watch():
 
 func start_watch():
 	stop_watch()
-	var request = {"action":"watch","root":snapshot.root,"git":snapshot.git}
-	watcher = OS.execute_with_pipe(snapshot.node,[snapshot.helper,Marshalls.utf8_to_base64(JSON.stringify(request))],false)
+	watcher = OS.execute_with_pipe(snapshot.watcher,PackedStringArray(snapshot.watchDirs),false)
 	backup = BACKUP_INTERVAL
 	health_check = 30.0
 	retry_delay = 2.0
@@ -331,7 +330,7 @@ func watch_repo(delta,minimized):
 			merge_repo(result)
 	if dirty and cooldown <= 0:
 		var path = data.file if data.mode == "File" else ""
-		var request = {"action":"inspect","git":snapshot.git,"root":snapshot.root,"path":path}
+		var request = {"action":"refresh","git":snapshot.git,"root":snapshot.root,"path":path}
 		obsolete = false
 		dirty = background.start(execute.bind(snapshot.node,snapshot.helper,request)) != OK
 		cooldown = 2.0

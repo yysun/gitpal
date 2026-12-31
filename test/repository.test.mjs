@@ -8,7 +8,7 @@ import { setTimeout as wait } from 'node:timers/promises'
 import { realpathSync, mkdtempSync, mkdirSync, rmSync, writeFileSync, symlinkSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { discover, initial, inspect, detail, findGit } from '../bin/repo.mjs'
+import { discover, initial, inspect, detail, findGit, watcherPath } from '../bin/repo.mjs'
 
 function fixture(t) {
   const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'GitPal é 测试 ')))
@@ -70,8 +70,7 @@ test('linked worktree watcher signals metadata changes and exits on pipe close',
   const { base, git, run } = fixture(t)
   const root = join(base, 'linked')
   run('worktree', 'add', '-q', '--detach', root)
-  const request = Buffer.from(JSON.stringify({ action: 'watch', root, git })).toString('base64')
-  const child = spawn(process.execPath, ['bin/reader.mjs', request], { windowsHide: true })
+  const child = spawn(watcherPath(), inspect(root, git).watchDirs, { windowsHide: true })
   t.after(() => child.stdin.end())
   const done = once(child, 'exit')
   assert.equal(String((await once(child.stdout, 'data'))[0]), '!')
@@ -94,7 +93,7 @@ test('linked worktree watcher signals metadata changes and exits on pipe close',
 if (process.env.GITPAL_TEST_ENGINE) test('Godot live repositories', t => {
   const { base, root, other, path, git } = fixture(t)
   const config = join(base, 'launch.json')
-  const snapshot = { ...initial(base, git), git, version: 'test', node: process.execPath,
+  const snapshot = { ...initial(base, git), git, watcher: watcherPath(), version: 'test', node: process.execPath,
     helper: fileURLToPath(new URL('../bin/reader.mjs', import.meta.url)) }
   writeFileSync(config, JSON.stringify({ snapshot, a: root, b: other, base, path }))
   const output = execFileSync(process.env.GITPAL_TEST_ENGINE,

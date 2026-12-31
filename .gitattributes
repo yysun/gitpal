@@ -1,2 +1,4 @@
 # Preserve the executable shebang when packing from a Windows checkout.
 bin/gitpal.mjs text eol=lf
+bin/watch-* binary
+native/*.tbd text eol=lf

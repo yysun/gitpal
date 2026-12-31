@@ -5,7 +5,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { launch } from 'godotpal'
-import { findGit, initial, supported } from './repo.mjs'
+import { findGit, initial, supported, watcherPath } from './repo.mjs'
 import { serialized, openWindow } from './window.mjs'
 
 const local = process.send && process.argv[2] === '--local'
@@ -16,7 +16,7 @@ try {
   supported()
   const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url)))
   const git = findGit()
-  const snapshot = { version, git, node: process.execPath, helper: fileURLToPath(new URL('reader.mjs', import.meta.url)),
+  const snapshot = { version, git, watcher: watcherPath(), node: process.execPath, helper: fileURLToPath(new URL('reader.mjs', import.meta.url)),
     ...initial(process.cwd(), git) }
   const base = process.platform === 'win32' ? process.env.LOCALAPPDATA : join(homedir(), 'Library', 'Caches')
   if (!base) throw Error('Restore LOCALAPPDATA and retry.')

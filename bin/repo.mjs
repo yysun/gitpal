@@ -1,6 +1,7 @@
 // Inspect the caller through a fixed Git executable. Never run repository helpers.
 import { execFileSync } from 'node:child_process'
-import { existsSync, realpathSync, lstatSync, readFileSync, opendirSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { chmodSync, existsSync, realpathSync, lstatSync, readFileSync, opendirSync } from 'node:fs'
 import { join, dirname, isAbsolute, resolve, delimiter, relative } from 'node:path'
 
 export function supported(platform = process.platform, arch = process.arch) {
@@ -50,7 +51,7 @@ function repository(cwd, git) {
   return { root, run }
 }
 
-export function inspect(cwd, git = findGit(undefined, cwd)) {
+export function inspect(cwd, git = findGit(undefined, cwd), opening = true) {
   const { root, run } = repository(cwd, git)
   const [header, ...entries] = run('status', '--porcelain=v1', '-z', '--branch', '--no-renames',
     '--ignore-submodules=all', '--no-ahead-behind', '--untracked-files=all').split('\0')
@@ -69,13 +70,24 @@ export function inspect(cwd, git = findGit(undefined, cwd)) {
   const history = commits.map(c => c.oid.slice(0, 8) + '   ' + c.date + '   ' + c.subject + '   ·   ' + c.author).join('\n')
   const status = working.map(([path, code]) => code + '  ' + path).join('\n')
   const files = [...new Set(run('ls-files', '-z', '--cached', '--others', '--exclude-standard').split('\0').filter(Boolean))].sort()
-  return { root, label, history, status, commits, working, files }
+  const result = { root, label, history, status, commits, working, files }
+  if (opening) result.watchDirs = watchRoots(root, run)
+  return result
+}
+
+export function watcherPath() {
+  supported()
+  const name = process.platform === 'win32' ? 'watch-win32-x64.exe' : 'watch-darwin-' + process.arch
+  const file = fileURLToPath(new URL(name, import.meta.url))
+  const stat = lstatSync(file)
+  if (!stat.isFile()) throw Error('Expected bundled watcher at ' + file)
+  // npm tarballs packed on Windows can lose the executable bit.
+  if (process.platform === 'darwin' && !(stat.mode & 0o100)) chmodSync(file, 0o755)
+  return file
 }
 
 // Linked worktrees can keep both HEAD and shared refs outside the visible tree.
-export function watchRoots(cwd, git) {
-  const { root, run } = repository(cwd, git)
-  if (root !== cwd) throw Error('Repository location changed')
+function watchRoots(root, run) {
   const dirs = [root]
   for (const flag of ['--git-common-dir', '--git-dir']) {
     const dir = realpathSync.native(run('rev-parse', '--path-format=absolute', flag))

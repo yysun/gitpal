@@ -31,6 +31,8 @@ GitPal watches the active worktree and Git metadata. It refreshes in place, keep
 
 GitPal waits for a short pause in writes before refreshing. During continuous writes it requests an update about every 15 seconds. A backup check runs after five quiet minutes to catch missed notifications. Minimizing the window suspends watching until you restore it.
 
+The repository watcher is a bundled C executable for Windows x64 or macOS Intel and Apple Silicon. It uses the operating system's filesystem notifications. No extra runtime or compiler is needed. Node.js still launches GitPal and handles individual Git reads.
+
 **Files** lists tracked and nonignored untracked paths. Open a file for its current local text. **Changes** starts with Git status (index and worktree columns). Select a commit in the last 100 to see its changed paths, then choose a path for the patch. Merges compare against the first parent. Renames appear as deletion and addition. Choose **••• → Show working tree changes** to return to status, or **Refresh repository** to reload and reset the view.
 
 GitPal skips submodule changes, disables clean filters (so some files can appear modified), and skips link previews. Text previews are limited to 512 KiB and Git command output to 16 MiB.
@@ -69,6 +71,10 @@ On first use allow GitHub access for npm source retrieval and potentially a larg
 ## Development
 
 Run `npm ci` and `npm test` in the GitPal checkout. Set GITPAL_TEST_ENGINE to the absolute Godot 4.8 executable path to include the headless repository switching test after importing the project. For navigation checks use Godot 4.8 with `godot --headless --path app --import` then `godot --path app --script ../test/navigation.gd`. To inspect another worktree with your local changes, switch to that worktree and run `node "/absolute/path/to/gitpal/bin/gitpal.mjs"`.
+
+Run `node native/benchmark.mjs` to measure the watcher process alone in a disposable worktree. It reports working set, CPU time, percentage of one core and notification counts at idle and during sustained writes. CPU readings are limited by the system timer resolution.
+
+Maintainers can rebuild the three helpers with Zig 0.14.1 using `node native/build.mjs` from the checkout root. Set `ZIG` to the compiler path if needed. The Mac cross-build uses minimal framework declarations and link stubs in `native/`. Test the resulting binaries on each target before release.
 
 ## License
 
