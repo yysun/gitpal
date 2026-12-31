@@ -6,7 +6,7 @@ Story `npx-godot-distribution` · 2026-12-31 · Requirements
 
 A developer in Codex or a terminal wants one command to open GitPal on the current Git worktree. Installing a second Pal application should avoid another download of the same Godot release. Each application must remain usable when the other is absent, updated, removed or interrupted during setup.
 
-Distribute GitPal source through GitHub using a private Node package with a single launcher. Target native Windows x64 and macOS on Intel and Apple Silicon. Users need Git, Node.js and npm with npx. First retrieval requires access to GitHub. GitPal requires no npm publication, application binary release, compiler, manual Godot installation, background service, PeekPal installation or agent account. Local Godot resource import is expected.
+Use `github:yysun/godotpal#1.0.0` for the shared runtime. Distribute GitPal source through GitHub using a private Node package with a single launcher. Target native Windows x64 and macOS on Intel and Apple Silicon. Users need Git, Node.js and npm with npx. First retrieval requires access to GitHub. GitPal requires no npm publication, application binary release, compiler, manual Godot installation, background service, PeekPal installation or agent account. Local Godot resource import is expected.
 
 ## Acceptance criteria
 

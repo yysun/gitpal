@@ -5,7 +5,7 @@ Base 80a7dbc52303bdcfc1ba8622242268339aaf83c9. New project, no migration or brea
 ## Phased Tasks
 
 ### 1. Resolve the verified runtime
-- [x] Pin GitHub HEAD bc827a4d23ee8cd2dd103ea411b8df139638a1f3 in a private Node 22+ single-bin manifest. Probe npm installation and GodotPal prepare with a temporary minimal project on Windows. Require a verified executable and imported copy before building the viewer.
+- [ ] Pin github:yysun/godotpal#1.0.0 (531f159, requested release replacing HEAD, package metadata only) in a private Node 22+ single-bin manifest. Probe npm installation and GodotPal prepare with a temporary minimal project on Windows. Require a verified executable and imported copy before building the viewer.
 
 ### 2. Open the caller's worktree
 - [ ] Resolve absolute trusted Git outside caller-controlled search paths, disable optional locks and external helpers, inspect canonical root, branch, recent history and status before provisioning. Keep untrusted text out of commands and executable paths.
@@ -16,3 +16,5 @@ Base 80a7dbc52303bdcfc1ba8622242268339aaf83c9. New project, no migration or brea
 ### 3. Verify distribution
 - [ ] Exercise packaged Windows launches, focus, recovery and engine/import reuse per E2E spec.
 - [ ] Verify real tags on all platforms, runtime failure matrix and coordinated PeekPal scenarios per E2E spec. Keep unavailable evidence open.
+
+Milestones 356ccbb (initial dependency, Windows headless probe passed) and 933154c (viewer, nested fixture and native title checked). CR found protected PID reuse can block relaunch. Handle uncertain liveness via focus acknowledgement and heartbeat.

@@ -66,7 +66,11 @@ export async function openWindow(dir, snapshot, start) {
       publish(join(dir, 'focus'), token + '\n' + nonce)
       const alive = () => {
         try { process.kill(Number(pid), 0); return true }
-        catch (error) { if (error.code !== 'ESRCH') throw error; return false }
+        catch (error) {
+          if (error.code === 'EPERM') return true // Unknown liveness, require the viewer handshake.
+          if (error.code === 'ESRCH') return false
+          throw error
+        }
       }
       try {
         if (await acknowledge(join(dir, 'ack'), nonce, alive, 5000)) return version

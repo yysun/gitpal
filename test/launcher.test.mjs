@@ -71,6 +71,7 @@ test('early exit or missing frame fails and clears the snapshot', async t => {
 })
 
 test('two callers serialize, recover stale state and report existing version', async t => {
+  t.mock.method(process, 'kill', () => { throw Object.assign(Error(), { code: 'EPERM' }) })
   const base = temp(t)
   let starts = 0
   const call = version => serialized(base, 'root', dir => {
@@ -92,4 +93,11 @@ test('two callers serialize, recover stale state and report existing version', a
   const versions = await Promise.all([call('1'), call('2')])
   assert.equal(versions[0], versions[1])
   assert.equal(starts, 1)
+})
+
+test('a recycled protected PID cannot keep a dead window alive', async t => {
+  const dir = temp(t)
+  writeFileSync(join(dir, 'owner'), 'a'.repeat(36) + '\n42\nold')
+  t.mock.method(process, 'kill', () => { throw Object.assign(Error(), { code: 'EPERM' }) })
+  await assert.rejects(openWindow(dir, {}, async () => { throw Error('replacement attempted') }), /replacement attempted/)
 })
