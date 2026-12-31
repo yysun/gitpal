@@ -92,8 +92,12 @@ func watch_changes():
 	check(DirAccess.rename_absolute(meta+".hidden",meta) == OK,"restore git")
 	git(["switch","main"])
 	await until(func(): return w.data.commits.size() == 2,"retry")
-	await create_timer(1.3).timeout
-	check(not w.background.is_started() and not w.dirty,"idle")
+	# A retry can observe the checkout before its trailing notification arrives.
+	await until(func(): return w.cooldown <= 0 and not w.background.is_started() and not w.dirty,"settle after checkout")
+	var idle_start = Time.get_ticks_msec()
+	while Time.get_ticks_msec() - idle_start < 1300:
+		check(not w.background.is_started() and not w.dirty,"idle")
+		await process_frame
 	check(w.backup > 290,"five minute idle interval")
 	w.set_process(false)
 	w.watch_repo(0,true)
