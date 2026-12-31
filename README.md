@@ -8,6 +8,18 @@ npx "github:yysun/gitpal"
 
 Windows x64 has been tested locally. macOS support is awaiting verification.
 
+## Codex toolbar
+
+This repository includes a [GitPal action](.codex/environments/environment.toml). Open the repository root in Codex Desktop and select **GitPal** from the toolbar’s **Run** menu to inspect the active worktree.
+
+To add the same shortcut to another project, open that project in Codex Desktop, choose **Run → Add action**, name it **GitPal**, and save this command.
+
+```sh
+npx --yes "github:yysun/gitpal"
+```
+
+The action runs the GitHub default branch and skips the npm installation prompt. Omit `--yes` if you prefer to review the prompt. To run your local GitPal changes instead, follow the [development instructions](#development).
+
 ## What you can see
 
 Open a read-only snapshot of a Git worktree. The title shows the GitPal version, branch or detached HEAD and worktree root. Select text in Recent commits (up to 100) or Changes (Git status codes). Close and reopen to refresh. Submodule changes are excluded and files using clean filters may appear modified because GitPal disables those helpers.

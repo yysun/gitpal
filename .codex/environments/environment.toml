@@ -1,0 +1,10 @@
+version = 1
+name = "GitPal"
+
+[setup]
+script = ""
+
+[[actions]]
+name = "GitPal"
+icon = "run"
+command = 'npx --yes "github:yysun/gitpal"'
