@@ -23,19 +23,29 @@ function subscribe({ root, git }) {
   const stop = () => process.exit()
   process.stdin.on('end', stop).on('error', stop).resume()
   process.stdout.on('error', stop)
-  let timer
+  let quiet, deadline
+  function notify() {
+    clearTimeout(quiet)
+    clearTimeout(deadline)
+    quiet = deadline = undefined
+    process.stdout.write('!')
+  }
   function changed() {
-    // Bound the signal rate without starving updates under continuous writes.
-    timer ??= setTimeout(() => {
-      timer = undefined
-      process.stdout.write('!')
-    }, 180)
+    // One trailing update per burst. Reuse the timer even for large builds.
+    if (quiet) return quiet.refresh()
+    quiet = setTimeout(notify, 650)
+    deadline = setTimeout(notify, 15000)
   }
   for (const dir of dirs) {
-    try { watch(dir, { recursive: true }, changed).on('error', stop) }
+    try {
+      const noise = dir === root ? /^\.git[\\/](objects|logs)([\\/]|$)/ : /^(objects|logs)([\\/]|$)/
+      watch(dir, { recursive: true }, (_, path) => {
+        if (!path || !noise.test(path)) changed()
+      }).on('error', stop)
+    }
     catch { stop() }
   }
-  changed()
+  notify()
 }
 
 function respond(value) {

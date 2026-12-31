@@ -4,6 +4,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { once } from 'node:events'
+import { setTimeout as wait } from 'node:timers/promises'
 import { realpathSync, mkdtempSync, mkdirSync, rmSync, writeFileSync, symlinkSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -77,6 +78,15 @@ test('linked worktree watcher signals metadata changes and exits on pipe close',
   const changed = once(child.stdout, 'data')
   run('branch', 'another')
   assert.equal(String((await changed)[0]), '!')
+  let signals = ''
+  child.stdout.on('data', chunk => { signals += chunk })
+  for (let i = 0; i < 12; i++) {
+    for (let j = 0; j < 25; j++) writeFileSync(join(root, 'build-output'), String(i + j))
+    await wait(100)
+  }
+  assert.equal(signals, '', 'no scans during a burst')
+  await wait(1200)
+  assert.equal(signals, '!', 'one trailing scan for 300 writes')
   child.stdin.end()
   assert.equal((await done)[0], 0)
 })

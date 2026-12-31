@@ -122,7 +122,7 @@ func _process(delta):
 	if worker.is_started() and not worker.is_alive():
 		complete(worker.wait_to_finish())
 	if data.live and not snapshot.get("chooser",false):
-		watch_repo(delta)
+		watch_repo(delta,has_display and get_window().mode == Window.MODE_MINIMIZED)
 	var current: int = orbit.target.panel+1
 	for i in 4:
 		var control = bottom.get_child(i+1)
@@ -254,7 +254,8 @@ func apply_repo(info):
 	else:
 		recent.erase(snapshot.root)
 		recent.push_front(snapshot.root)
-		start_watch()
+		if not suspended:
+			start_watch()
 
 # The pipe carries invalidations only. Foreground reads supersede any in-flight
 # background result, including a switch away and back to the same worktree.
@@ -263,7 +264,13 @@ var background := Thread.new()
 var obsolete := false
 var dirty := false
 var cooldown := 0.0
-var backup := 30.0
+const BACKUP_INTERVAL := 300.0
+var backup := BACKUP_INTERVAL
+var pipe_check := 0.0
+var health_check := 30.0
+var suspended := false
+var has_display := DisplayServer.get_name() != "headless"
+var retry_delay := 2.0
 
 func stop_watch():
 	if not watcher.is_empty():
@@ -275,35 +282,59 @@ func start_watch():
 	stop_watch()
 	var request = {"action":"watch","root":snapshot.root,"git":snapshot.git}
 	watcher = OS.execute_with_pipe(snapshot.node,[snapshot.helper,Marshalls.utf8_to_base64(JSON.stringify(request))],false)
-	backup = 30.0
+	backup = BACKUP_INTERVAL
+	health_check = 30.0
+	retry_delay = 2.0
+	cooldown = 0.0
 
-func watch_repo(delta):
+func watch_repo(delta,minimized):
+	if minimized:
+		if not suspended:
+			stop_watch()
+			obsolete = true
+			suspended = true
+		return
+	if suspended:
+		suspended = false
+		start_watch()
+		dirty = watcher.is_empty()
 	cooldown -= delta
 	backup -= delta
-	if not watcher.is_empty() and not watcher.stdio.get_buffer(256).is_empty():
-		dirty = true
-	if backup <= 0:
-		backup = 30.0
-		dirty = true
+	pipe_check -= delta
+	health_check -= delta
+	if pipe_check <= 0:
+		pipe_check = 0.25
+		if not watcher.is_empty() and not watcher.stdio.get_buffer(256).is_empty():
+			dirty = true
+	if health_check <= 0:
+		health_check = 30.0
 		if watcher.is_empty() or not OS.is_process_running(watcher.pid):
 			start_watch()
+			dirty = true
+	if backup <= 0:
+		dirty = true
 	if worker.is_started() or dialog.visible or not gesture.is_empty():
 		return
 	if background.is_started():
 		if background.is_alive():
 			return
 		var result = background.wait_to_finish()
-		if obsolete or result.get("root") != snapshot.root:
+		if obsolete:
 			dirty = true
-			cooldown = 2.0
+		elif result.get("root") != snapshot.root:
+			dirty = true
+			cooldown = retry_delay
+			retry_delay = minf(retry_delay*2,60.0)
 		else:
+			retry_delay = 2.0
+			backup = BACKUP_INTERVAL
 			merge_repo(result)
 	if dirty and cooldown <= 0:
 		var path = data.file if data.mode == "File" else ""
 		var request = {"action":"inspect","git":snapshot.git,"root":snapshot.root,"path":path}
 		obsolete = false
 		dirty = background.start(execute.bind(snapshot.node,snapshot.helper,request)) != OK
-		cooldown = 1.0
+		cooldown = 2.0
 
 func merge_repo(info):
 	var lines = info.get("preview",data.lines) if data.mode == "File" else data.lines

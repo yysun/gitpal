@@ -27,7 +27,9 @@ GitPal starts in the current worktree, even from a subdirectory. Outside Git it 
 
 The title shows the active root and branch. Repeating the launch command focuses the window associated with its original launch folder, even after switching.
 
-GitPal watches the active worktree and Git metadata. It groups nearby changes and refreshes in place, keeping your framing, expanded folders, scroll position where possible, and selected commit or patch. Open local files update as you edit them. A deleted file shows a missing-file message until it returns. Updates wait while you use a dialog or drag. A backup check runs about every 30 seconds in case filesystem notifications are missed.
+GitPal watches the active worktree and Git metadata. It refreshes in place, keeping your framing, expanded folders, scroll position where possible, and selected commit or patch. Open local files update as you edit them. A deleted file shows a missing-file message until it returns. Updates wait while you use a dialog or drag.
+
+GitPal waits for a short pause in writes before refreshing. During continuous writes it requests an update about every 15 seconds. A backup check runs after five quiet minutes to catch missed notifications. Minimizing the window suspends watching until you restore it.
 
 **Files** lists tracked and nonignored untracked paths. Open a file for its current local text. **Changes** starts with Git status (index and worktree columns). Select a commit in the last 100 to see its changed paths, then choose a path for the patch. Merges compare against the first parent. Renames appear as deletion and addition. Choose **••• → Show working tree changes** to return to status, or **Refresh repository** to reload and reset the view.
 
