@@ -12,4 +12,4 @@ command = 'npx --yes "github:yysun/gitpal"'
 [[actions]]
 name = "GitPal Local"
 icon = "run"
-command = "node bin/gitpal.mjs"
+command = "npm run dev"

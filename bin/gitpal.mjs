@@ -8,6 +8,10 @@ import { launch } from 'godotpal'
 import { findGit, initial, supported } from './repo.mjs'
 import { serialized, openWindow } from './window.mjs'
 
+const local = process.send && process.argv[2] === '--local'
+// Ctrl+C also reaches the fork on a shared terminal. Let its supervisor disconnect it.
+if (local) process.on('SIGINT', () => {})
+
 try {
   supported()
   const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url)))
@@ -17,13 +21,30 @@ try {
   const base = process.platform === 'win32' ? process.env.LOCALAPPDATA : join(homedir(), 'Library', 'Caches')
   if (!base) throw Error('Restore LOCALAPPDATA and retry.')
   console.error('GitPal ' + version + ' · checking window for ' + snapshot.root)
+  let viewer
   const running = await serialized(join(base, 'GitPal', 'windows'), snapshot.root, dir =>
-    openWindow(dir, snapshot, args => {
+    openWindow(dir, snapshot, async args => {
       console.error('Checking Godot 4.8-stable. Waiting for shared setup, downloading or importing if needed…')
-      return launch({ project: fileURLToPath(new URL('../app/', import.meta.url)), version: '4.8-stable', args })
+      viewer = await launch({ project: fileURLToPath(new URL('../app/', import.meta.url)), version: '4.8-stable', args })
+      return viewer
     }))
   console.log('GitPal ' + running + ' · ' + snapshot.root)
   if (running !== version) console.log('Close this window and rerun the command to open GitPal ' + version + '.')
+  // Only the local supervisor owns a live child. A focus-only launch must never stop another viewer.
+  if (local) {
+    if (viewer) {
+      viewer.ref()
+      const stop = () => viewer.kill()
+      process.once('disconnect', stop)
+      if (!process.connected) stop()
+      if (viewer.exitCode === null && viewer.signalCode === null) {
+        await new Promise(resolve => viewer.once('exit', resolve))
+      }
+      if (process.connected) process.disconnect()
+    } else {
+      console.log('Existing window focused. Close it and restart GitPal Local to enable reload.')
+    }
+  }
 } catch (error) {
   console.error('GitPal: ' + error.message)
   console.error('Check permissions, free space and file locks before retrying.')

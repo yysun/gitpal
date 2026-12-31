@@ -15,9 +15,9 @@ Open the GitPal repository root in Codex Desktop and choose one of the [configur
 | Action | Command | When to use it |
 | --- | --- | --- |
 | **GitPal** | `npx --yes "github:yysun/gitpal"` | Run the GitHub default branch. |
-| **GitPal Local** | `node bin/gitpal.mjs` | Try changes in this checkout, including uncommitted edits. |
+| **GitPal Local** | `npm run dev` | Restart the local viewer automatically when source files change. |
 
-Before using **GitPal Local** for the first time in a worktree, run `npm ci` at its root. Close the existing GitPal window before switching actions or testing new edits. Otherwise, the launcher focuses the open window.
+Before using **GitPal Local** for the first time in a worktree, run `npm ci` at its root. Close any existing GitPal window for this worktree before switching actions. Local watches `app/` and `bin/`, ignoring generated `.godot/` files. Saving changes restarts the viewer at the launch worktree and resets the view. If startup fails, save a fix to retry. Close the viewer or press Ctrl+C to stop watching. Use `node bin/gitpal.mjs` for a single launch.
 
 To add **GitPal** to another project, open that project in Codex Desktop, choose **Run → Add action**, name it **GitPal**, and paste the npx command from the table. Omit `--yes` if you prefer to review the npm installation prompt.
 
