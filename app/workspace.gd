@@ -445,8 +445,8 @@ func _input(event):
 		else:
 			kind = "click"
 	gesture = {"kind":kind,"origin":pos,"panel":i,"local":p,"last":p,"button":button_id,
-		"pose":orbit.pose,"double":event.double_click,"moved":false}
-	if orbit.moving and kind == "turn":
+		"pose":orbit.pose,"double":event.double_click,"moved":false,"interrupted":orbit.moving}
+	if orbit.moving:
 		orbit.moving = false
 
 func drag(event):
@@ -472,6 +472,9 @@ func drag(event):
 			forward(event,g.last)
 	elif event is InputEventMouseButton and event.button_index == g.button and not event.pressed:
 		gesture = {}
+		if g.interrupted and not event.canceled:
+			# Hold projection during capture. A row action can supersede this focus.
+			orbit.go(orbit.view(i))
 		if event.canceled:
 			gesture = g
 			cancel()
@@ -481,7 +484,6 @@ func drag(event):
 			if g.moved:
 				focus(roundi(orbit.pose.x)+1)
 			else:
-				orbit.finish()
 				if g.button == MOUSE_BUTTON_RIGHT:
 					menu()
 		elif g.kind == "click" and not g.moved:

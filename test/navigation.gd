@@ -84,6 +84,9 @@ func run():
 	click(at(1,100,180))
 	await create_timer(0.26).timeout
 	check(d.revision == 2,"moving click")
+	framed(1)
+	key(KEY_0)
+	o.finish()
 	w.toggle_motion()
 	for cycle in 100:
 		for i in 3:
