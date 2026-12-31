@@ -14,11 +14,11 @@ Use `github:yysun/godotpal#1.0.0` for the shared runtime. Distribute GitPal sour
 
 - [ ] On each supported platform, running `npx "github:yysun/gitpal#semver:*"` from an unrelated repository opens a usable GitPal window on that worktree using the latest matching stable GitHub tag. The running version is identifiable.
 - [ ] An exact tag such as `npx "github:yysun/gitpal#1.0.0"` selects that release when available. The unqualified `npx "github:yysun/gitpal"` is documented as the development command. Missing tags never silently select development code.
-- [ ] Launch instructions cover prerequisites, supported versions, first-use prompts, downloads and recovery when npm cannot retrieve or run the package. Distinguish npm policy or connectivity failures before launcher startup from engine setup failures.
-- [ ] Launch from a nested directory, path with spaces or Unicode, or linked worktree resolves the caller's actual worktree root. A detached HEAD is identified correctly. An unborn branch opens with empty history and working-tree status.
-- [ ] Once the launcher starts, missing Git, unsupported platforms and directories outside a worktree produce actionable failures before engine provisioning. A failed viewer startup cannot be reported as a successful launch.
+- [x] Launch instructions cover prerequisites, supported versions, first-use prompts, downloads and recovery when npm cannot retrieve or run the package. Distinguish npm policy or connectivity failures before launcher startup from engine setup failures.
+- [x] Launch from a nested directory, path with spaces or Unicode, or linked worktree resolves the caller's actual worktree root. A detached HEAD is identified correctly. An unborn branch opens with empty history and working-tree status.
+- [x] Once the launcher starts, missing Git, unsupported platforms and directories outside a worktree produce actionable failures before engine provisioning. A failed viewer startup cannot be reported as a successful launch.
 - [ ] Concurrent or repeated launches for the same physical worktree focus one GitPal window. Different worktrees of the same repository can open independently alongside PeekPal. A stale window record cannot prevent relaunch. If the running version differs from the requested version, explain how to reopen at the requested version.
-- [ ] Only GitPal's packaged Godot project runs. The inspected repository supplies data only, even when it contains a Godot project, executable names matching tools or local Node dependencies. Launch leaves the worktree, Git state and installed package contents unchanged.
+- [x] Only GitPal's packaged Godot project runs. The inspected repository supplies data only, even when it contains a Godot project, executable names matching tools or local Node dependencies. Launch leaves the worktree, Git state and installed package contents unchanged.
 
 ### Runtime identity and compatibility
 
@@ -26,7 +26,7 @@ Use `github:yysun/godotpal#1.0.0` for the shared runtime. Distribute GitPal sour
 - [ ] The shared per-user runtime root is `%LOCALAPPDATA%\Pal\runtimes\godot` on Windows and `~/Library/Caches/Pal/runtimes/godot` on macOS. Each entry is distinguished by exact release, platform and architecture. Different versions coexist across upgrades and downgrades.
 - [ ] Before use, each launcher independently verifies the engine against trusted release information. Verify downloaded archives against pinned SHA-512 digests, Windows executables against pinned SHA-256 digests, and macOS bundles for the expected Godot signing identity, signature integrity, version, compatible architecture and Gatekeeper acceptance. Cache metadata alone cannot authorize execution.
 - [ ] A compatible, validated Godot installation in the system or user's macOS Applications folder can satisfy the launch without downloading or modifying it.
-- [ ] With an empty shared cache and only a compatible legacy PeekPal installation, GitPal validates and copies the engine into the shared cache without downloading Godot. The original remains usable in place. Removing the legacy copy afterward leaves GitPal functional.
+- [x] With an empty shared cache and only a compatible legacy PeekPal installation, GitPal validates and copies the engine into the shared cache without downloading Godot. The original remains usable in place. Removing the legacy copy afterward leaves GitPal functional.
 - [ ] With both launchers supporting the shared cache, either application can install first. The second launches with the same verified engine and zero additional engine downloads. Both can run simultaneously without requiring the other application's files, settings or processes.
 - [ ] Sharing is limited to verified engines and installation coordination. Imports, logs, application locks, windows, settings, history and agent data remain separate. Clearing either application's private cache leaves the other's runtime and data usable.
 

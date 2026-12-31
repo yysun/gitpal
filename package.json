@@ -19,5 +19,6 @@
   },
   "dependencies": {
     "godotpal": "github:yysun/godotpal#1.0.0"
-  }
+  },
+  "license": "MIT"
 }
