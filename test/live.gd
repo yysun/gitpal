@@ -71,6 +71,9 @@ func watch_changes():
 	await loaded()
 	var patch = editor.text
 	var oid = w.data.commits[0].oid
+	git(["add","--","000"])
+	await until(func(): return w.snapshot.status.contains("A.  000"),"stage during patch")
+	check(editor.text == patch and not w.data.codes.has("000"),"commit changes stay pinned")
 	git(["commit","-m","Second"])
 	await until(func(): return w.data.commits.size() == 2,"new head")
 	check(w.data.revision == 1 and editor.text == patch and w.data.codes[config.path] == "A","pinned patch")
@@ -91,8 +94,13 @@ func watch_changes():
 	await until(func(): return w.data.commits.size() == 2,"retry")
 	await create_timer(1.3).timeout
 	check(not w.background.is_started() and not w.dirty,"idle")
-	w.stop_watch()
+	w.menu()
 	write("backup","x")
+	await until(func(): return w.dirty,"notification before simulated loss")
+	w.dirty = false
+	w.dialog.hide()
+	await create_timer(0.4).timeout
+	check(not w.background.is_started() and not w.data.files().has("backup"),"signal dropped")
 	w.backup = 0
 	await until(func(): return w.data.files().has("backup"),"backup scan")
 	write("again","x")
