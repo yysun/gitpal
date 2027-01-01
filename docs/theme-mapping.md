@@ -22,11 +22,15 @@ Related colors are approximations. For example, a theme may use a non-blue modif
 
 ## Choosing and restoring a theme
 
-Open **••• → Theme…** to switch between **GitPal Original** and **GitPal Light**. A checkmark identifies the active choice. Choose **GitPal Original** to restore the default. A change applies to the current window immediately and becomes the default for future launches across repositories.
+Open **••• → Theme… → Import VS Code theme…** and choose a local `.json` or `.jsonc` color theme, usually in an extension's `themes` folder. Choose the file containing workbench `colors`. GitPal ignores syntax highlighting rules and never runs extension code.
+
+Comments and trailing commas are supported. Keep any files referenced by `include` in the same folder. A theme can use up to eight regular files totaling 2 MiB. Links and includes outside that folder are rejected. A child theme overrides colors from its base.
+
+The Theme menu shows the active name or the filename if unnamed. Changes apply immediately and become the default across repositories on future launches. You can move or delete the files after import. To pick up edits, import again. Choosing **GitPal Light**, **GitPal Original** (the default) or another file replaces the saved choice.
 
 [The engine](../app/theme_engine.gd) keeps Original's exact native values. It fills sparse palettes from a light or dark base, composites translucent surfaces and adjusts foregrounds for legibility. The targets for non-original palettes are 4.5:1 for primary text on resting surfaces and 3:1 for resting picker borders. Similar branch and worktree accents fall back to green and blue.
 
-GitPal saves the selected name and any recognized custom color inputs in `user://theme.json` in Godot's application data directory. A missing or invalid preference starts with Original. Failed saves leave the active palette unchanged. Theme file import is a separate feature.
+GitPal saves the selected name and recognized colors in `user://theme.json` in Godot's application data directory. A missing or invalid preference starts with Original. Failed imports and saves leave the active palette unchanged.
 
 ## Collections and native values
 

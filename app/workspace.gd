@@ -443,8 +443,46 @@ func theme_menu():
 		if title == ThemeEngine.ORIGINAL and themes.current != title:
 			caption += "   ·   Restore default"
 		button(options,caption,apply_theme.bind(title))
+	button(options,"Import VS Code theme…",pick_theme)
 	button(options,"Cancel",dialog.hide)
 	center_dialog()
+
+func pick_theme():
+	var picker := FileDialog.new()
+	picker.access = FileDialog.ACCESS_FILESYSTEM
+	picker.file_mode = FileDialog.FILE_MODE_OPEN_FILE
+	picker.filters = PackedStringArray(["*.json,*.jsonc ; VS Code color themes"])
+	picker.use_native_dialog = true
+	picker.title = "Import VS Code theme"
+	add_child(picker)
+	picker.canceled.connect(picker.queue_free)
+	picker.file_selected.connect(func(path):
+		if picker.is_queued_for_deletion():
+			return
+		picker.queue_free()
+		import_theme(path))
+	picker.popup_centered_ratio(0.75)
+
+func import_theme(path: String):
+	if worker.is_started():
+		return
+	notice()
+	pending = {"action":"theme","path":path}
+	if worker.start(execute.bind(snapshot.node,snapshot.helper,pending.duplicate())) != OK:
+		complete({"error":"Could not start reader"})
+
+func finish_theme(result: Dictionary):
+	if not noticed:
+		return
+	if result.has("error"):
+		source.explain(result.error,"Could not import theme")
+	elif ThemeEngine.normalized(result.colors).is_empty():
+		source.explain("Choose a theme with supported workbench colors such as editor.background.","Could not import theme")
+	else:
+		var title: String = result.name
+		if title in [ThemeEngine.ORIGINAL,ThemeEngine.LIGHT]:
+			title += " (VS Code)"
+		apply_theme(title,result.colors)
 
 func apply_theme(title: String, colors: Dictionary = {}) -> bool:
 	var error := themes.choose(title,colors)
@@ -990,6 +1028,9 @@ func _exit_tree():
 
 func complete(result):
 	slow = 0
+	if pending.action == "theme":
+		finish_theme(result)
+		return
 	# Commit can have opened a dialog of its own meanwhile.
 	if noticed:
 		dialog.hide()

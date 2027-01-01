@@ -1,6 +1,7 @@
 // Local theme files are data only, including any inherited palette.
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -54,4 +55,19 @@ test('bound file count and total bytes and stop cycles', t => {
   assert.throws(() => readTheme(write('1.json')), /Circular/)
   write('0.json', JSON.stringify(base).padEnd(2 * 1024 * 1024))
   assert.throws(() => readTheme(write('1.json')), /2 MiB/)
+})
+
+const engine = process.env.GITPAL_TEST_ENGINE
+test('Godot imports themes through the workspace reader', { skip: !engine }, t => {
+  const write = fixtures(t)
+  write('base.json', { colors: { 'menu.background': '#181920', 'editor.background': '#000' } })
+  write('night.jsonc', '// dark\n{"include":"./base.json","colors":{"editor.background":"#121314",},}')
+  write('day.json', { name: 'GitPal Light', colors: { 'editor.background': '#fff', unknown: '#aaa' } })
+  write('invalid.json', '{')
+  write('unsupported.json', { colors: { unknown: '#aaa' } })
+  write('unsafe.json', { include: '../base.json' })
+  const output = execFileSync(engine, ['--headless', '--path', 'app', '--log-file', write('engine.log'),
+    '--script', '../test/theme_import.gd', '--', process.execPath, join(process.cwd(), 'bin/reader.mjs'), write('')],
+  { encoding: 'utf8', timeout: 30000 })
+  assert.match(output, /Theme import passed/)
 })
