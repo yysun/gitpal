@@ -57,7 +57,9 @@ func _initialize():
 	check(themes.choose(EngineTheme.ORIGINAL) == OK,"Reset")
 	second.restore(path)
 	check(second.palette == original,"Exact default restored")
-	for invalid in ["not JSON","[]",'{"version":2,"name":"GitPal Light","colors":{}}','{"version":1,"name":"Sample","colors":{"foreground":[]}}']:
+	for invalid in ["not JSON","[]",'{"version":2,"name":"GitPal Light","colors":{}}',
+			'{"version":"1","name":"GitPal Light","colors":{}}','{"version":[]}',
+			'{"version":1,"name":"Sample","colors":{"foreground":[]}}']:
 		file = FileAccess.open(path,FileAccess.WRITE)
 		file.store_string(invalid)
 		file.close()

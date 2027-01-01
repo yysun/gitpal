@@ -222,6 +222,9 @@ func restore(file_path: String):
 	if json.parse(file.get_as_text()) != OK:
 		return
 	var record = json.data
-	if record is Dictionary and record.get("version") == 1 and record.get("name") is String and record.get("colors") is Dictionary:
-		if normalized(record.colors) == record.colors:
-			choose(record.name,record.colors,false)
+	if not record is Dictionary or typeof(record.get("version")) not in [TYPE_INT,TYPE_FLOAT]:
+		return
+	if record.version != 1 or not record.get("name") is String or not record.get("colors") is Dictionary:
+		return
+	if normalized(record.colors) == record.colors:
+		choose(record.name,record.colors,false)
