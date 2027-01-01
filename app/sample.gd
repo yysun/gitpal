@@ -90,16 +90,17 @@ func badges(id: int) -> Array:
 		var badge := {"name":ref.name, "kind":ref.kind, "current":false, "tree":ref.kind == "worktree", "remotes":[]}
 		match ref.kind:
 			"branch":
-				var tree := trees.find_custom(func(t): return t.get("branch","") == ref.name)
-				badge.tree = tree >= 0
-				badge.current = tree >= 0 and trees[tree].current
+				# Git can be forced to open a branch in two worktrees.
+				var holders := trees.filter(func(t): return t.get("branch","") == ref.name)
+				badge.tree = not holders.is_empty()
+				badge.current = holders.any(func(t): return t.current)
 				badge.remotes = refs.filter(func(r): return r.kind == "remote" and after_remote(r.name) == ref.name).map(func(r): return r.name.get_slice("/",0))
 			"remote":
 				if after_remote(ref.name) in locals:
 					continue
 			"worktree":
 				# The branch label already stands for a worktree that has one.
-				if trees.any(func(t): return t.name == ref.name and t.get("branch","") != ""):
+				if not trees.any(func(t): return t.name == ref.name and t.get("branch","") == ""):
 					continue
 		if badge.current:
 			here.append(badge)

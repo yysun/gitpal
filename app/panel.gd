@@ -312,8 +312,11 @@ func graph(id: int,y: float):
 	var end := size.x-385 if wide() else 175.0
 	var widest := 160+maxf(0,size.x-720)/4
 	for i in badges.size():
-		# Keep room for the subject. Search shows every label in full.
+		# Keep room for the subject, but always show the first label, which can be the open branch.
+		# Search shows every label in full.
 		var room := end-x-(0 if i == badges.size()-1 else 38)
+		if i == 0:
+			room = maxf(room,60)
 		if room < 60:
 			x = chip(x,y,"+%d" % (badges.size()-i),MUTED)
 			break

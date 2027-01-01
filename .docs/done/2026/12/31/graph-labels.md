@@ -19,8 +19,11 @@ Direct work: no requirements, plan or VR.
 - Navigation, repository, live, lane and launcher tests pass. Label rules are checked in `test/lanes.gd`.
 - Screenshots of this repository, and of long names, two remotes, nine labels, tags and a detached worktree, in the middle and at a side.
 
+An independent review passed with four minor findings. Three are fixed.
+
 ## Notes
 
+- A remote whose own name contains a slash is misread: `team/x/main` is not joined to `main`, and can be taken for a branch `x/main` of `team`. Knowing better needs another Git call on every refresh.
 - Other worktrees show no uncommitted count. GitLens and GitKraken give each its own row. Here that needs a status read and a watcher for each. Left out on purpose.
 - Fading makes the commits of another worktree harder to read. Opening its tab turns that around. If that is a nuisance, remove the fading first.
 - At a side a remote can drop out of a label to keep the branch name readable. Search still lists it.

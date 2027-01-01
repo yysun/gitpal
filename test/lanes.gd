@@ -72,6 +72,12 @@ func badges():
 	check(seen.call(2) == [["origin/solo","remote",false,false,[]],["loose","worktree",true,false,[]]],"a detached worktree keeps its folder name")
 	check([0,1,2].map(d.in_head) == [false,true,true],"commits that HEAD contains")
 	check(snapshot.trees.map(d.tree_title) == ["main","fix/one","loose"],"tab names")
+	snapshot.trees.append(tree.call("loose","topic",false))
+	snapshot.trees.push_front(tree.call("second","main",false))
+	d.update_repo(snapshot)
+	check(seen.call(1)[0] == ["main","branch",true,true,["origin","up"]] and seen.call(1).size() == 2,"the open branch is also open elsewhere")
+	check(seen.call(2).size() == 2,"a folder name shared with a branch's worktree")
+	snapshot.trees.pop_front()
 	snapshot.trees[0].branch = ""
 	d.update_repo(snapshot)
 	check(seen.call(1)[0] == ["HEAD","branch",true,true,[]] and seen.call(1)[1] == ["main","branch",false,false,["origin","up"]],"detached HEAD")
