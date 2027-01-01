@@ -2,7 +2,7 @@
 
 ## Summary
 
-Added a pure color adapter, [mapping guide](../../../../docs/theme-mapping.md) and focused tests. The adapter returns only mapped colors and affected collections. No UI, file import, stored preference or phase 1 default changed.
+Added a pure color adapter, [mapping guide](../../../../../docs/theme-mapping.md) and focused tests. The adapter returns only mapped colors and affected collections. No UI, file import, stored preference or phase 1 default changed.
 
 ## Verification
 

@@ -21,4 +21,6 @@ VR passed: all acceptance criteria complete
 
 ## Notes
 
+The 75-test run completes the deferred suite checks for [design tokens](centralize-design-tokens.md), [color mapping](vscode-theme-mapping.md), [the theme engine](theme-engine.md) and [theme discovery](vscode-theme-discovery.md). It also covers [file import](vscode-theme-import.md) and the [worktree indicator](worktree-arrow.md). The final picker uses text and a checkmark. GitPal Original remains the only built-in theme.
+
 Milestones 1410e75 and 2a0f485. The refresh case took 58.7 seconds against its 60-second limit. Native file selection was exercised through callbacks with disposable preferences.
