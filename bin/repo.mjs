@@ -49,11 +49,12 @@ function repository(cwd, git) {
 
   options.push('-C', root)
   // A status scan can otherwise invoke a configured clean or process filter.
-  for (const key of run('config', '-z', '--name-only', '--list').split('\0')) {
+  const keys = run('config', '-z', '--name-only', '--list').split('\0')
+  for (const key of keys) {
     if (/^filter\..+\.(clean|process)$/i.test(key)) options.push('-c', key + '=')
     if (/^filter\..+\.required$/i.test(key)) options.push('-c', key + '=false')
   }
-  return { root, run, bytes }
+  return { root, run, bytes, hasRemote: keys.some(key => /^remote\..+\.url$/i.test(key)) }
 }
 
 // Name the branches, remote branches and tags in a full decoration.
@@ -136,7 +137,7 @@ function progress(run) {
 }
 
 export function inspect(cwd, git = findGit(undefined, cwd), opening = true) {
-  const { root, run } = repository(cwd, git)
+  const { root, run, hasRemote } = repository(cwd, git)
   const [header, ...entries] = run('status', '--porcelain=v1', '-z', '--branch', '--no-renames',
     '--ignore-submodules=all', '--no-ahead-behind', '--untracked-files=all').split('\0')
   const working = entries.filter(Boolean).map(line => [line.slice(3), line.slice(0, 2).replaceAll(' ', '.')])
@@ -146,10 +147,14 @@ export function inspect(cwd, git = findGit(undefined, cwd), opening = true) {
   const trees = worktrees(root, run)
   // Get every branch's comparison in one Git call, including tips outside the graph.
   const refs = run('for-each-ref', '--sort=-committerdate',
-    '--format=%(refname:strip=2)%09%(upstream)%09%(upstream:track,nobracket)', 'refs/heads/')
+    '--format=%(refname:strip=2)%09%(upstream)%09%(upstream:track,nobracket)%09%(upstream:remotename)%09%(upstream:remoteref)', 'refs/heads/')
+  let destination = null
   const comparisons = Object.create(null)
   const branches = refs.split('\n').filter(Boolean).map(line => {
-    const [name, upstream, counts] = line.split('\t')
+    const [name, upstream, counts, remote, ref] = line.split('\t')
+    if (name === branch && remote && remote !== '.' && ref.startsWith('refs/heads/')) {
+      destination = { remote, ref }
+    }
     if (upstream && counts !== 'gone') comparisons[name] = {
       behind: Number(counts.match(/behind (\d+)/)?.[1] ?? 0),
       ahead: Number(counts.match(/ahead (\d+)/)?.[1] ?? 0)
@@ -163,7 +168,7 @@ export function inspect(cwd, git = findGit(undefined, cwd), opening = true) {
   const history = commits.map(c => c.oid.slice(0, 8) + '   ' + c.date + '   ' + c.subject + '   ·   ' + c.author).join('\n')
   const status = working.map(([path, code]) => code + '  ' + path).join('\n')
   const files = [...new Set(run('ls-files', '-z', '--cached', '--others', '--exclude-standard').split('\0').filter(Boolean))].sort()
-  const result = { root, label, head, ...progress(run), history, status, commits, trees, branches, comparisons, tracking, working, files }
+  const result = { root, label, head, ...progress(run), history, status, commits, trees, branches, comparisons, tracking, destination, hasRemote, working, files }
   if (opening) result.watchDirs = watchRoots(root, run)
   return result
 }
@@ -330,13 +335,18 @@ export function discover(folder, budget = 50000) {
 
 // Staging and committing must honor clean filters (Git LFS, encryption), hooks and
 // signing, so this runs Git as a terminal would. It can execute repository code.
-function change(run, git, root, input, args, timeout = 5 * 60000) {
+function change(run, git, root, input, args, timeout = 5 * 60000, automatic = false) {
   // Git exports pathspec modes and -c options to hooks, where they change what a hook sees.
   const local = new Set(run('rev-parse', '--local-env-vars').split(/\r?\n/))
   // npx describes its own run in npm_ variables, which would mislead hooks.
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
     !local.has(key) && !/^(npm_|GIT_(LITERAL|GLOB|NOGLOB|ICASE)_PATHSPECS$)/.test(key)))
   env.GIT_TERMINAL_PROMPT = '0'
+  if (automatic) {
+    env.GCM_INTERACTIVE = 'never'
+    env.GIT_ASKPASS = ''
+    env.SSH_ASKPASS_REQUIRE = 'never'
+  }
   const executable = writerGit(run, git)
   // A file, because a pipe stays open for as long as anything a hook left running.
   const dir = mkdtempSync(join(tmpdir(), 'gitpal-'))
@@ -374,7 +384,7 @@ const branchOf = label => label.slice(0, label.lastIndexOf(' · '))
 
 // Act only on what the window listed. Another program can change the repository meanwhile.
 // Answers with a question when the user has to decide, or a notice about a finished commit.
-export function write({ root, action, paths = [], message, staged, label, head, branch, anyway }, git, timeout) {
+export function write({ root, action, paths = [], message, staged, label, head, branch, anyway, destination, automatic }, git, timeout) {
   if (realpathSync.native(root) !== root) throw Error('Repository location changed. Reopen the repository.')
   if (paths.some(path => typeof path !== 'string' || !path || path.includes('\0'))) throw Error('Invalid file path')
   const { run } = repository(root, git)
@@ -382,14 +392,36 @@ export function write({ root, action, paths = [], message, staged, label, head, 
   const lock = run('rev-parse', '--path-format=absolute', '--git-path', 'index.lock')
   for (let i = 0; i < 20 && existsSync(lock); i++) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50)
   if (existsSync(lock)) throw Error('Nothing was changed, because another program is using this repository. Try again when it ends. If none is running, delete ' + lock)
-  const act = (input, args, limit) => change(run, git, root, input, args, limit)
+  const act = (input, args, limit) => change(run, git, root, input, args, limit, automatic)
   const names = (...args) => {
     const fields = run('diff', '--cached', '--name-status', '-z', '--no-renames', '--ignore-submodules=none', ...args).split('\0')
     return fields.flatMap((field, i) => i % 2 || i + 1 >= fields.length ? [] : [[fields[i + 1], field]])
   }
   if (action === 'fetch') {
     if (!run('remote')) throw Error('No remote is configured for this repository.')
-    outcome(act('', ['fetch', '--no-recurse-submodules'], timeout))
+    const args = ['fetch', '--no-recurse-submodules']
+    if (automatic) args.push('--all', '--no-write-fetch-head', '--no-auto-maintenance')
+    outcome(act('', args, automatic ? 30000 : timeout))
+    return {}
+  }
+  if (action === 'push' || action === 'pull') {
+    const current = inspect(root, git, false)
+    const target = current.destination
+    const counts = current.tracking
+    if (!target || !counts || current.head !== head || current.label !== label ||
+        target.remote !== destination?.remote || target.ref !== destination?.ref ||
+        (action === 'push' ? !counts.ahead || counts.behind : !counts.behind || counts.ahead)) {
+      throw Error('The branch or upstream changed. Check the updated counts and try again.')
+    }
+    if (current.operation) throw Error('Finish the current Git operation before you ' + action + '.')
+    const { remote, ref } = target
+    if (action === 'pull') {
+      outcome(act('', ['pull', '--ff-only', '--no-rebase', '--no-autostash', '--no-recurse-submodules', '--', remote, ref], timeout))
+    } else {
+      // Send only the confirmed commit to its tracked branch, regardless of push.default.
+      outcome(act('', ['-c', 'remote.' + remote + '.mirror=false', 'push', '--no-follow-tags',
+        '--recurse-submodules=no', '--', remote, head + ':' + ref], timeout))
+    }
     return {}
   }
   if (action === 'switch') {

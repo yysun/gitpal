@@ -23,6 +23,7 @@ var paths := []
 var codes := {}
 var branch := ""
 var comparisons := {}
+var remote_action := "Fetch"
 var pinned_oid := ""
 var local := [] # the paths that differ in the working tree, whichever commit is selected
 # The same paths as Commit lists them, and the status letter of each.
@@ -140,6 +141,13 @@ func update_repo(snapshot):
 	paths = snapshot.files
 	branch = snapshot.label
 	comparisons = snapshot.get("comparisons",{})
+	remote_action = "Fetch"
+	var counts = snapshot.get("tracking")
+	if counts != null and snapshot.get("destination") != null:
+		if counts.behind > 0:
+			remote_action = "Sync…" if counts.ahead > 0 else "Pull"
+		elif counts.ahead > 0:
+			remote_action = "Push"
 	chooser = snapshot.get("chooser",false)
 	# Status lists a file twice when it left the index but not the folder. Changes shows it once.
 	var unique := {}

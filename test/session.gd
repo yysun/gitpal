@@ -27,14 +27,16 @@ func run():
 	camera.offset = Vector2(12,-30)
 	camera.turn = Vector2(0.1,-0.2)
 	orbit.go(camera)
+	viewer.auto_fetch = false
 	session.save(viewer)
+	viewer.auto_fetch = true
 	viewer.snapshot.root = "other"
 	viewer.restore = {}
 	orbit.drop([0,1,2])
 	orbit.go(orbit.view(-1))
 	session.restore(viewer,file)
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(file))
-	if viewer.requested != repo or orbit.place != [2,0,1] or orbit.stable != camera:
+	if viewer.auto_fetch or viewer.requested != repo or orbit.place != [2,0,1] or orbit.stable != camera:
 		push_error("Failed to restore repository, panel order or camera")
 		quit(1)
 		return

@@ -289,5 +289,5 @@ if (process.env.GITPAL_TEST_ENGINE) test('Godot live repositories', { concurrenc
       { encoding: 'utf8', timeout: 60000, windowsHide: true })
     assert.match(stdout, /PASS live repositories/)
   })
-  await Promise.all(['refresh', 'steps', 'previews', 'fetch'].map(live))
+  await Promise.all(['refresh', 'steps', 'previews', 'fetch', 'remote'].map(live))
 })

@@ -273,7 +273,70 @@ func graph_rows():
 	w.dialog.hide()
 	w.data.trees = trees
 
+func remote_actions():
+	var remote = config.base.path_join("remote.git")
+	git(["init","--bare",remote])
+	git(["remote","add","origin",remote])
+	git(["push","-u","origin","main:published"])
+	git(["update-ref","-d","refs/remotes/origin/published"])
+	w.read_repo("inspect",config.a)
+	await loaded()
+	await until(func(): return w.snapshot.tracking != null and not w.source.busy(),"fetch on open")
+	check(w.data.remote_action == "Fetch" and not w.dialog.visible,"quiet initial fetch")
+	check(w.next_fetch-Time.get_ticks_msec() > 165000 and w.FETCH_INTERVAL_MS == 180000,"three minutes")
+	var graph = w.panels[1]
+	var press = func(): w.activate(1,graph.picker_rect(graph.REMOTE).get_center(),false)
+	git(["commit","--allow-empty","-m","Local"])
+	await until(func(): return w.data.remote_action == "Push","ahead shows Push")
+	press.call()
+	check(w.dialog.visible and not w.source.busy(),"push waits for confirmation")
+	w.options.get_child(-2).pressed.emit()
+	await until(func(): return not w.source.busy(),"push completes")
+	check(not w.dialog.visible and w.data.remote_action == "Fetch","pushed confirmed branch")
+	git(["branch","incoming"])
+	git(["switch","incoming"])
+	git(["commit","--allow-empty","-m","Incoming"])
+	git(["push","origin","incoming:published"])
+	git(["switch","main"])
+	git(["update-ref","refs/remotes/origin/published","main"])
+	w.auto_fetch = false
+	w.read_repo("inspect",config.a)
+	await loaded()
+	w.next_fetch = 0
+	w.watch_repo(0,false)
+	check(not w.source.busy() and w.data.remote_action == "Fetch","auto-fetch off")
+	w.auto_fetch = true
+	w.watch_repo(0,true)
+	check(not w.source.busy(),"minimized")
+	await until(func(): return w.data.remote_action == "Pull","timer refreshes counts")
+	check(not w.dialog.visible and not w.source.blocked,"silent background fetch")
+	press.call()
+	await until(func(): return not w.source.busy(),"pull completes")
+	await loaded()
+	check(not w.dialog.visible and w.data.remote_action == "Fetch" and w.data.subject(w.data.head) == "Incoming","fast-forward")
+	git(["commit","--allow-empty","-m","Diverged"])
+	git(["switch","incoming"])
+	git(["commit","--allow-empty","-m","Other"])
+	git(["push","origin","incoming:published"])
+	git(["switch","main"])
+	w.read_repo("inspect",config.a)
+	await loaded()
+	await until(func(): return not w.source.busy(),"refreshed divergence")
+	check(w.data.remote_action == "Sync…","divergence")
+	press.call()
+	check(w.dialog.visible and not w.source.busy() and w.options.get_child(-2).text == "Fetch","sync offers fetch")
+	w.dialog.hide()
+	check(w.data.codes[config.path] == ".M","preserve uncommitted edit")
+	git(["remote","set-url","origin",config.base.path_join("missing.git")])
+	w.next_fetch = 0
+	await until(func(): return w.fetch_error != "","auto-fetch failure in menu")
+	check(not w.dialog.visible and not w.source.blocked,"failure does not interrupt")
+	w.menu()
+	check(w.options.get_children().any(func(item): return item is Button and item.text == "Fetch"),"manual fetch available")
+	w.dialog.hide()
+
 func fetch_counts():
+	w.auto_fetch = false
 	git(["branch","topic"])
 	git(["remote","add","origin","."])
 	git(["config","branch.main.remote","origin"])
@@ -286,7 +349,7 @@ func fetch_counts():
 	var graph = w.panels[1]
 	var before = w.snapshot.head
 	check(w.snapshot.tracking == null,"upstream not fetched yet")
-	var point = graph.picker_rect(graph.FETCH).get_center()
+	var point = graph.picker_rect(graph.REMOTE).get_center()
 	w.activate(1,point,true)
 	check(not w.source.busy(),"ignore double click on Fetch")
 	w.activate(1,point,false)
@@ -640,6 +703,11 @@ func run():
 	w.snapshot = config.snapshot
 	root.add_child(w)
 	await process_frame
+	if OS.get_cmdline_user_args()[1] == "remote":
+		await remote_actions()
+		print("PASS live repositories")
+		quit()
+		return
 	if OS.get_cmdline_user_args()[1] == "fetch":
 		await fetch_counts()
 		print("PASS live repositories")

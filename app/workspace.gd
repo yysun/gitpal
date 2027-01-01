@@ -234,12 +234,48 @@ func menu():
 		button(options,"Copy selection",copy_selection)
 	button(options,"Switch repository…",switch_tree)
 	if data.live and not snapshot.get("chooser",false):
+		button(options,"Fetch",source.fetch)
+		button(options,"Auto-fetch every 3 minutes   /   "+("On" if auto_fetch else "Off"),toggle_auto_fetch)
+		if fetch_error != "":
+			button(options,"Last auto-fetch failed…",source.explain.bind(fetch_error,"Auto-fetch failed"))
 		button(options,"Refresh repository",read_repo.bind("inspect",snapshot.root))
 		button(options,"Show working tree changes",working_tree)
 	button(options,"Reduced motion   /   "+("On" if orbit.reduced else "Off"),toggle_motion)
 	button(options,"View Git snapshot",show_snapshot)
 	button(options,"Close",dialog.hide)
 	center_dialog()
+
+func toggle_auto_fetch():
+	auto_fetch = not auto_fetch
+	next_fetch = 0
+	menu()
+
+func remote_action():
+	match data.remote_action:
+		"Fetch":
+			source.fetch()
+		"Pull":
+			source.transfer("pull",snapshot.head,snapshot.label,snapshot.destination)
+		"Push":
+			var dest = snapshot.destination
+			var target: String = dest.remote+"/"+dest.ref.trim_prefix("refs/heads/")
+			var amount := "1 commit" if snapshot.tracking.ahead == 1 else "%d commits" % snapshot.tracking.ahead
+			source.ask("Push %s from %s to %s?" % [amount,source.branch_name(),target],
+				source.transfer.bind("push",snapshot.head,snapshot.label,dest))
+		"Sync…":
+			var counts = snapshot.tracking
+			prompt()
+			var heading := Label.new()
+			heading.text = "Branches have diverged   ·   %d↓ %d↑" % [counts.behind,counts.ahead]
+			options.add_child(heading)
+			var body := Label.new()
+			body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			body.custom_minimum_size.x = minf(510,size.x-32)-14
+			body.text = "Fetch to update the counts. If both branches still have new commits, merge or rebase in a terminal before pushing."
+			options.add_child(body)
+			button(options,"Fetch",source.fetch)
+			button(options,"Close",dialog.hide)
+			center_dialog()
 
 func selected_text() -> String:
 	var panel = panels[1]
@@ -336,6 +372,8 @@ var recent := []
 
 func apply_repo(info, keep := false):
 	stop_browser()
+	next_fetch = 0
+	fetch_error = ""
 	confirmed()
 	snapshot.merge(info,true)
 	data.attach(snapshot)
@@ -363,6 +401,10 @@ var background := Thread.new()
 var obsolete := false
 var dirty := false
 var cooldown := 0.0
+const FETCH_INTERVAL_MS := 180000
+var next_fetch := 0
+var auto_fetch := true
+var fetch_error := ""
 const BACKUP_INTERVAL := 300.0
 var backup := BACKUP_INTERVAL
 var pipe_check := 0.0
@@ -447,6 +489,9 @@ func watch_repo(delta,minimized):
 			retry_delay = 2.0
 			backup = BACKUP_INTERVAL
 			merge_repo(result,followed)
+	if auto_fetch and snapshot.get("hasRemote",false) and Time.get_ticks_msec() >= next_fetch:
+		source.fetch(true)
+		return
 	if dirty and cooldown <= 0:
 		followed = data.followed()
 		var request = {"action":"refresh","git":snapshot.git,"root":snapshot.root}.merged(followed)
@@ -586,7 +631,7 @@ static func execute(node,helper,request):
 	var output := []
 	var args := [helper,Marshalls.utf8_to_base64(JSON.stringify(request))]
 	var carrier := ""
-	if request.action in ["stage","unstage","commit","switch","fetch"]:
+	if request.action in ["stage","unstage","commit","switch","fetch","pull","push"]:
 		# A long list of paths does not fit on a command line.
 		var file := FileAccess.create_temp(FileAccess.WRITE,"gitpal",".json",true)
 		if file == null:
@@ -1113,8 +1158,8 @@ func activate(i,p,double):
 	if picker >= 0:
 		if double:
 			return
-		if picker == panel.FETCH:
-			source.fetch()
+		if picker == panel.REMOTE:
+			remote_action()
 		else:
 			history_picker(picker)
 		return

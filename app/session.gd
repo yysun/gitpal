@@ -10,6 +10,7 @@ func save(workspace) -> void:
 		return
 	var state := {
 		"root": workspace.snapshot.root,
+		"auto_fetch": workspace.auto_fetch,
 		"place": orbit.place,
 		"camera": orbit.target,
 		"before_fill": workspace.restore if orbit.target.fill else {}
@@ -41,6 +42,7 @@ func restore(workspace, file: String) -> void:
 	var state = config.get_value("session", "state", null)
 	if not state is Dictionary:
 		return
+	workspace.auto_fetch = state.get("auto_fetch",true) != false
 	var orbit = workspace.orbit
 	var order = state.get("place")
 	if order is Array and order.size() == 3 and order.has(0) and order.has(1) and order.has(2):

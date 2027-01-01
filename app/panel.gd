@@ -288,13 +288,13 @@ func shorten(s: String,px: int,widest: float) -> String:
 		text = s.left(kept/2)+"…"+s.right(kept-kept/2)
 	return text
 
-const FETCH := 2
+const REMOTE := 2
 
 func picker_rect(which: int) -> Rect2:
 	var button_width := 62 if wide() else 46
 	var room := size.x-44-button_width
 	var branch_width := floorf(room/2)+12
-	if which == FETCH:
+	if which == REMOTE:
 		return Rect2(22+branch_width,53,button_width,30)
 	if which == 1:
 		return Rect2(30+branch_width+button_width,53,room-branch_width,30)
@@ -554,9 +554,9 @@ func _draw():
 					if tree.current:
 						var branch: String = tree.get("branch","")
 						draw_picker(0,branch if branch != "" else "Detached HEAD",GREEN,data.branch_counts(branch))
-						var fetch := picker_rect(FETCH)
-						box(fetch,Color(CYAN,0.23 if over == FETCH else 0.10))
-						label(fetch.position.x,73,"Fetch",CYAN,13,int(fetch.size.x),font,HORIZONTAL_ALIGNMENT_CENTER)
+						var action := picker_rect(REMOTE)
+						box(action,Color(CYAN,0.23 if over == REMOTE else 0.10))
+						label(action.position.x,73,data.remote_action,CYAN,13,int(action.size.x),font,HORIZONTAL_ALIGNMENT_CENTER)
 						draw_picker(1,tree.name,BLUE)
 						break
 	elif index == 2:

@@ -296,9 +296,16 @@ func commit():
 	hold()
 	next()
 
-func fetch():
-	queue.append({"action":"fetch"})
-	hold("Fetching…")
+func fetch(automatic := false):
+	w.next_fetch = Time.get_ticks_msec()+w.FETCH_INTERVAL_MS
+	queue.append({"action":"fetch","automatic":automatic})
+	if not automatic:
+		hold("Fetching…")
+	next()
+
+func transfer(action: String, head: String, label: String, destination: Dictionary):
+	queue.append({"action":action,"head":head,"label":label,"destination":destination})
+	hold("Pulling…" if action == "pull" else "Pushing…")
 	next()
 
 func switch_branch(branch: String):
@@ -398,23 +405,28 @@ func written(result: Dictionary):
 		behind = true
 		w.dirty = true
 		w.cooldown = 0.0
-	if result.has("question"):
+	# Background failures belong in the menu. Leave dialogs and queued edits intact.
+	if step.get("automatic",false):
+		w.fetch_error = result.get("error","")
+	elif result.has("question"):
 		halt()
 		ask(result.question,func():
 			queue.append({"action":step.action, "paths":step.paths, "anyway":true})
 			next())
 		return
-	if result.has("error"):
+	elif result.has("error"):
 		halt()
 		# The commit may exist all the same. Then the text says what is known.
 		explain(result.error,"" if result.error.begins_with("Check the repository") else "Git could not "+step.action)
 		return
-	if step.action in ["switch","fetch"]:
+	elif step.action in ["switch","fetch","pull","push"]:
+		if step.action == "fetch":
+			w.fetch_error = ""
 		blocked = false
 		w.dialog.hide()
-		if step.action == "switch" and not behind:
+		if step.action in ["switch","pull"] and not behind:
 			w.head()
-	if step.action == "commit":
+	elif step.action == "commit":
 		blocked = false
 		w.dialog.hide()
 		message.text = ""
