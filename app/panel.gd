@@ -315,22 +315,32 @@ func tab_at(p: Vector2) -> int:
 			return tab.tree
 	return -1
 
+func markdown() -> bool:
+	return data.file.get_extension().to_lower() in ["md","markdown"]
+
 func kind_area(kind: String) -> Rect2:
+	if size.x < 460:
+		match kind:
+			"Preview": return Rect2(136,14,60,32)
+			"Open in browser": return Rect2(198 if markdown() else 136,14,32,32)
+			"Diff": return Rect2(98,14,36,32)
+			_: return Rect2(56,14,40,32)
 	if kind == "Preview":
 		return Rect2(206,14,70,32)
 	if kind == "Open in browser":
-		return Rect2(206,14,124,32)
+		return Rect2(278 if markdown() else 206,14,32,32)
 	return Rect2(110 if kind in ["Text","Image"] else 158,14,46,32)
 
 func kinds() -> Array:
 	var choices := ["Text","Diff"]
-	if data.mode == "File":
-		if picture.visible:
-			choices[0] = "Image"
-		if data.markup is Array:
-			choices.append("Preview")
-		if data.content.source == "" and data.content.side != "staged" and data.file.get_extension().to_lower() in ["html","htm"] and not ("/"+data.file).contains("/."):
-			choices.append("Open in browser")
+	if picture.visible:
+		choices[0] = "Image"
+	# Diffs have no rendered body yet. The path identifies the available views.
+	if data.markup is Array or data.mode == "Diff" and markdown():
+		choices.append("Preview")
+	var html: bool = data.file.get_extension().to_lower() in ["html","htm"] and not ("/"+data.file).contains("/.")
+	if data.live and (html or markdown()):
+		choices.append("Open in browser")
 	return choices
 
 func kind_at(p: Vector2) -> String:
@@ -344,6 +354,12 @@ func draw_kinds():
 	var choices := kinds()
 	for kind in choices:
 		var area := kind_area(kind)
+		if kind == "Open in browser":
+			var c := area.get_center()
+			draw_polyline([c+Vector2(-1,-6),c+Vector2(-7,-6),c+Vector2(-7,7),c+Vector2(6,7),c+Vector2(6,1)],CYAN,1.8,true)
+			draw_polyline([c+Vector2(1,-7),c+Vector2(7,-7),c+Vector2(7,-1)],CYAN,1.8,true)
+			draw_line(c+Vector2(-2,2),c+Vector2(7,-7),CYAN,1.8,true)
+			continue
 		var current: bool = kind == ("Preview" if preview.visible else "Diff" if data.mode == "Diff" else choices[0])
 		if current:
 			box(area.grow_individual(0,-4,0,-4),Color("1b5c7d"),6)

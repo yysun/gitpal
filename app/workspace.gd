@@ -32,6 +32,7 @@ var jump: Button
 var source := preload("res://commit.gd").new(self)
 var warning: Button # shows while the repository cannot be read
 var previous_hover := -1
+var browser_hint := Label.new()
 var active_until := 0
 
 func _ready():
@@ -66,6 +67,11 @@ func _ready():
 		panels.append(panel)
 		orbit.mount(i,panel)
 	bar(top)
+	browser_hint.text = "Open in browser"
+	browser_hint.add_theme_stylebox_override("normal",skin())
+	browser_hint.mouse_filter = MOUSE_FILTER_IGNORE
+	browser_hint.hide()
+	add_child(browser_hint)
 	var logo := button(top,"GitPal" if data.live else "GitPal   /   Demo",menu)
 	logo.add_theme_font_size_override("font_size",16)
 	logo.add_theme_color_override("font_color",Color("ffffff"))
@@ -632,7 +638,8 @@ func stop_browser():
 
 func open_browser():
 	stop_browser()
-	var request := Marshalls.utf8_to_base64(JSON.stringify({"root":snapshot.root,"path":data.file}))
+	var request := Marshalls.utf8_to_base64(JSON.stringify({"root":snapshot.root,"path":data.file,
+		"git":snapshot.git,"oid":data.content.source,"side":data.content.side}))
 	var helper: String = snapshot.helper.get_base_dir().path_join("browser.mjs")
 	browser = OS.execute_with_pipe(snapshot.node,[helper,request],false)
 	launched = false
@@ -650,7 +657,7 @@ func poll_browser():
 	elif OS.is_process_running(browser.pid) and Time.get_ticks_msec() < deadline:
 		return
 	stop_browser()
-	source.explain("Could not open this page. Check that it is a local HTML file outside hidden folders and symbolic links.")
+	source.explain("Could not open this page. Check that the Markdown or HTML file is available in the selected version.")
 
 func _exit_tree():
 	stop_browser()
@@ -1048,9 +1055,12 @@ func activate(i,p,double):
 		if kind == "Open in browser":
 			if not double:
 				open_browser()
-		elif kind in ["Preview","Text"] and data.mode == "File" and data.markup != null:
+		elif kind in ["Preview","Text"] and panel.markdown():
 			panel.raw = kind == "Text"
-			panel.refresh()
+			if source.latest().kind == "Diff":
+				toggle_kind()
+			else:
+				panel.refresh()
 		elif kind.replace("Text","File") != source.latest().kind:
 			toggle_kind()
 		return
@@ -1138,6 +1148,7 @@ func passes(event) -> bool:
 	return orbit.hit(event.position) == 2 and panels[2].native(orbit.pixel(2,event.position)) and not top.get_parent().get_rect().has_point(event.position)
 
 func _input(event):
+	browser_hint.hide()
 	# Keep the engine's idle sleep out of pointer handling and animated turns.
 	OS.low_processor_usage_mode = false
 	active_until = Time.get_ticks_msec() + 250
@@ -1187,6 +1198,9 @@ func _input(event):
 		return
 	if event is InputEventMouseMotion:
 		orbit.point(pos)
+		if i == 1 and panels[i].kind_at(p) == "Open in browser":
+			browser_hint.position = Vector2(minf(pos.x+8,size.x-browser_hint.size.x-8),pos.y+18)
+			browser_hint.show()
 		if previous_hover >= 0 and previous_hover != i:
 			panels[previous_hover].hover = -1
 			panels[previous_hover].over = -1

@@ -66,6 +66,43 @@ test('a page request renews the idle timer and inactivity closes the listener', 
   await assert.rejects(fetch(url))
 })
 
+test('browser Markdown renders on reload and isolates revision snapshots', async t => {
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'gitpal-md-')))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  mkdirSync(join(root, 'docs'))
+  const name = 'docs/guide #1.Markdown'
+  const file = join(root, name)
+  writeFileSync(file, '# Guide\n\n**Welcome**\n\n![GitPal](../shot.png)\n\n<script>alert(1)</script>')
+  writeFileSync(join(root, 'shot.png'), readFileSync(new URL('../docs/gitpal.png', import.meta.url)))
+  writeFileSync(join(root, 'docs', 'code.js'), 'alert(1)')
+  const { url, stop } = await serve(root, name)
+  t.after(stop)
+  const response = await fetch(url)
+  assert.match(response.headers.get('content-type'), /text\/html/)
+  assert.match(response.headers.get('content-security-policy'), /default-src 'none'/)
+  const html = await response.text()
+  assert.match(html, /<h1>Guide<\/h1>/)
+  assert.match(html, /<strong>Welcome<\/strong>/)
+  assert.match(html, /<img src="\.\.\/shot.png"/)
+  assert.doesNotMatch(html, /<script>/)
+  assert.equal((await fetch(new URL('../shot.png', url))).status, 200)
+  assert.equal((await fetch(new URL('code.js', url))).status, 404)
+  if (process.env.GITPAL_TEST_CHROME) {
+    const { stdout } = await promisify(execFile)(process.env.GITPAL_TEST_CHROME, [
+      '--headless', '--no-first-run', '--disable-background-networking', '--user-data-dir=' + join(root, '.profile'),
+      '--dump-dom', url
+    ], { windowsHide: true, timeout: 20000 })
+    assert.match(stdout, /<main><h1>Guide<\/h1>/)
+    assert.doesNotMatch(stdout, /<script>/)
+  }
+  writeFileSync(file, '# Updated')
+  assert.match(await (await fetch(url)).text(), /<h1>Updated<\/h1>/)
+  const pinned = await serve(root, name, undefined, { text: '# Original' })
+  t.after(pinned.stop)
+  assert.match(await (await fetch(pinned.url)).text(), /<h1>Original<\/h1>/)
+  assert.equal((await fetch(new URL('../shot.png', pinned.url))).status, 404)
+})
+
 test('temporary server supports page and shared assets while rejecting unrelated files', async t => {
   const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'gitpal-web-')))
   t.after(() => rmSync(root, { recursive: true, force: true }))

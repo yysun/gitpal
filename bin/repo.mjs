@@ -34,11 +34,14 @@ function repository(cwd, git) {
   env.GIT_NO_LAZY_FETCH = '1'
   const options = ['--no-pager', '--literal-pathspecs', '-C', resolve(cwd), '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=' + dirname(git),
     '-c', 'diff.autoRefreshIndex=false', '-c', 'color.ui=false', '-c', 'core.quotePath=false']
-  function run(...args) {
+  function bytes(...args) {
     return execFileSync(git, [...options, ...args], {
-      cwd: dirname(git), env, windowsHide: true, encoding: 'utf8', stdio: 'pipe',
+      cwd: dirname(git), env, windowsHide: true, stdio: 'pipe',
       timeout: 30000, maxBuffer: 16 * 1024 * 1024
-    }).replace(/\r?\n$/, '')
+    })
+  }
+  function run(...args) {
+    return bytes(...args).toString('utf8').replace(/\r?\n$/, '')
   }
   let root
   try { root = realpathSync.native(run('rev-parse', '--show-toplevel')) }
@@ -50,7 +53,7 @@ function repository(cwd, git) {
     if (/^filter\..+\.(clean|process)$/i.test(key)) options.push('-c', key + '=')
     if (/^filter\..+\.required$/i.test(key)) options.push('-c', key + '=false')
   }
-  return { root, run }
+  return { root, run, bytes }
 }
 
 // Name the branches, remote branches and tags in a full decoration.
@@ -222,6 +225,27 @@ function committedText(run, oid, path) {
   if (size > limit) return tooLarge
   const text = run('cat-file', 'blob', blob)
   return text.includes('\0') ? 'Binary file' : text
+}
+
+// Capture referenced image blobs with the document, before the index can
+// change between browser requests. Keep binary bytes intact, including newlines.
+export function pageSnapshot({ root, path, oid, side, git }) {
+  const revision = side === 'staged' ? ':0' : oid
+  if (revision !== ':0' && !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(revision)) throw Error('Invalid revision')
+  const { run, bytes } = repository(root, git)
+  const text = committedText(run, revision, path)
+  let remaining = 8 * 1024 * 1024, attempts = 64
+  function image(name) {
+    if (--attempts < 0 || remaining <= 0) return
+    const blob = revision + ':' + name
+    try {
+      if (Number(run('cat-file', '-s', blob)) > remaining) return
+      const data = bytes('cat-file', 'blob', blob)
+      remaining -= data.length
+      return data
+    } catch { return undefined }
+  }
+  return { text, image }
 }
 
 const shortPatch = text => text.length > limit ? 'Patch exceeds preview limit' : text

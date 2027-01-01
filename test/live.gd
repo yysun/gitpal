@@ -463,11 +463,51 @@ func steps():
 	await loaded()
 	check(w.data.mode == "Graph" and w.data.content.is_empty(),"another worktree closes the file")
 
+func browser_markdown(urls, heading):
+	var panel = w.panels[1]
+	var mode = w.data.mode
+	check("Open in browser" in panel.kinds(),"browser action in "+mode)
+	w.activate(1,panel.kind_area("Open in browser").get_center(),false)
+	await until(func(): return not urls.is_empty(),"Markdown browser URL")
+	var url = urls.pop_back()
+	check(url.ends_with("/"+w.data.file) and w.data.mode == mode,"browser preserves "+mode)
+	var request := HTTPRequest.new()
+	root.add_child(request)
+	request.timeout = 5
+	check(request.request(url) == OK,"read browser preview")
+	var response = await request.request_completed
+	check(response[1] == 200 and response[3].get_string_from_utf8().contains("<h1>"+heading+"</h1>"),"browser shows "+heading)
+	var src = "docs/gitpal.png"
+	check(response[3].get_string_from_utf8().contains('src="'+src+'"'),"Markdown references the screenshot")
+	check(request.request(url.get_base_dir()+"/"+src) == OK,"read browser image")
+	response = await request.request_completed
+	var image := Image.new()
+	check(response[1] == 200 and image.load_png_from_buffer(response[3]) == OK,"browser image decodes")
+	if w.data.content.side == "staged" or w.data.content.source != "":
+		check(image.get_size() == Vector2i(48,32),"image comes from Git")
+	request.queue_free()
+
 func previews():
 	w.read_repo("inspect",config.a)
 	await loaded()
 	var panel = w.panels[1]
-	w.open("README.md","File")
+	var changes = w.panels[2]
+	var row = changes.rows.find("README.md")
+	check(row >= 0,"README in Changes")
+	w.activate(2,Vector2(70,changes.TOP+changes.ROW*row+5),false)
+	await loaded()
+	check(w.data.mode == "Diff" and w.data.content.listed and "Preview" in panel.kinds(),"Markdown preview available from Changes")
+	var urls := []
+	w.launch_url = func(url):
+		urls.append(url)
+		return OK
+	await browser_markdown(urls,"GitPal")
+	w.activate(1,panel.kind_area("Text").get_center(),false)
+	await loaded()
+	check(panel.editor.visible and panel.editor.text.begins_with("# GitPal"),"Text from a Markdown diff")
+	w.activate(1,panel.kind_area("Diff").get_center(),false)
+	await loaded()
+	w.activate(1,panel.kind_area("Preview").get_center(),false)
 	await loaded()
 	check(panel.preview.visible and panel.illustrations.size() == 1,"README screenshot")
 	var shot = panel.illustrations[0].get_size()
@@ -516,22 +556,40 @@ func previews():
 	w.open("page.html","File")
 	await loaded()
 	check(panel.editor.visible and panel.editor.text.contains("<script>") and "Open in browser" in panel.kinds(),"HTML source with browser action")
-	var urls := []
-	w.launch_url = func(url):
-		urls.append(url)
-		return OK
 	w.activate(1,panel.kind_area("Open in browser").get_center(),false)
 	await until(func(): return not urls.is_empty(),"browser URL")
 	check(urls[0].begins_with("http://127.0.0.1:") and urls[0].ends_with("/page.html"),"temporary localhost URL")
+	urls.clear()
 	var pid = w.browser.pid
 	w.stop_browser()
 	await until(func(): return not OS.is_process_running(pid),"page server stops")
 	w.open("page.html","Diff")
 	await loaded()
-	check(panel.editor.visible and panel.kinds() == ["Text","Diff"],"plain diff")
+	check(panel.editor.visible and "Preview" not in panel.kinds() and "Open in browser" in panel.kinds(),"HTML diff with browser action")
 	w.open(config.path,"File")
 	await loaded()
 	check(panel.editor.visible and not panel.preview.visible,"ordinary file")
+	write("example.MD","# Changed\n\n![shot](docs/gitpal.png)")
+	git(["add","example.MD","docs/gitpal.png"])
+	check(DirAccess.remove_absolute(path) == OK,"remove working copy before reading index")
+	write("example.MD","# Newer")
+	w.open("example.MD","Diff",true,"staged")
+	await until(func(): return not w.source.reader.is_started(),"staged diff")
+	check("Preview" in panel.kinds(),"staged preview")
+	await browser_markdown(urls,"Changed")
+	w.activate(1,panel.kind_area("Preview").get_center(),false)
+	await until(func(): return not w.source.reader.is_started(),"staged preview")
+	check(panel.preview.visible and panel.preview.get_parsed_text() == "Changed\n\nshot","preview uses index")
+	git(["commit","-qm","Add Markdown"])
+	await until(func(): return w.data.subject(0) == "Add Markdown","Markdown commit")
+	w.select_revision(0)
+	await loaded()
+	w.open("example.MD","Diff",true)
+	await loaded()
+	await browser_markdown(urls,"Changed")
+	w.activate(1,panel.kind_area("Preview").get_center(),false)
+	await loaded()
+	check(panel.preview.visible and panel.preview.get_parsed_text() == "Changed\n\nshot","historical preview uses commit")
 
 func run():
 	root.size = Vector2i(1000,650)
