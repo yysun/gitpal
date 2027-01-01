@@ -300,17 +300,31 @@ function change(run, git, root, input, args, timeout = 5 * 60000) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
     !local.has(key) && !/^(npm_|GIT_(LITERAL|GLOB|NOGLOB|ICASE)_PATHSPECS$)/.test(key)))
   env.GIT_TERMINAL_PROMPT = '0'
+  const executable = writerGit(run, git)
   // A file, because a pipe stays open for as long as anything a hook left running.
   const dir = mkdtempSync(join(tmpdir(), 'gitpal-'))
   try {
     const output = openSync(join(dir, 'output'), 'w')
-    const result = spawnSync(git, args, { cwd: root, env, input, windowsHide: true, stdio: ['pipe', output, output], timeout })
+    const result = spawnSync(executable, args, { cwd: root, env, input, windowsHide: true, stdio: ['pipe', output, output], timeout })
     closeSync(output)
     return { ...result, text: readFileSync(join(dir, 'output'), 'utf8').trim().slice(-4000) }
   } finally {
     // Windows cannot delete a file that a hook's leftover process holds. Git's result matters more.
     try { rmSync(dir, { recursive: true, force: true }) } catch {}
   }
+}
+
+// Git for Windows ships a launcher. Timing out just the launcher leaves Git free
+// to commit after we have checked HEAD and told the user nothing was recorded.
+function writerGit(run, git) {
+  if (process.platform !== 'win32') return git
+  const helpers = run('--exec-path')
+  if (!isAbsolute(helpers)) return git
+  const binary = join(helpers, '..', '..', 'bin', 'git.exe')
+  if (!existsSync(binary)) return git
+  const candidate = realpathSync.native(binary)
+  const path = relative(dirname(dirname(git)), candidate)
+  return isAbsolute(path) || /^\.\.([\\/]|$)/.test(path) ? git : candidate
 }
 
 function outcome({ status, error, text }) {
@@ -402,7 +416,13 @@ const FROM_INPUT = ['--pathspec-from-file=-', '--pathspec-file-nul']
 function stage(root, run, act, paths, anyway) {
   // Git stages a nested repository as a bare link, which the status then hides.
   const kind = path => lstatSync(join(root, path), { throwIfNoEntry: false })
-  const plain = paths.filter(path => !path.endsWith('/') && !(kind(path)?.isDirectory() && existsSync(join(root, path, '.git'))))
+  const plain = paths.filter(path => {
+    if (path.endsWith('/')) return false
+    const entry = kind(path)
+    // Git for Windows follows directory junctions, which Node reports as links.
+    const directory = entry?.isDirectory() || (process.platform === 'win32' && entry?.isSymbolicLink())
+    return !directory || !existsSync(join(root, path, '.git'))
+  })
   if (paths.length && !plain.length) throw Error(paths[0] + ' is a repository of its own. Add it from a terminal if you want a submodule.')
   const entries = run('ls-files', '-z', '--stage').split('\0').filter(Boolean)
   const name = line => line.slice(line.indexOf('\t') + 1)

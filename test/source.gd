@@ -462,7 +462,7 @@ func commit():
 	for file in ["killed git","killed helper"]:
 		put(file,"x")
 		await until(func(): return file in s.found.unstaged,"another file")
-		hook("post-commit","kill -9 "+("$PPID" if file == "killed git" else "$(ps -o ppid= -p $PPID)"))
+		hook("post-commit",config.stopGit if file == "killed git" else config.stopHelper)
 		press(s.message)
 		key(KEY_A,true)
 		type(file)
@@ -917,21 +917,18 @@ func failing():
 	await choose("Close")
 	put(".git/config",settings)
 	await until(func(): return not w.warning.visible and s.found.unstaged == ["b.txt"],"catches up")
-	# Staging works, but reading the repository afterwards does not.
-	put(".gitattributes","*.slow filter=slow\n")
-	git(["config","filter.slow.clean","sh -c 'cat; cp .git/config .git/saved; echo [broken > .git/config'"])
-	put("a.slow","x")
-	await until(func(): return "a.slow" in s.found.unstaged,"another file")
+	# Break the refresh only after Git writes the index. A clean filter runs too early.
+	hook("post-index-change","echo '[broken' > .git/config")
 	s.message.text = "Mine"
-	sign_of("unstaged","a.slow")
+	sign_of("unstaged","b.txt")
 	key(KEY_ENTER,true)
 	await until(func(): return not s.busy(),"staged")
 	check("could not read the repository after the last change" in said() and not s.blocked and s.message.text == "Mine","unread "+said())
-	DirAccess.rename_absolute(config.a.path_join(".git/saved"),config.a.path_join(".git/config"))
-	git(["config","--unset","filter.slow.clean"])
-	check(subject() == "Initial" and git(["diff","--cached","--name-only"]) == "a.slow","only staged")
+	hook("post-index-change","exit 0")
+	put(".git/config",settings)
+	check(subject() == "Initial" and git(["diff","--cached","--name-only"]) == "b.txt","only staged")
 	await choose("Close")
-	await until(func(): return s.found.staged == ["a.slow"],"the list catches up")
+	await until(func(): return s.found.staged == ["b.txt"],"the list catches up")
 	# Git cannot even start.
 	var thread = s.writer
 	s.writer = NoThread.new()

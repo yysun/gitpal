@@ -11,6 +11,25 @@ import { inspect, detail, findGit, initial, watcherPath, write } from '../bin/re
 
 const reader = fileURLToPath(new URL('../bin/reader.mjs', import.meta.url))
 const odd = 'dir/a [1] é.txt'
+const windows = process.platform === 'win32'
+// MSYS reports parent 1 for a native Git process. Follow the actual hook
+// ancestry on Windows and stop only the test commit or its reader.
+function interrupt(helper) {
+  if (!windows) return helper ? 'kill -9 $(ps -o ppid= -p $PPID)' : 'kill -9 $PPID'
+  return `powershell.exe -NoProfile -NonInteractive -Command '
+    function ParentOf($p) { Get-CimInstance Win32_Process -Filter "ProcessId = $($p.ParentProcessId)" }
+    $shell = ParentOf (Get-CimInstance Win32_Process -Filter "ProcessId = $PID")
+    if ($shell.Name -ne "sh.exe" -or $shell.CommandLine -notmatch "post-commit") { exit 1 }
+    $target = ParentOf $shell
+    if ($target.Name -eq "sh.exe" -and $target.CommandLine -match "post-commit") { $target = ParentOf $target }
+    if ($target.Name -ne "git.exe" -or $target.CommandLine -notmatch "commit --quiet --cleanup=whitespace --file=-") { exit 1 }
+    ${helper ? `$target = ParentOf $target
+    if ($target.Name -ne "node.exe" -or $target.CommandLine -notmatch "reader[.]mjs.* --file ") { exit 1 }` : ''}
+    Stop-Process -Id $target.ProcessId
+  '`
+}
+const stopGit = interrupt(false)
+const stopHelper = interrupt(true)
 
 function fixture(t, { commit = true } = {}) {
   const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'GitPal é 测试 ')))
@@ -58,12 +77,14 @@ test('each half of a partly staged file has its own diff', t => {
   act('stage', odd)
   put(odd, 'four\n')
   assert.deepEqual([text('staged'), text('unstaged')], ['three', 'four\n'])
-  put('0:new', 'x\n')
-  assert.match(detail({ root, action: 'diff', path: '0:new', side: 'unstaged' }, git).text, /^new file\n.*\n\+x$/)
-  assert.equal(text('staged', '0:new'), 'This file is not in the index')
-  act('stage', '0:new')
-  assert.equal(text('staged', '0:new'), 'x')
-  assert.equal(detail({ root, action: 'diff', path: '0:new', side: 'unstaged' }, git).text, 'No unstaged changes')
+  // A colon names an alternate data stream on Windows.
+  const path = windows ? '-new [0]' : '0:new'
+  put(path, 'x\n')
+  assert.match(detail({ root, action: 'diff', path, side: 'unstaged' }, git).text, /^new file\n.*\n\+x$/)
+  assert.equal(text('staged', path), 'This file is not in the index')
+  act('stage', path)
+  assert.equal(text('staged', path), 'x')
+  assert.equal(detail({ root, action: 'diff', path, side: 'unstaged' }, git).text, 'No unstaged changes')
 })
 
 test('stage and unstage only the named files, also before the first commit', t => {
@@ -95,9 +116,15 @@ test('deletions, ignored folders and files that became folders', t => {
   put('b.txt/new', 'x')
   act('stage', 'b.txt', 'build/kept')
   assert.deepEqual(status(), ['?? b.txt/new', 'D. b.txt', 'M. build/kept'])
-  symlinkSync(root, join(root, 'link'), 'junction')
-  act('stage', 'link')
-  assert.ok(status().includes('A. link'), 'a link to a repository is only a link')
+  const target = join(root, '..', 'other')
+  run('init', '-q', target)
+  symlinkSync(target, join(root, 'link'), 'junction')
+  if (windows) {
+    assert.throws(() => act('stage', 'link'), /repository of its own/)
+  } else {
+    act('stage', 'link')
+    assert.ok(status().includes('A. link'), 'a link to a repository is only a link')
+  }
   put('was-file/unseen', 'x')
   act('stage', 'was-file')
   assert.ok(status().includes('?? was-file/unseen'), 'a listed new file that became a folder takes nothing in')
@@ -265,18 +292,18 @@ test('a recorded commit is never reported as failed', t => {
   const unsure = /^Check the repository before you retry.*HEAD moved/
   put('b.txt', '3')
   act('stage', 'b.txt')
-  hook('post-commit', 'kill -9 $PPID')
+  hook('post-commit', stopGit)
   assert.throws(() => commitNow('Killed'), { message: unsure })
   assert.equal(run('log', '-1', '--format=%s'), 'Killed')
   put('b.txt', '4')
   act('stage', 'b.txt')
-  hook('post-commit', 'rm .git/hooks/post-commit; git commit -q --allow-empty -m Agent; kill -9 $PPID')
+  hook('post-commit', 'rm .git/hooks/post-commit; git commit -q --allow-empty -m Agent; ' + stopGit)
   assert.throws(() => commitNow('Mine'), { message: unsure })
   assert.equal(run('log', '-2', '--format=%s'), 'Agent\nMine')
   run('branch', 'old')
   put('b.txt', '5')
   act('stage', 'b.txt')
-  hook('post-commit', 'git symbolic-ref HEAD refs/heads/old; kill -9 $PPID')
+  hook('post-commit', 'git symbolic-ref HEAD refs/heads/old; ' + stopGit)
   assert.throws(() => commitNow('Left behind'), /could not find out/)
   assert.equal(run('log', '-1', '--format=%s', 'main'), 'Left behind')
 })
@@ -290,7 +317,7 @@ test('a first commit that fails says so, unless nobody can tell', t => {
   hook('pre-commit', 'exec sleep 5')
   assert.throws(() => commitNow('One', {}, 1000), /No commit was recorded/)
   hook('pre-commit', 'exit 0')
-  hook('post-commit', 'echo broken > .git/HEAD; kill -9 $PPID')
+  hook('post-commit', 'echo broken > .git/HEAD; ' + stopGit)
   assert.throws(() => commitNow('One'), /could not find out/)
 })
 
@@ -395,7 +422,7 @@ if (process.env.GITPAL_TEST_ENGINE) test('Godot Commit', { concurrency: true }, 
     writeFileSync(join(other, 'new.txt'), 'new')
     const config = join(base, 'launch.json')
     const snapshot = { ...initial(base, git), git, watcher: watcherPath(), version: 'test', node: process.execPath, helper: reader }
-    writeFileSync(config, JSON.stringify({ snapshot, a: root, b: other }))
+    writeFileSync(config, JSON.stringify({ snapshot, a: root, b: other, stopGit, stopHelper }))
     const child = spawn(process.env.GITPAL_TEST_ENGINE, ['--headless', '--path', 'app', '--script', '../test/source.gd', '--', config, name],
       { windowsHide: true, timeout: 90000 })
     let output = ''
