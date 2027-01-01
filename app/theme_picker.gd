@@ -1,5 +1,5 @@
-# A searchable list of resolved local palettes. Keep row metadata with its
-# swatch so filtering cannot commit a previously hovered result.
+# Keep each theme's data with its text row so filtering cannot commit
+# a previously hovered result. Only the saved palette gets a checkmark.
 extends VBoxContainer
 
 const EngineTheme = preload("res://theme_engine.gd")
@@ -11,8 +11,10 @@ var list := ItemList.new()
 var status := Label.new()
 var items := []
 var hovered := -1
+var saved: EngineTheme
 
-func _init(palette: Dictionary):
+func _init(themes: EngineTheme):
+	saved = themes
 	search.placeholder_text = "Search VS Code themes"
 	search.clear_button_enabled = true
 	search.text_changed.connect(filter_items)
@@ -21,7 +23,7 @@ func _init(palette: Dictionary):
 	status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	add_child(status)
 	list.hide()
-	list.add_theme_color_override("font_color",palette.FOREGROUND)
+	list.add_theme_color_override("font_color",saved.palette.FOREGROUND)
 	list.add_theme_color_override("guide_color",Color.TRANSPARENT)
 	list.add_theme_constant_override("v_separation",6)
 	list.add_theme_constant_override("h_separation",10)
@@ -51,21 +53,13 @@ func populate(result: Dictionary):
 		var title: String = item.name
 		if title == EngineTheme.ORIGINAL:
 			title += " (VS Code)"
-		items.append({"name":title,"extension":item.extension,"colors":colors,
-			"icon":swatch(EngineTheme.resolve(colors))})
+		var active := title == saved.current and EngineTheme.resolve(colors) == saved.palette
+		items.append({"name":title,"extension":item.extension,"colors":colors,"active":active})
 	if items.is_empty():
 		status.text = "No supported VS Code themes found." if not result.has("error") else "Could not read VS Code themes."
 		search.hide()
 		return
 	filter_items(search.text)
-
-func swatch(p: Dictionary) -> Texture2D:
-	var image := Image.create(48,16,false,Image.FORMAT_RGBA8)
-	image.fill(p.EDITOR_BACKGROUND)
-	image.fill_rect(Rect2i(18,0,10,16),p.EDITOR_FOREGROUND)
-	image.fill_rect(Rect2i(28,0,10,16),p.BRANCH_ACCENT)
-	image.fill_rect(Rect2i(38,0,10,16),p.WORKTREE_ACCENT)
-	return ImageTexture.create_from_image(image)
 
 func filter_items(text: String):
 	if items.is_empty():
@@ -76,7 +70,7 @@ func filter_items(text: String):
 	for item in items:
 		if query != "" and item.name.findn(query) == -1 and item.extension.findn(query) == -1:
 			continue
-		var index := list.add_item(item.name,item.icon)
+		var index := list.add_item(("✓  " if item.active else "")+item.name)
 		list.set_item_metadata(index,item)
 		list.set_item_tooltip(index,item.name+"  ·  "+item.extension)
 	status.text = "No matching themes"

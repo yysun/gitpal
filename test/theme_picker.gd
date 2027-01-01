@@ -27,7 +27,7 @@ func open_list():
 		await process_frame
 	await filter_rows("fiXTure")
 	var list = w.theme_picker.list
-	check(list.item_count == 2 and list.get_item_icon(0) != null,"Discovered swatches")
+	check(list.item_count == 2 and list.get_item_icon(0) == null,"Text-only themes")
 	check(w.dialog.size.y <= root.size.y,"Fits minimum size")
 
 func pointer(index, click := false):
@@ -103,6 +103,8 @@ func run():
 	check(panel.editor.get_selected_text() == "ne" and w.source.message.text == "Keep me","Open work")
 	var before := FileAccess.get_file_as_string(saved)
 	await open_list()
+	pointer(1)
+	check(w.theme_picker.list.get_item_text(0) == "✓  FixtureDay" and w.themes.current == "FixtureDay","Saved indicator during hover")
 	w.themes.path = saved.path_join("missing")
 	pointer(1,true)
 	check(w.dialog.visible and w.theme_picker == null and w.palette.EDITOR_BACKGROUND == Color.WHITE,"Save failure")

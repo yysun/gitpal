@@ -454,7 +454,7 @@ func theme_menu():
 	var title := ThemeEngine.ORIGINAL
 	var caption := "✓  "+title if themes.current == title else title+"   ·   Restore default"
 	button(options,caption,apply_theme.bind(title))
-	theme_picker = ThemePicker.new(palette)
+	theme_picker = ThemePicker.new(themes)
 	options.add_child(theme_picker)
 	theme_picker.preview.connect(preview_colors)
 	theme_picker.chosen.connect(func(item): apply_theme(item.name,item.colors))

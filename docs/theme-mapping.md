@@ -26,7 +26,7 @@ Open **•••** to access settings. **Workspace** groups repository actions, 
 
 In **Background**, choose Earth, Alpine, a solid theme color or a local PNG, JPEG or WebP. GitPal keeps a local copy of the selected picture in its application data. Choosing another background replaces that copy. Images can be up to 8 MiB, 16 megapixels and 8,192 pixels per side.
 
-Open **••• → Theme** to browse installed VS Code themes. Search by theme name or extension ID. Each swatch shows the editor background, text, branch and worktree colors. Hover to preview the workspace, then click to save. Press **Escape** or **Cancel** to keep your previous theme.
+Open **••• → Theme** to browse installed VS Code themes. Search by theme name or extension ID. A checkmark shows the saved choice. Hover to preview the workspace, then click to save. Press **Escape** or **Cancel** to keep your previous theme.
 
 GitPal checks standard VS Code installations in Windows user and system program folders and the macOS `/Applications` and `~/Applications` folders each time you open the menu. It also checks `.vscode/extensions` under your home folder, or the local folder specified by `VSCODE_EXTENSIONS` if set. GitPal reads local manifests and palettes without running VS Code or extension code. It ignores syntax highlighting rules.
 
