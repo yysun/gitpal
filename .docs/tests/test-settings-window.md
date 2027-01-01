@@ -1,0 +1,10 @@
+# Settings window
+
+1. In a workspace open •••. Check a projected card with grouped workspace actions and active sidebar section at 1280×800, then resize to 560×360 and repeat at doubled density. Scroll to the last action. Ensure projected clicks reach only their intended targets. Check dismissal by outside press and Escape.
+2. Use the same sidebar to open Theme, filter, hover light and dark entries and leave the page. Verify rollback, manual picker cancellation, selecting and saving, and readable settings after applying a light theme. Ensure previous scans do not overwrite a new page.
+3. Open File viewer font, change size, apply, test cancel, toggle reduced motion, and verify no navigation or edits behind the window. Check existing live menu actions with the full suite. Use disposable preferences.
+4. Switch backgrounds, cancel a file pick, choose a local image, restart without the source, and verify motion and image. Check invalid files, corrupt preferences and failed saves. Restore Earth and verify solid follows the theme. Confirm settings still expose shortcuts and auto-fetch.
+5. After selecting a custom image, verify the modal reading notice replaces settings and blocks further choices until the worker completes. Then choose Solid, wait and restore preferences. The last choice must remain active.
+6. Start two workspaces with independent folder sessions before changing either. Choose an image in A and toggle motion in stale B. Change font sizes independently and disable auto-fetch in A only. Recreate both and check shared image and motion plus separate font and fetch values. Repeat with motion saved before the background.
+7. Verify Desktop, Codex toolbar (current project) and Claude Code are all shown directly in settings, with Codex disabled outside a project. Use existing temporary live tests for action behavior.
+8. Check theme labels have no swatch. After selection, reopen the list, verify the saved theme indicator and hover a different row without changing the saved choice.
