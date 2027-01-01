@@ -352,6 +352,7 @@ func wide_mode():
 				click(p)
 				rest()
 				filled(i)
+				check(o.place == [0,1,2],"a neighbor's title swaps nothing at full width")
 				w.expand(1)
 				rest()
 				break
@@ -363,10 +364,10 @@ func titles():
 	for i in [2,0,2,1]:
 		click(title(i))
 		rest()
-		var order := [0,1,2]
-		order[1] = i
-		order[i] = 1
-		check(o.place == order and o.stable.panel == -1,"title click brings the panel to the middle")
+		check(o.place == [0,1,2],"a title click swaps nothing")
+		framed(i)
+		w.focus(-1)
+		rest()
 	for wait in [0,6,20,90]:
 		for i in [0,2]:
 			var p = title(i)
@@ -375,7 +376,7 @@ func titles():
 				o._process(1/60.0)
 			again(p)
 			rest()
-			check(o.place[i] == 1 and o.stable.panel == i,"a double click stays with its panel")
+			check(o.place == [0,1,2] and o.stable.panel == i,"a double click stays with its panel")
 			filled(i)
 			p = title(i)
 			click(p)
@@ -384,10 +385,7 @@ func titles():
 			check(o.target.fill,"one click on a filled title does nothing")
 			again(p)
 			rest()
-			check(o.place[i] == 1 and o.stable.panel == -1,"a double click goes back")
-			click(title(1))
-			rest()
-			check(o.place == [0,1,2],"the Viewer title restores the order")
+			check(o.place == [0,1,2] and o.stable.panel == -1,"a double click goes back")
 	var away = title(0)
 	click(away)
 	rest()
@@ -395,13 +393,15 @@ func titles():
 	move(away+Vector2(300,0))
 	mouse(away+Vector2(300,0),1,false)
 	rest()
-	check(o.place == [1,0,2] and w.gesture.is_empty(),"dragging the second press moves nothing")
+	check(o.place == [0,1,2] and w.gesture.is_empty(),"dragging the second press moves nothing")
 	key(KEY_0)
 	rest()
 	click(title(2))
 	rest()
+	w.focus(-1)
+	rest()
 	click(sky(),true)
-	check(o.stable.panel == -1 and o.place == [0,2,1],"clicks elsewhere are not redirected")
+	check(o.stable.panel == -1 and o.place == [0,1,2],"clicks elsewhere are not redirected")
 	# The pointer decides, not the panel that was faced before.
 	o.drop([0,1,2])
 	w.focus(1)
@@ -410,7 +410,15 @@ func titles():
 	check(Rect2(Vector2.ZERO,w.size).has_point(edge) and o.hit(edge) == 2,"a neighbor's title shows beside the Viewer")
 	click(edge)
 	rest()
-	check(o.place == [0,2,1] and o.stable.panel == 2,"a neighbor's title faces that neighbor")
+	check(o.place == [0,1,2] and o.stable.panel == 2,"a neighbor's title faces that neighbor")
+	# The same holds while the view is still moving.
+	w.focus(-1)
+	rest()
+	w.focus(1)
+	o._process(0.03)
+	click(title(2))
+	rest()
+	check(o.place == [0,1,2] and o.stable.panel == 2,"a title click during a move faces that panel")
 	for y in [6,30,49]:
 		for i in 3:
 			o.drop([0,1,2])
@@ -463,7 +471,7 @@ func titles():
 	w.search()
 	w.dialog.hide()
 	again(w.size/2)
-	check(o.stable.panel != 2,"a dialog ends the double click")
+	check(not o.stable.fill,"a dialog ends the double click")
 	w.open(d.changes()[0],"Diff")
 	o.bring(0)
 	w.focus(-1)
@@ -893,7 +901,7 @@ func pans():
 			check(o.stable.panel == 1 and o.stable.zoom == 2 and d.mode == mode and selection == [d.revision,d.file,w.panels[1].offset,w.panels[1].editor.scroll_vertical],"zoom, content and scroll stay in "+mode)
 		for state in [o.view(1,2),o.view(1,2,Vector2(0.5,0.5),true),o.view(0,2.4)]:
 			for swing in [Vector2.ZERO,Vector2(0.15,0.05)]:
-				for button in [1,3]:
+				for button in [2,3]:
 					state.turn = swing
 					o.go(state.duplicate())
 					rest()
@@ -905,14 +913,11 @@ func pans():
 					check((o.overflow(state).x > 0) == (across > 0) and o.overflow(state).y > 0,"what is hidden")
 					var by = Vector2(40,30)
 					var mask = 1 << (button-1)
-					if button == 1:
-						command(middle)
-					else:
-						mouse(middle,button)
+					mouse(middle,button)
 					move(middle+by,mask)
 					rest()
 					check(at(state.panel,spot.x,spot.y).distance_to(middle+by) < (1.0 if swing == Vector2.ZERO else 12.0),"the panel follows the pointer")
-					# The key no longer matters once the drag has begun. The edge stops it.
+					# The edge stops it.
 					move(middle+Vector2(5000,5000),mask)
 					rest()
 					mouse(middle+Vector2(5000,5000),button,false)
@@ -957,15 +962,14 @@ func pans():
 				release(code)
 			frames(90)
 			var keyboard = o.pose
-			for meta in [false,true]:
-				key(KEY_R)
-				rest()
-				command(middle,true,meta)
-				move(middle+by/2)
-				move(middle+by)
-				command(middle+by,false,meta)
-				rest()
-				check(o.pose.is_equal_approx(keyboard) and o.turn == Vector2.ZERO,("Cmd" if meta else "Ctrl")+" drag matches keyboard pan "+str(i))
+			key(KEY_R)
+			rest()
+			mouse(middle,3)
+			move(middle+by/2,4)
+			move(middle+by,4)
+			mouse(middle+by,3,false)
+			rest()
+			check(o.pose.is_equal_approx(keyboard) and o.turn == Vector2.ZERO,"middle drag matches keyboard pan "+str(i))
 			key(KEY_R)
 			rest()
 		# Without a drag, the key changes nothing about a click.
@@ -1247,6 +1251,29 @@ func run():
 	move(w.size/2+Vector2(-100,0),2)
 	mouse(w.size/2+Vector2(-100,0),2,false)
 	check(not w.dialog.visible and d.mode=="Graph" and is_equal_approx(o.turn.x,0.4),"right drag")
+	# Cmd and Ctrl change nothing about a left drag, even in a zoomed view.
+	for meta in [false,true]:
+		key(KEY_0)
+		w.zoom(1.5,o.center())
+		var still = o.stable.offset
+		command(row(1,100,3),true,meta)
+		var from = row(1,100,3)
+		move(from+Vector2(-100,0))
+		command(from+Vector2(-100,0),false,meta)
+		check(is_equal_approx(o.turn.x,0.4) and o.stable.offset == still,("Cmd" if meta else "Ctrl")+" drag turns like a plain drag")
+	# Zoomed in, a right drag moves the view instead, and a right click still opens the menu.
+	key(KEY_0)
+	w.zoom(1.5,o.center())
+	var offset = o.stable.offset
+	mouse(w.size/2,2)
+	move(w.size/2+Vector2(-100,0),2)
+	mouse(w.size/2+Vector2(-100,0),2,false)
+	check(o.turn == Vector2.ZERO and o.stable.offset != offset and not o.held and not w.dialog.visible,"right drag pans a zoomed overview")
+	click(w.size/2,false,2)
+	check(w.dialog.visible,"right click opens the menu when zoomed")
+	key(KEY_ESCAPE)
+	check(not w.dialog.visible,"escape closes the menu")
+	key(KEY_0)
 	click(sky(),true)
 	check(o.turn==Vector2.ZERO,"double click on the background straightens")
 	for i in 3:
