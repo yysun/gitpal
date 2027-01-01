@@ -47,3 +47,11 @@ Writing
 - Filters are off when reading, so a filtered file staged right after its edit can stay listed under Changes until + is pressed again, and a modified LFS or encrypted file's diff shows its content rather than the pointer.
 - Windows is not available here. Input methods such as Pinyin need a check by hand.
 - Another session's `graph-worktrees` branch changes `workspace.gd`, `repo.mjs`, and README.md. The second branch to merge needs a small merge.
+
+## Evidence, 2026-12-31
+
+Story commits start at 961f614.
+
+- **VS Code** (scenario 14): the Git extension of VS Code Insiders, run with an empty temporary profile, and GitPal's view worked through the same steps on two copies of one repository: a conflict, a partly staged file, new, deleted, recreated and type-changed files; stage a new file, stage a deletion, unstage, stage a resolved conflict, commit. After each of the six steps all three groups held the same files with the same letters. Both commits had two parents and kept a `#` line. Wording and layout were compared with the extension's source and screenshots, not by eye side by side. During the merge the extension's API reported an empty message box, although its source fills the box from Git's message as GitPal does.
+- **Idle**: in a rendered window with no input, nine samples of two seconds (message box focused, unfocused, view closed, three rounds) drew 0 frames. Changing one label drew 1. Samples taken while the pointer moves draw frames, as before.
+- **20,000 untracked files**, headless: the view opens in 240–380 ms, and the longest frame while typing through a refresh was 350–650 ms. No typed key was lost.

@@ -388,9 +388,12 @@ func ready_to_commit() -> bool:
 		halt()
 		explain("Nothing was committed. You saw "+running.label+", but the repository is now at "+w.snapshot.label+".")
 		return false
-	if others.call(running.staged) != others.call(staged()):
+	var seen: Array = others.call(running.staged)
+	var now: Array = others.call(staged())
+	if seen != now:
+		var differ := now.filter(func(entry): return entry not in seen)+seen.filter(func(entry): return entry not in now)
 		halt()
-		explain("Nothing was committed, because what is staged changed meanwhile. Review the list and try again.")
+		explain("Nothing was committed. What is staged changed meanwhile:\n"+"\n".join(differ.slice(0,20).map(func(entry): return entry[1]+" "+entry[0]))+"\n\nReview the list and try again.")
 		return false
 	var reason := refusal()
 	if reason != "":

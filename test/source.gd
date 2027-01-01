@@ -324,18 +324,31 @@ func commit():
 	press(s.submit)
 	await idle()
 	check(subject() == "Second","after the hook")
+	# A hook that adds a file: the commit counts, and the file is named.
+	put("f","x")
+	put("g","x")
+	await until(func(): return "g" in s.found.unstaged,"two more files")
+	hook("pre-commit","git add f")
+	press(s.message)
+	type("Third")
+	sign_of("unstaged","g")
+	press(s.submit)
+	await idle()
+	check("Committed, with a difference" in said() and "not in the list:\nf" in said() and subject() == "Third" and s.message.text == "","difference "+said())
+	await choose("Close")
+	hook("pre-commit","exit 0")
 	# Nothing staged: decline, then accept, then accept too late.
 	press(s.message)
 	type("All")
 	press(s.submit)
 	check("no staged changes" in said() and not s.blocked,"offer")
 	await choose("Cancel")
-	check(subject() == "Second" and git(["diff","--cached","--name-only"]) == "","declined")
+	check(subject() == "Third" and git(["diff","--cached","--name-only"]) == "","declined")
 	press(s.submit)
 	git(["switch","-qc","other"])
 	await choose("Yes")
 	await idle()
-	check("now at other" in said() and subject() == "Second" and git(["diff","--cached","--name-only"]) == "","too late "+said())
+	check("now at other" in said() and subject() == "Third" and git(["diff","--cached","--name-only"]) == "","too late "+said())
 	await choose("Close")
 	await until(func(): return s.target.text == "to other","branch beside Commit")
 	check(s.message.text == "All","message kept")
@@ -434,6 +447,7 @@ func slow():
 	press(s.message)
 	type("One ")
 	# Keys typed while Git works all arrive, and an outside change stops the queued commit.
+	git(["add","b.txt"])
 	sign_of("unstaged","a.slow")
 	for i in 20:
 		type("x")
@@ -442,13 +456,10 @@ func slow():
 	key(KEY_ENTER,true)
 	await create_timer(0.5).timeout
 	type("lost")
-	git(["update-index","--add","--cacheinfo","100644,"+git(["hash-object","-w","b.txt"])+",b.txt"],config.a,-1)
 	await idle()
-	# The stage may hold the lock. Then the outside change fails and the commit is right.
-	check(s.message.text in ["One "+"x".repeat(20),""],"typed text "+s.message.text)
-	if s.message.text != "":
-		check("changed meanwhile" in said() and subject() == "Initial","outside stage "+said())
-		await choose("Close")
+	check(s.message.text == "One "+"x".repeat(20),"typed text "+s.message.text)
+	check("M b.txt" in said() and not "a.slow" in said() and subject() == "Initial","outside stage is named "+said())
+	await choose("Close")
 	# Switching branches does not need the lock.
 	s.message.text = "Two"
 	var tip = subject()

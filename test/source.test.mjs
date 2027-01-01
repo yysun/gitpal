@@ -4,7 +4,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { setTimeout as wait } from 'node:timers/promises'
-import { realpathSync, mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync, existsSync, unlinkSync, utimesSync, symlinkSync } from 'node:fs'
+import { realpathSync, mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync, existsSync, unlinkSync, utimesSync, symlinkSync, renameSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { inspect, detail, findGit, initial, watcherPath, write } from '../bin/repo.mjs'
@@ -87,6 +87,9 @@ test('deletions, ignored folders and files that became folders', t => {
   symlinkSync(root, join(root, 'link'), 'junction')
   act('stage', 'link')
   assert.ok(status().includes('A. link'), 'a link to a repository is only a link')
+  put('was-file/unseen', 'x')
+  act('stage', 'was-file')
+  assert.ok(status().includes('?? was-file/unseen'), 'a listed new file that became a folder takes nothing in')
 })
 
 test('nested repositories are never staged', t => {
@@ -238,6 +241,16 @@ test('changes during a hook are reported', async t => {
   const answer = JSON.parse(Buffer.from(out, 'base64'))
   assert.match(answer.notice, /branch changed[^]*elsewhere/)
   assert.equal(run('log', '-1', '--format=%s', 'elsewhere'), 'Three')
+})
+
+test('a recorded commit is never reported as failed', t => {
+  const { root, run, put, act, hook, commitNow } = fixture(t)
+  put('b.txt', '2')
+  act('stage', 'b.txt')
+  hook('post-commit', 'mv .git/config .git/saved; echo "[broken" > .git/config')
+  assert.match(commitNow('Done').notice, /was recorded, but GitPal could not check it/)
+  renameSync(join(root, '.git', 'saved'), join(root, '.git', 'config'))
+  assert.equal(run('log', '-1', '--format=%s'), 'Done')
 })
 
 test('merges: markers, prepared message, two parents', t => {

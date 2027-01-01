@@ -297,24 +297,30 @@ export function write({ root, action, paths = [], message, staged, label, head, 
   const listed = new Set([...staged.map(([path]) => path), ...paths])
   // No global options here. Git would pass them on to hooks.
   const result = act(message, ['commit', '--quiet', '--cleanup=whitespace', '--file=-'], timeout)
-  let commit = '', parent = ''
+  let commit = '', parent = '', unknown = false
   // A first commit that failed leaves no HEAD to read.
-  try { [commit, parent = ''] = run('rev-list', '--max-count=1', '--parents', 'HEAD').split(' ') } catch {}
+  try { [commit, parent = ''] = run('rev-list', '--max-count=1', '--parents', 'HEAD').split(' ') } catch { unknown = head !== '' }
   const recorded = commit !== head && parent === head
   if (result.error?.code === 'ETIMEDOUT') {
     throw Error('Git did not finish in time, so it was stopped. ' + (recorded ? 'A commit was recorded. Check it before you retry.' :
-      'No commit was recorded.') + '\n' + result.text)
+      unknown ? 'Check whether a commit was recorded before you retry.' : 'No commit was recorded.') + '\n' + result.text)
   }
   outcome(result)
-  const after = inspect(root, git, false)
-  const notes = []
-  if (branchOf(after.label) !== branchOf(label)) notes.push('The branch changed while Git was committing. The repository is now at ' + after.label + '.')
-  if (recorded) {
-    const fields = run('diff-tree', '-r', '-z', '--name-only', '--no-commit-id', '--no-renames', '--root', ...(parent ? [parent, commit] : [commit]))
-    const extra = fields.split('\0').filter(path => path && !listed.has(path))
-    if (extra.length) notes.push('The commit also contains files that were not in the list:\n' + extra.slice(0, 20).join('\n'))
+  // From here on the commit exists, so a failed check must not look like a failed commit.
+  try { return compare() } catch (error) {
+    return { notice: 'The commit was recorded, but GitPal could not check it:\n' + error.message }
   }
-  return notes.length ? { notice: notes.join('\n\n') } : {}
+  function compare() {
+    const after = inspect(root, git, false)
+    const notes = []
+    if (branchOf(after.label) !== branchOf(label)) notes.push('The branch changed while Git was committing. The repository is now at ' + after.label + '.')
+    if (recorded) {
+      const fields = run('diff-tree', '-r', '-z', '--name-only', '--no-commit-id', '--no-renames', '--root', ...(parent ? [parent, commit] : [commit]))
+      const extra = fields.split('\0').filter(path => path && !listed.has(path))
+      if (extra.length) notes.push('The commit also contains files that were not in the list:\n' + extra.slice(0, 20).join('\n'))
+    }
+    return notes.length ? { notice: notes.join('\n\n') } : {}
+  }
 }
 
 const FROM_INPUT = ['--pathspec-from-file=-', '--pathspec-file-nul']
@@ -335,7 +341,7 @@ function stage(root, run, act, paths, anyway) {
   }
   // Staging a file by name would otherwise take in a folder that replaced it, even ignored files.
   const known = plain.filter(path => tracked.has(path))
-  const fresh = plain.filter(path => !tracked.has(path) && kind(path))
+  const fresh = plain.filter(path => !tracked.has(path) && kind(path) && !kind(path).isDirectory())
   if (known.length) outcome(act(known.join('\0'), ['--literal-pathspecs', 'add', '--update', ...FROM_INPUT]))
   if (fresh.length) outcome(act(fresh.join('\0'), ['--literal-pathspecs', 'add', ...FROM_INPUT]))
   return {}
