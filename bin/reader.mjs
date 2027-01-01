@@ -31,6 +31,7 @@ try {
     try { result.fresh = refresh(request) } catch {}
     respond(result)
   } else if (request.action === 'inspect' || request.action === 'refresh') respond(refresh(request, request.action === 'inspect'))
+  else if (request.action === 'theme') respond((await import('./theme.mjs')).readTheme(request.path))
   else {
     const result = detail(request, request.git)
     if (request.action === 'file') result.markup = preview(request.path, result.text,
