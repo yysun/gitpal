@@ -94,6 +94,14 @@ func run():
 		check(is_equal_approx(preview.get_v_scroll_bar().value,scroll),"Preview scroll")
 		check(not preview.is_processing_internal(),"No animated markup")
 	check(w.palette == original and panel.tone.palette == original,"Reset")
+	# The live menu can show both selection and fetch error actions.
+	root.size = Vector2i(560,360)
+	d.live = true
+	w.snapshot.root = "fixture"
+	w.fetch_error = "offline"
+	w.menu()
+	check(w.dialog.size.y <= root.size.y,"All menu actions fit the minimum window")
+	d.live = false
 	check(w.apply_theme("Test",{"editor.background":"#fff","foreground":"#444"}),"Apply named palette")
 	var restored := Themes.new()
 	restored.restore(path)

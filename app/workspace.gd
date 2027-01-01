@@ -404,6 +404,15 @@ func menu():
 	button(options,"Reduced motion   /   "+("On" if orbit.reduced else "Off"),toggle_motion)
 	button(options,"View Git snapshot",show_snapshot)
 	button(options,"Close",dialog.hide)
+	# Selection and fetch errors add rows. Keep the menu inside a short window.
+	if options.get_combined_minimum_size().y+14 > size.y:
+		for item in options.get_children():
+			if item is Button:
+				for state in ["normal","hover","pressed","hover_pressed","disabled"]:
+					var face := item.get_theme_stylebox(state).duplicate() as StyleBox
+					face.set_content_margin(SIDE_TOP,1)
+					face.set_content_margin(SIDE_BOTTOM,1)
+					item.add_theme_stylebox_override(state,face)
 	center_dialog()
 
 func theme_menu():

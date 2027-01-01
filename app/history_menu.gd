@@ -83,7 +83,7 @@ func setup(kind: int, active: Dictionary):
 	for key in ["selected","selected_focus","hovered","hovered_selected","hovered_selected_focus"]:
 		var row := StyleBoxFlat.new()
 		row.set_corner_radius_all(Tokens.CONTROL_RADIUS)
-		row.bg_color = palette.PICKER_HOVER_BACKGROUND if key == "hovered" else Color(accent,Tokens.PICKER_SELECTION_OPACITY)
+		row.bg_color = palette.PICKER_HOVER_BACKGROUND if key == "hovered" else Color(accent,palette.PICKER_SELECTION_OPACITY)
 		if key.ends_with("_focus"):
 			row.set_border_width_all(1)
 			row.border_color = palette.MENU_BORDER.lerp(accent,Tokens.PICKER_BORDER_TINT)

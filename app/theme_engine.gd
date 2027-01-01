@@ -78,13 +78,17 @@ static func contrast(a: Color, b: Color) -> float:
 # Move only as far toward the appropriate endpoint as the contrast target needs.
 static func readable(color: Color, surface: Color, endpoint: Color, minimum := 4.5) -> Color:
 	color = surface.blend(color)
-	if contrast(color,surface) >= minimum:
+	# A white border can pass against a midtone yet vanish on an adjacent
+	# light header. Require the same contrast direction on every surface.
+	var target := (luminance(surface)+0.05)*(minimum if endpoint == Color.WHITE else 1.0/minimum)-0.05
+	if luminance(color) >= target if endpoint == Color.WHITE else luminance(color) <= target:
 		return color
 	var low := 0.0
 	var high := 1.0
 	for i in 10:
 		var mid := (low+high)/2
-		if contrast(color.lerp(endpoint,mid),surface) < minimum:
+		var value := luminance(color.lerp(endpoint,mid))
+		if value < target if endpoint == Color.WHITE else value > target:
 			low = mid
 		else:
 			high = mid
@@ -126,6 +130,16 @@ static func resolve(colors: Dictionary) -> Dictionary:
 	if Vector3(delta.r,delta.g,delta.b).length() < 0.2:
 		p.BRANCH_ACCENT = readable(Color("00623e") if light else Tokens.BRANCH_ACCENT,worst,ink)
 		p.WORKTREE_ACCENT = readable(Color("204ca0") if light else Tokens.WORKTREE_ACCENT,worst,ink)
+
+	# A tinted selection sits behind both the checked row and the keyboard
+	# cursor. Limit its strength against the actual text, including metadata.
+	for accent in [p.BRANCH_ACCENT,p.WORKTREE_ACCENT]:
+		for text in [p.MENU_FOREGROUND,p.DESCRIPTION_FOREGROUND,p.PICKER_COUNTS_FOREGROUND,accent]:
+			while p.PICKER_SELECTION_OPACITY > 0:
+				var overlay := Color(accent,p.PICKER_SELECTION_OPACITY)
+				if contrast(text,p.MENU_BACKGROUND.blend(overlay)) >= 4.5:
+					break
+				p.PICKER_SELECTION_OPACITY = maxf(0,p.PICKER_SELECTION_OPACITY-0.01)
 
 	var lanes := Tokens.GRAPH_LANES.duplicate()
 	for i in lanes.size():

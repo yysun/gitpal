@@ -43,6 +43,12 @@ func _initialize():
 		check(p.BRANCH_ACCENT != p.WORKTREE_ACCENT and p.GRAPH_LANES.size() == 8,"Accents and graph")
 		check(p.DIFF_LINE_BACKGROUNDS["+"] == p.DIFF_EDITOR_INSERTED_LINE_BACKGROUND,"Resolved diff")
 	check(themes.choose("Bad",{"foreground":"wrong"}) != OK and themes.current == "Sample","Reject invalid")
+	var mixed := EngineTheme.resolve({"editor.background":"#fff","menu.background":"#999999",
+		"menu.foreground":"#2a2a2a","charts.green":"#000","charts.blue":"#003399","dropdown.border":"#fff"})
+	check(EngineTheme.contrast(mixed.DROPDOWN_BORDER,mixed.PANEL_SECTION_HEADER_BACKGROUND) >= 3.0,"Header edge")
+	for accent in [mixed.BRANCH_ACCENT,mixed.WORKTREE_ACCENT]:
+		var selected: Color = mixed.MENU_BACKGROUND.blend(Color(accent,mixed.PICKER_SELECTION_OPACITY))
+		check(EngineTheme.contrast(mixed.MENU_FOREGROUND,selected) >= 4.5,"Selected picker text")
 	check(themes.choose(EngineTheme.ORIGINAL,{"foreground":"#abc"}) != OK,"Reserved name")
 	themes.path = path.path_join("missing.json")
 	check(themes.choose(EngineTheme.LIGHT) != OK and themes.current == "Sample","Failed save is safe")
