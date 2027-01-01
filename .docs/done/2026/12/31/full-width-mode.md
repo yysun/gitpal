@@ -27,9 +27,19 @@ Direct work: no requirements, plan, VR or independent review. The author did the
 - Headless probes, not kept as tests: turning shows both neighbors from 900 × 1600 to 5120 × 1440. Merge, empty and unreadable commits and a clean working tree behave at full width.
 - Screenshots at 1440 × 900 showed the graph, Files, Changes and a turned view, and at 560 × 360 the graph. They predate the four fixes.
 
+Idle use was measured against d8a3306, the version before, in three runs each. Apple M5, 1440 × 900 Retina window, this repository open, pointer input ignored in the last two runs of each.
+
+| | Before | Full-width mode |
+| --- | --- | --- |
+| Frames drawn in 3 idle seconds, filled graph or file | 0 | 0 |
+| Idle CPU in those views, share of one core | 1.3–2.3% | 1.7–2.4% |
+| Texture memory | 107 MiB | 156 MiB |
+| Process footprint, filled graph | 384–399 MB | 442–458 MB |
+| Median frame while entering and leaving | 6.9 ms | 4.4–6.9 ms |
+
 ## Notes
 
-- Idle drawing and memory were not measured. Every panel now reserves a full-width image, about 1.8 times the pixels at 1440 × 900 and more on wide screens.
+- Every panel now reserves a full-width image, in every view. That costs about 58 MB, or 15%, at 1440 × 900. A 5120 × 1440 Retina window would need about 95 MiB more by calculation. Widening only the filled panel could save about 30 MiB at 1440 × 900, but would rebuild its image on entry. Left as is.
 - Not tested by hand, with a trackpad or on Windows.
 - `orbit.gd` works out who sits where at full width from the view, so the panel order itself does not change. Leaving while reading content from a side position does restore the usual order, because a narrow Viewer is hard to read.
 - Nothing on screen says that turning shows the neighbors. In an open file, turn by dragging the header or with a right-drag.
