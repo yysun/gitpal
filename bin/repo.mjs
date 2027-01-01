@@ -175,7 +175,7 @@ export function inspect(cwd, git = findGit(undefined, cwd), opening = true) {
     const [full, upstream, counts, remote, ref, oid, target, date] = line.split('\t')
     if (full === 'refs/remotes/origin/HEAD') { base = target.replace(/^refs\/remotes\/origin\//, ''); continue }
     const name = full.slice('refs/heads/'.length)
-    tips.set(name, { upstream, gone: counts === 'gone', oid, date: Number(date) })
+    tips.set(name, { upstream, gone: counts === 'gone', oid, date: Number(date), remote, ref })
     if (name === branch && remote && remote !== '.' && ref.startsWith('refs/heads/')) {
       destination = { remote, ref }
     }
@@ -439,14 +439,27 @@ export function write({ root, action, paths = [], message, staged, label, head, 
     if (ignored.length && JSON.stringify(ignored) !== JSON.stringify(cleanup.ignored)) {
       const summary = ignored.slice(0, 5).join('\n') + (ignored.length > 5 ? '\n… and ' + (ignored.length - 5) + ' more' : '')
       return { ignored, question: 'Removing ' + item.path + ' will also permanently delete ignored files and folders, including their contents:\n\n' +
-        summary + '\n\nRemove this worktree and local branch ' + item.branch + ' anyway?' }
+        summary + '\n\nRemove this worktree and local branch ' + item.branch + (cleanup.alsoRemote ? ', and the branch on ' + item.remote?.name + ',' : '') + ' anyway?' }
+    }
+    // Delete the remote branch first. If that fails, everything is still here to try again.
+    const { remote } = item
+    if (cleanup.alsoRemote) {
+      if (!remote || remote.oid !== cleanup.remote?.oid || remote.ref !== cleanup.remote.ref || remote.name !== cleanup.remote.name)
+        throw Error('Nothing was removed. The remote branch changed. Review the updated reminders.')
+      try {
+        outcome(act('', ['-c', 'remote.' + remote.name + '.mirror=false', 'push', '--no-follow-tags', '--recurse-submodules=no',
+          '--force-with-lease=' + remote.ref + ':' + remote.oid, '--', remote.name, ':' + remote.ref], timeout))
+      } catch (error) {
+        throw Error('Nothing was removed. Could not delete ' + item.branch + ' on ' + remote.name + '.\n' + error.message)
+      }
     }
     outcome(act('', ['worktree', 'remove', '--', item.path]))
     try {
       const ref = 'refs/heads/' + item.branch
       if (run('rev-parse', '--verify', ref) !== item.head) throw Error('The branch tip changed.')
       run('merge-base', '--is-ancestor', item.head, 'refs/heads/' + item.base)
-      outcome(act('', ['branch', '-d', '--', item.branch]))
+      // Without its remote branch, -d compares with HEAD, which can be on another branch. The line above checked the base.
+      outcome(act('', ['branch', cleanup.alsoRemote ? '-D' : '-d', '--', item.branch]))
     } catch (error) {
       throw Error('Worktree removed. Could not delete local branch ' + item.branch + '.\n' + error.message)
     }
@@ -455,6 +468,15 @@ export function write({ root, action, paths = [], message, staged, label, head, 
   if (action === 'fetch') {
     if (!run('remote')) throw Error('No remote is configured for this repository.')
     const args = ['fetch', '--no-recurse-submodules']
+    // Forget branches deleted on the remote, and follow tags that moved there. A mirror fetches
+    // straight into local branches or tags, where this would replace or delete the user's own.
+    let specs = ''
+    try { specs = run('config', '--get-regexp', '^remote\\..*\\.fetch$') } catch {} // none configured
+    if (specs.split('\n').every(line => !line || line.includes(' ^') || /:refs\/remotes\/[^:]*$/.test(line))) {
+      args.push('--prune')
+      // Not in the background, where it could undo a tag that was just moved here but not pushed yet.
+      if (!automatic) args.push('--tags', '--force')
+    }
     if (automatic) args.push('--all', '--no-write-fetch-head', '--no-auto-maintenance')
     outcome(act('', args, automatic ? 30000 : timeout))
     return {}

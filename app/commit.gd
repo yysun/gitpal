@@ -472,11 +472,13 @@ func explain(text: String, title := ""):
 	w.button(w.footer(),"Close",w.dialog.hide)
 	w.center_dialog()
 
-func ask(text: String, yes: Callable, action := "Yes", title := ""):
+func ask(text: String, yes: Callable, action := "Yes", title := "", extra: Control = null):
 	w.prompt()
 	if title != "":
 		w.caption(title,&"PopupTitle")
 	w.paragraph(text)
+	if extra:
+		w.options.add_child(extra)
 	var actions: HBoxContainer = w.footer()
 	w.button(actions,"Cancel",w.dialog.hide)
 	w.button(actions,action,func():
