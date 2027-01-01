@@ -25,7 +25,7 @@ In the Godot workspace, keep Files on the left, Viewer in the center and Changes
 - [x] Background wheel, Alt+wheel over workspace content and trackpad pinch zoom smoothly in or out. Zooming in over an angled panel brings it squarely into view and keeps the targeted content visible. Zoom limits prevent losing the workspace. All content remains reachable by scrolling or zooming out.
 - [x] Right-drag or middle-drag pans at any zoom, a zoomed panel up to its edges, keeping zoom, rotation and fill. Cmd and Ctrl do not change a left-drag. Escape during the drag restores the framing.
 - [x] Holding `W`, `A`, `S` or `D` moves the view over a zoomed panel within the same edges, and a tap moves it a small step. It stops on release, Escape, a dialog or loss of focus. `R` straightens and recenters the faced panel at its usual size, keeping full width, or resets the overview.
-- [x] `F` fills the available workspace with the focused panel, defaulting to Viewer in overview. A second press restores the prior framing and zoom. `0` restores the fitted overview directly from any camera view.
+- [x] `F` fills the available workspace with the focused panel, defaulting to Viewer in overview. A second press restores the prior framing and zoom. `0` restores the fitted overview directly from any camera view and, since 2027-01-01, puts swapped panels back in the default order of Files, History and Changes. Escape and `R` keep the order.
 - [x] After 100 cycles through Files, Viewer, Changes and overview at a fixed window size, the panel edges return to their original screen positions within one pixel.
 
 ### Input and recovery

@@ -1451,6 +1451,12 @@ func focus(i):
 	leave()
 	orbit.go(orbit.view(i))
 
+# The default layout: the overview, with Files, History and Changes from the left.
+func home():
+	focus(-1)
+	if orbit.place != [0,1,2]:
+		orbit.drop([0,1,2])
+
 func fill():
 	if orbit.target.fill:
 		shrink()
@@ -1713,7 +1719,7 @@ func key(event):
 		copy_selection()
 	elif not event.alt_pressed and not event.is_command_or_control_pressed():
 		match event.keycode:
-			KEY_0: focus(-1)
+			KEY_0: home()
 			KEY_1, KEY_2, KEY_3: press(event.keycode-KEY_1)
 			KEY_SPACE: toggle_kind()
 			KEY_R: reset()
