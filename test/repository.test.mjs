@@ -168,6 +168,7 @@ test('history labels other worktrees and lists detached ones', t => {
   const main = root.split(/[\\/]/).slice(-2).join('/')
   const listed = trees => trees.map(tree => [tree.name, tree.detached, tree.current])
   assert.deepEqual(listed(trees)[0], [main, false, true])
+  assert.deepEqual(trees.map(tree => [tree.name, tree.branch]).sort(), [['1/A', ''], ['2/A', ''], [main, 'main'], ['feature é', 'feature']].sort())
   assert.deepEqual(listed(trees).sort(), [['1/A', true, false], ['2/A', true, false], [main, false, true], ['feature é', false, false]].sort())
   assert.deepEqual(inspect(one, git).trees.map(tree => tree.name), trees.map(tree => tree.name), 'the order does not depend on the open one')
   assert.deepEqual(inspect(one, git).trees.filter(tree => tree.current).map(tree => tree.name), ['1/A'])

@@ -82,7 +82,7 @@ function worktrees(root, run) {
   const trees = run('worktree', 'list', '--porcelain').split(/\n\n/).map(block => {
     const lines = block.split('\n')
     const value = key => lines.find(line => line.startsWith(key + ' '))?.slice(key.length + 1) ?? ''
-    return { path: value('worktree'), head: value('HEAD'), detached: lines.includes('detached'), current: false,
+    return { path: value('worktree'), head: value('HEAD'), branch: value('branch').replace(/^refs\/heads\//, ''), detached: lines.includes('detached'), current: false,
       gone: lines.some(line => /^prunable( |$)/.test(line)) }
   })
   const real = path => { try { return realpathSync.native(path) } catch { return path } }

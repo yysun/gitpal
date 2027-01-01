@@ -15,6 +15,7 @@ var live := false
 var chooser := false
 var working := 0
 var graph := {"rows":[], "lanes":1}
+var ours := {} # the listed commits that HEAD contains, by id
 var commits := []
 var trees := []
 var paths := []
@@ -34,6 +35,18 @@ func _init():
 func relayout():
 	if live:
 		graph = Lanes.layout(commits,commits[head].oid if head >= 0 else "")
+		ours.clear()
+		var at := {}
+		for i in commits.size():
+			at[commits[i].oid] = i
+		var next := [head] if head >= 0 else []
+		while not next.is_empty():
+			var i: int = next.pop_back()
+			if not ours.has(i):
+				ours[i] = true
+				for parent in commits[i].parents:
+					if at.has(parent):
+						next.append(at[parent])
 		return
 	# Every twelfth sample row merges a one-commit branch.
 	var listed := []
@@ -56,6 +69,49 @@ func oid(id: int) -> String:
 func labels(id: int) -> Array:
 	return commits[id].refs if live and id >= 0 else []
 
+# Without a HEAD there is nothing to tell apart.
+func in_head(id: int) -> bool:
+	return not live or head < 0 or ours.has(id)
+
+# A worktree goes by its branch, which is also what the graph calls it.
+func tree_title(tree: Dictionary) -> String:
+	var held: String = tree.get("branch","")
+	return held if held != "" else tree.name
+
+# What a commit is labeled with. One branch gets one label, which also tells whether it is
+# open here or in another worktree and which remotes have it at this commit.
+func badges(id: int) -> Array:
+	var refs := labels(id)
+	var locals := refs.filter(func(ref): return ref.kind == "branch").map(func(ref): return ref.name)
+	var here := []
+	var result := []
+	# Branches come before tags, whatever order Git names them in.
+	for ref in KINDS.keys().reduce(func(found,kind): return found+refs.filter(func(r): return r.kind == kind),[]):
+		var badge := {"name":ref.name, "kind":ref.kind, "current":false, "tree":ref.kind == "worktree", "remotes":[]}
+		match ref.kind:
+			"branch":
+				var tree := trees.find_custom(func(t): return t.get("branch","") == ref.name)
+				badge.tree = tree >= 0
+				badge.current = tree >= 0 and trees[tree].current
+				badge.remotes = refs.filter(func(r): return r.kind == "remote" and after_remote(r.name) == ref.name).map(func(r): return r.name.get_slice("/",0))
+			"remote":
+				if after_remote(ref.name) in locals:
+					continue
+			"worktree":
+				# The branch label already stands for a worktree that has one.
+				if trees.any(func(t): return t.name == ref.name and t.get("branch","") != ""):
+					continue
+		if badge.current:
+			here.append(badge)
+		else:
+			result.append(badge)
+	if id == head and here.is_empty():
+		here.append({"name":"HEAD", "kind":"branch", "current":true, "tree":true, "remotes":[]})
+	return here+result
+
+func after_remote(ref: String) -> String:
+	return ref.substr(ref.find("/")+1)
+
 func search_text(id: int) -> String:
 	var names := labels(id).map(func(ref): return KINDS[ref.kind]+ref.name)
 	if live and id >= 0 and id == head:
@@ -74,12 +130,12 @@ func update_repo(snapshot):
 	paths = snapshot.files
 	branch = snapshot.label
 	chooser = snapshot.get("chooser",false)
-	working = snapshot.working.size()
 	# Status lists a file twice when it left the index but not the folder. Changes shows it once.
 	var unique := {}
 	for pair in snapshot.working:
 		unique[pair[0]] = true
 	local = unique.keys()
+	working = local.size()
 	# The last list that held the open file tells what comes next once it is gone.
 	if content.get("listed",false) and content.source == "" and file in local:
 		content.files = local
@@ -115,7 +171,7 @@ var lines := ""
 func subject(id: int) -> String:
 	if live:
 		if id < 0:
-			return "%d changed" % working if working else "Clean"
+			return "%d uncommitted file%s" % [working,"" if working == 1 else "s"] if working else "No uncommitted changes"
 		return commits[id].subject
 	if id < 0:
 		return "Refresh workspace #%d" % -id

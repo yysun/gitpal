@@ -4,6 +4,8 @@ Story `graph-deck` · 2026-12-31 · Requirements
 
 The row count and text sizes below are superseded by [denser-panels](../../../../done/2026/12/31/denser-panels.md), and the size of filled text by [full-width-mode](../../../../done/2026/12/31/full-width-mode.md).
 
+The look of labels, tabs and the working tree row is superseded by [graph-labels](../../../../done/2026/12/31/graph-labels.md).
+
 Later the same day the user asked for worktrees too. The graph also labels the repository's other worktrees by folder name, and lists the commits of detached ones. With more than one worktree, tabs above the graph show them all in a fixed order and switch the window between them, keeping the framing.
 
 ## Problem and outcome

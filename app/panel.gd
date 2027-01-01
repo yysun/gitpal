@@ -166,9 +166,13 @@ func label(x: float,y: float,s: String,c := INK,px := 14,width := -1,face: Font 
 func lane_x(lane: int) -> float:
 	return 24.0 + lane*minf(14,(98.0 if wide() else 48.0)/maxi(1,data.graph.lanes-1))
 
+# Gold means something is waiting to be committed.
+func waiting() -> Color:
+	return GOLD if data.working else MUTED
+
 func link(from: Vector2, to: Vector2, lane: int, pending := false):
 	if pending:
-		draw_dashed_line(from,to,GOLD,2,5,true,true)
+		draw_dashed_line(from,to,waiting(),2,5,true,true)
 	else:
 		draw_line(from,to,LANES[lane%LANES.size()],2,true)
 
@@ -189,7 +193,7 @@ func shorten(s: String,px: int,widest: float) -> String:
 func tabs() -> Array:
 	if index != 1 or not data.live or data.mode != "Graph" or data.trees.size() < 2:
 		return []
-	var texts: Array = data.trees.map(func(tree): return shorten(tree.name,13,150 if wide() else 80))
+	var texts: Array = data.trees.map(func(tree): return shorten(data.tree_title(tree),13,150 if wide() else 80))
 	var widths: Array = texts.map(func(text): return width_of(text,13)+26)
 	var room := size.x-28
 	if widths.reduce(func(sum,width): return sum+width+4,0.0) > room:
@@ -290,9 +294,8 @@ func graph(id: int,y: float):
 		if data.head >= 0:
 			link(Vector2(lane_x(0),middle),Vector2(lane_x(0),y+ROW),0,true)
 		draw_circle(Vector2(lane_x(0),middle),5,Color("092644"))
-		draw_circle(Vector2(lane_x(0),middle),5,GOLD,false,2,true)
-		label(x,y+17,"Working tree",GOLD)
-		chip(x+92,y,data.subject(id),GOLD if data.working else MUTED)
+		draw_circle(Vector2(lane_x(0),middle),5,waiting(),false,2,true)
+		label(x,y+17,data.subject(id),waiting())
 		return
 	var row: Dictionary = data.lane_row(id)
 	var dot := Vector2(lane_x(row.lane),middle)
@@ -304,25 +307,57 @@ func graph(id: int,y: float):
 		link(dot,Vector2(lane_x(k),y+ROW),k)
 	draw_circle(dot,5,LANES[row.lane%LANES.size()],true,-1,true)
 	draw_circle(dot,3,Color("092644"))
-	if id == data.head:
-		x = chip(x,y,"HEAD",CYAN)
-	var refs: Array = data.labels(id)
+	var badges: Array = data.badges(id)
 	# Extra width goes to labels and subjects. Author and hash stay at the right.
 	var end := size.x-385 if wide() else 175.0
-	var widest := 130+maxf(0,size.x-720)/4
-	for i in refs.size():
+	var widest := 160+maxf(0,size.x-720)/4
+	for i in badges.size():
 		# Keep room for the subject. Search shows every label in full.
-		var room := end-x-(0 if i == refs.size()-1 else 38)
-		if room < 50:
-			x = chip(x,y,"+%d" % (refs.size()-i),MUTED)
+		var room := end-x-(0 if i == badges.size()-1 else 38)
+		if room < 60:
+			x = chip(x,y,"+%d" % (badges.size()-i),MUTED)
 			break
-		var title: String = data.KINDS[refs[i].kind]+refs[i].name
-		x = chip(x,y,title,{"branch":GREEN,"remote":VIOLET,"tag":GOLD,"worktree":BLUE}[refs[i].kind],minf(room,widest))
-	label(x,y+17,data.subject(id),INK,14,int(size.x-(188 if wide() else 18)-x))
+		x = badge(x,y,badges[i],LANES[row.lane%LANES.size()],minf(room,widest))
+	# Commits outside the open branch step back, unless one is selected.
+	var fade := 1.0 if data.in_head(id) or id == data.revision else 0.55
+	label(x,y+17,data.subject(id),Color(INK,fade),14,int(size.x-(188 if wide() else 18)-x))
 	if not wide():
 		return
-	label(size.x-176,y+17,data.commits[id].author if data.live else data.AUTHORS[posmod(id,4)],MUTED,13,84)
-	label(size.x-88,y+17,data.hash_for(id),CYAN,12,-1,CODE)
+	label(size.x-176,y+17,data.commits[id].author if data.live else data.AUTHORS[posmod(id,4)],Color(MUTED,fade),13,84)
+	label(size.x-88,y+17,data.hash_for(id),Color(CYAN,fade),12,-1,CODE)
+
+# A label has the color of its line. The icon tells a folder (open in a worktree), a branch
+# and a tag apart. Only the open branch is filled.
+func badge(x: float,y: float,ref: Dictionary,tint: Color,widest: float) -> float:
+	var remotes := ", ".join(ref.remotes)
+	var more := width_of(remotes,12)+12 if remotes != "" else 0.0
+	# A short name matters more than the remote.
+	if more and widest-28-more < minf(60,width_of(ref.name,12)):
+		more = 0
+	var text := shorten(ref.name,12,widest-28-more)
+	var split := x+27+width_of(text,12)
+	var width := split+1+more-x
+	box(Rect2(x,y+3,width,18),tint if ref.current else Color(tint,0.13),5,Color.TRANSPARENT if ref.current else Color(tint,0.45))
+	var ink := Color("06182c") if ref.current else tint
+	icon(Vector2(x+12,y+12),"folder" if ref.tree else "tag" if ref.kind == "tag" else "branch",ink)
+	label(x+21,y+16,text,ink,12)
+	if more:
+		draw_line(Vector2(split,y+5),Vector2(split,y+19),Color(ink,0.5),1)
+		label(split+5,y+16,remotes,Color(ink,0.8),12)
+	return x+width+6
+
+func icon(c: Vector2,kind: String,ink: Color):
+	match kind:
+		"folder":
+			draw_rect(Rect2(c+Vector2(-5,-4),Vector2(4,2)),ink)
+			draw_rect(Rect2(c+Vector2(-5,-2.5),Vector2(10,6.5)),ink)
+		"tag":
+			draw_colored_polygon(PackedVector2Array([c+Vector2(-5,0),c+Vector2(-1,-4),c+Vector2(5,-4),c+Vector2(5,4),c+Vector2(-1,4)]),ink)
+		"branch":
+			draw_line(c+Vector2(-2,-3),c+Vector2(-2,4),ink,1.3,true)
+			draw_line(c+Vector2(-2,2),c+Vector2(3,-2),ink,1.3,true)
+			for spot in [Vector2(-2,-4),Vector2(-2,4),Vector2(3,-3)]:
+				draw_circle(c+spot,1.9,ink,true,-1,true)
 
 func _draw():
 	var bounds := Rect2(Vector2(2,2),size-Vector2(4,4))
@@ -334,7 +369,7 @@ func _draw():
 			var selected: bool = value == data.revision if index == 1 else value == data.file and (index == 0 or data.follows())
 			if selected or r == hover:
 				var gold: bool = index == 1 and data.live and value == -1
-				box(Rect2(10,y+1,size.x-24,ROW-2),Color(GOLD,0.2 if selected else 0.1) if gold else Color("164665" if selected else "103451"))
+				box(Rect2(10,y+1,size.x-24,ROW-2),Color(waiting(),0.2 if selected else 0.1) if gold else Color("164665" if selected else "103451"))
 			match index:
 				0:
 					if folders.has(value):
