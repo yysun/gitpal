@@ -2,7 +2,7 @@
 
 Story `graph-deck` · 2026-12-31 · Requirements
 
-The row count and text sizes below are superseded by [denser-panels](../../../../done/2026/12/31/denser-panels.md).
+The row count and text sizes below are superseded by [denser-panels](../../../../done/2026/12/31/denser-panels.md), and the size of filled text by [full-width-mode](../../../../done/2026/12/31/full-width-mode.md).
 
 ## Problem and outcome
 

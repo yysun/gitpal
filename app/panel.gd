@@ -13,6 +13,7 @@ const CODE = preload("res://code.tres")
 const ROW = 24
 const TOP = 92
 var index: int
+var returns := false # Changes fills the window, so it offers a way back to the graph
 var data
 var rows := []
 var folders := {}
@@ -51,11 +52,17 @@ func _ready():
 	refresh()
 	resize(size)
 
-func resize(dim: Vector2):
+# A faced graph that gets shorter keeps its selected commit in view if it was.
+func resize(dim: Vector2, faced := false):
+	var hidden := 0.0
+	if index == 1 and faced:
+		var bottom: float = TOP+(rows.find(data.revision)+1)*ROW-offset
+		if bottom > TOP and bottom <= size.y-12:
+			hidden = maxf(0,bottom-dim.y+12)
 	size = dim
 	if index == 1:
 		editor.size = size - Vector2(24,TOP+12)
-	scroll(0)
+	scroll(hidden)
 
 # A side position has no room for authors and hashes.
 func wide() -> bool:
@@ -182,7 +189,9 @@ func graph(id: int,y: float):
 	if id == data.head:
 		x = chip(x,y,"HEAD",CYAN)
 	var refs: Array = data.labels(id)
-	var end := 335.0 if wide() else 175.0
+	# Extra width goes to labels and subjects. Author and hash stay at the right.
+	var end := size.x-385 if wide() else 175.0
+	var widest := 130+maxf(0,size.x-720)/4
 	for i in refs.size():
 		# Keep room for the subject. Search shows every label in full.
 		var room := end-x-(0 if i == refs.size()-1 else 38)
@@ -190,12 +199,12 @@ func graph(id: int,y: float):
 			x = chip(x,y,"+%d" % (refs.size()-i),MUTED)
 			break
 		var title: String = data.KINDS[refs[i].kind]+refs[i].name
-		x = chip(x,y,title,{"branch":GREEN,"remote":VIOLET,"tag":GOLD}[refs[i].kind],minf(room,130))
-	label(x,y+17,data.subject(id),INK,14,int((532.0 if wide() else size.x-18)-x))
+		x = chip(x,y,title,{"branch":GREEN,"remote":VIOLET,"tag":GOLD}[refs[i].kind],minf(room,widest))
+	label(x,y+17,data.subject(id),INK,14,int(size.x-(188 if wide() else 18)-x))
 	if not wide():
 		return
-	label(544,y+17,data.commits[id].author if data.live else data.AUTHORS[posmod(id,4)],MUTED,13,84)
-	label(632,y+17,data.hash_for(id),CYAN,12,-1,CODE)
+	label(size.x-176,y+17,data.commits[id].author if data.live else data.AUTHORS[posmod(id,4)],MUTED,13,84)
+	label(size.x-88,y+17,data.hash_for(id),CYAN,12,-1,CODE)
 
 func _draw():
 	var bounds := Rect2(Vector2(2,2),size-Vector2(4,4))
@@ -237,6 +246,8 @@ func _draw():
 			label(110,73,"History   /   %d commits" % (data.commits.size() if data.live else rows.size()),MUTED)
 			draw_line(Vector2(18,89),Vector2(62,89),CYAN,3)
 	elif index == 2:
-		label(20,73,data.hash_for(data.revision)+"    /    %d files" % rows.size(),CYAN)
+		if returns:
+			label(20,73,"‹ Back",CYAN)
+		label(110 if returns else 20,73,data.hash_for(data.revision)+"    /    %d files" % rows.size(),CYAN)
 	else:
 		label(20,73,data.branch if data.live else ("preview" if data.tree else "main"),GREEN,14,size.x-34)

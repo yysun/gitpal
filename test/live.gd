@@ -160,6 +160,21 @@ func graph_rows():
 	check(w.data.revision == 0 and w.data.subject(-1).begins_with(str(w.snapshot.working.size())),"count beside a commit")
 	w.activate(1,Vector2(100,graph.TOP+5),false)
 	check(w.data.revision == -1 and w.data.codes.size() == w.snapshot.working.size(),"row returns to working tree")
+	# At full width a commit leads to its changes once they are read, and Back to the graph.
+	w.expand(1)
+	w.activate(1,Vector2(200,graph.TOP+graph.ROW+5),false)
+	await loaded()
+	check(w.data.revision == 0 and w.filled(2),"commit opens Changes")
+	w.open(w.data.changes()[0],"Diff")
+	await loaded()
+	check(w.filled(1),"diff at full width")
+	w.previous()
+	check(w.filled(2) and w.data.mode == "Graph","Back to Changes")
+	w.previous()
+	check(w.filled(1),"Back to the graph")
+	w.activate(1,Vector2(200,graph.TOP+5),false)
+	check(w.data.revision == -1 and w.filled(2),"working tree opens Changes")
+	w.focus(-1)
 	# Back keeps the place in Changes.
 	for i in 30:
 		write("many%02d" % i,"x")

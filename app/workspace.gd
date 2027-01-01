@@ -6,9 +6,11 @@ var data := preload("res://sample.gd").new()
 var snapshot := {"history":"", "status":""}
 var panels := []
 var restore := {}
+var led := false # content picked at full width led to the Viewer
 var back := []
 const NONE := -2
-var titled := NONE # what the second press of a double-click faces
+const HERE := -3
+var titled := NONE # what the second press of a double-click fills, -1 to leave fill or HERE for nothing
 var gesture := {}
 var dialog := PanelContainer.new()
 var options := VBoxContainer.new()
@@ -143,6 +145,10 @@ func _process(delta):
 		var control = views.get_child(i+1)
 		if control.flat == (i == current):
 			control.flat = i != current
+	views.get_child(5).flat = not orbit.target.fill
+	if panels[2].returns != filled(2):
+		panels[2].returns = filled(2)
+		panels[2].redraw()
 
 func refit():
 	cancel()
@@ -502,6 +508,8 @@ func complete(result):
 			data.set_changes(result.changes)
 			panels[2].offset = 0
 			refresh()
+			if pending.show:
+				arrive(2)
 		"file","diff":
 			data.lines = result.get("text",result.get("error",""))
 			refresh()
@@ -520,14 +528,19 @@ func working_tree():
 	panels[2].offset = 0
 	refresh()
 
-func select_revision(id):
-	if data.live and id < 0:
-		working_tree()
-	elif data.live:
+# At full width Changes is out of view, so picking a commit there moves on to it.
+func select_revision(id, show := false):
+	if data.live and id >= 0:
 		read_repo("changes",snapshot.root,id)
+		pending.show = show
+		return
+	if data.live:
+		working_tree()
 	else:
 		data.select(id)
 		refresh()
+	if show:
+		arrive(2)
 
 func arrival():
 	dialog.hide()
@@ -553,7 +566,7 @@ func locate(id):
 	reveal(id)
 	refresh()
 	face_viewer()
-	focus(1)
+	face(1)
 
 # Stay at the top while the row fits there, so the working tree remains in view.
 func reveal(id):
@@ -566,11 +579,14 @@ func reveal(id):
 func open(path, mode):
 	var editor = panels[1].editor
 	if data.mode != mode or path != data.file:
-		back.append([data.mode,data.file,editor.scroll_vertical,editor.scroll_horizontal])
+		back.append([data.mode,data.file,editor.scroll_vertical,editor.scroll_horizontal,-1])
 		# Changing the diff keeps Back one action away from the graph.
 		if mode == "Diff" and data.mode == "Diff":
 			back.pop_back()
 		load_content(path,mode)
+	# At full width Back returns to the list that this was picked from.
+	if not back.is_empty() and not filled(1):
+		back[-1][4] = orbit.target.panel if orbit.target.fill else -1
 	face_viewer()
 
 func load_content(path, mode):
@@ -582,6 +598,12 @@ func load_content(path, mode):
 	refresh()
 
 func previous():
+	if filled(2):
+		back.clear()
+		data.select(data.revision)
+		refresh()
+		arrive(1)
+		return
 	if back.is_empty():
 		return
 	var entry = back.pop_back()
@@ -594,30 +616,66 @@ func previous():
 			pending.back_entry = entry
 		else:
 			restore_scroll(entry)
-	face_viewer()
+	if orbit.target.fill and entry[4] >= 0:
+		arrive(entry[4])
+	else:
+		face_viewer()
 
 # Content needs the wide middle position to be readable.
 func face_viewer():
-	titled = 1
+	titled = HERE
 	cancel_pointer()
-	if orbit.place[1] != 1:
+	if orbit.target.fill:
+		led = true
+	elif orbit.place[1] != 1:
 		orbit.bring(1)
 		orbit.go(orbit.target)
 	if orbit.target.panel != 1:
-		focus(1)
+		face(1)
+
+func filled(i) -> bool:
+	return orbit.target.fill and orbit.target.panel == i
+
+# A click led here, so the second press of a double-click is not meant for this panel.
+func arrive(i):
+	titled = HERE
+	led = false
+	face(i)
+
+# Full width is a mode: moving on to another panel's content keeps it.
+func face(i):
+	cancel_pointer()
+	orbit.go(orbit.view(i,1,Vector2(0.5,0.5),orbit.target.fill))
+
+# Full width needs no change of order. Only leaving it on content does.
+func leave():
+	cancel_pointer()
+	if led and filled(1):
+		orbit.bring(1)
+	led = false
 
 func focus(i):
-	cancel_pointer()
+	leave()
 	orbit.go(orbit.view(i))
 
 func fill():
-	cancel_pointer()
 	if orbit.target.fill:
-		orbit.go(restore)
+		shrink()
 	else:
+		expand(1 if orbit.target.panel < 0 else orbit.target.panel)
+
+# Give a panel the whole window below the header. Turning the view shows its neighbors.
+func expand(i):
+	cancel_pointer()
+	if not orbit.target.fill:
 		restore = orbit.target
-		var i = orbit.target.panel
-		orbit.go(orbit.view(1 if i < 0 else i,1,Vector2(0.5,0.5),true))
+		led = false
+	orbit.go(orbit.view(i,1,Vector2(0.5,0.5),true))
+
+func shrink():
+	leave()
+	var i: int = orbit.target.panel
+	orbit.go(restore if restore.panel in [-1,i] else orbit.view(i))
 
 func zoom(factor: float, point := Vector2(-1,-1)):
 	var state = orbit.target
@@ -657,6 +715,7 @@ func cancel_pointer():
 	elif gesture.get("kind") == "swap":
 		orbit.drop(gesture.order)
 	gesture.clear()
+	orbit.held = false
 
 func cancel():
 	cancel_pointer()
@@ -670,14 +729,23 @@ func forward(event, local):
 
 func activate(i,p,double):
 	var panel = panels[i]
-	if double and orbit.stable.panel == i and p.y < 52:
-		focus(-1)
-	elif (p.y < 52 and p.x >= panel.size.x-58) or (double and p.y < panel.TOP and not (i == 1 and data.mode != "Graph" and p.y >= 52 and p.x < 100)):
+	var leaving: bool = (filled(2) if i == 2 else i == 1 and data.mode != "Graph") and p.y >= 52 and p.y < panel.TOP and p.x < 100
+	if double and p.y < panel.TOP and not leaving:
+		if filled(i):
+			shrink()
+		else:
+			expand(i)
+	elif p.y < 52 and p.x >= panel.size.x-58:
 		focus(i)
-	elif i == 1 and data.mode != "Graph" and p.y >= 52 and p.y < panel.TOP and p.x < 100:
+	elif leaving:
 		previous()
 	elif p.y < 52:
-		titled = -1 if orbit.stable.panel == i else i
+		titled = -1 if filled(i) else i
+		if filled(i):
+			return
+		if orbit.target.fill:
+			face(i)
+			return
 		var before: Array = orbit.place
 		orbit.bring(i)
 		orbit.go(orbit.target if orbit.target.panel < 0 or orbit.place == before else orbit.view(i))
@@ -697,7 +765,7 @@ func activate(i,p,double):
 						panel.expanded.append(value)
 					panel.refresh()
 			1:
-				select_revision(value)
+				select_revision(value,orbit.target.fill)
 			2: open(value,"File" if data.live and data.revision < 0 else "Diff")
 
 func key(event):
@@ -799,7 +867,10 @@ func _input(event):
 	var facing := titled
 	titled = NONE
 	if event.double_click and button_id == MOUSE_BUTTON_LEFT and facing != NONE:
-		focus(facing)
+		if facing == -1:
+			shrink()
+		elif facing != HERE:
+			expand(facing)
 		return
 	var kind := "turn"
 	if button_id == MOUSE_BUTTON_LEFT and i >= 0:
@@ -826,8 +897,8 @@ func drag(event):
 		if delta.length() > 5:
 			g.moved = true
 			if g.kind == "click":
-				# A header picks up its panel. The list below it turns the view.
-				g.kind = "swap" if g.local.y < panels[i].TOP else "turn"
+				# A header picks up its panel, unless it fills the window. The list turns the view.
+				g.kind = "swap" if g.local.y < panels[i].TOP and not orbit.target.fill else "turn"
 				g.order = orbit.place
 				if g.kind == "turn":
 					Input.set_default_cursor_shape(Input.CURSOR_MOVE)
@@ -850,7 +921,7 @@ func drag(event):
 		gesture = {}
 		if g.interrupted and not event.canceled and g.kind in ["click","editor","scroll"]:
 			# Hold projection during capture. A row action can supersede this focus.
-			orbit.go(orbit.view(i))
+			face(i)
 		if event.canceled:
 			gesture = g
 			cancel()

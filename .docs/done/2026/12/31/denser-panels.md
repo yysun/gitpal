@@ -1,5 +1,7 @@
 # Denser panels
 
+Fill is superseded by [full-width-mode](full-width-mode.md).
+
 ## Summary
 
 The overview shows more at once, on a new background. Requested step by step by the user on 2026-12-31.

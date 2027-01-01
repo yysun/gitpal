@@ -76,6 +76,35 @@ func framed(i):
 	check(o.screen(i,o.shown(i)/2).distance_to(o.center())<1,"center")
 	bounds(i)
 
+func seen(x):
+	var found := []
+	for y in range(64,int(w.size.y),80):
+		found.append(o.hit(Vector2(x,y)))
+	return found
+
+# The panel takes the width of the window. Turning the view shows each neighbor.
+func filled(i):
+	framed(i)
+	check(o.stable.fill,"fill "+str(i))
+	var left = o.screen(i,Vector2.ZERO).x
+	var right = o.screen(i,o.shown(i)).x
+	check(left < 20 and right > w.size.x-20,"full width %s to %s of %s" % [left,right,w.size.x])
+	for x in range(1,int(w.size.x),40):
+		check(seen(x).all(func(j): return j in [i,-1]),"neighbors wait outside the window")
+	var others := []
+	for amount in [0.4,-0.4]:
+		o.apply(o.pose,Vector2(amount,0))
+		for x in range(1,int(w.size.x),40):
+			for j in seen(x):
+				if j not in [i,-1] and j not in others:
+					others.append(j)
+	o.apply(o.pose,o.stable.turn)
+	check(others.size() == 2,"turning shows both neighbors, not only "+str(others))
+
+func snap():
+	o.finish()
+	o.land(1)
+
 func sizes():
 	for dim in [Vector2i(1440,900),Vector2i(1000,650),Vector2i(1440,700),Vector2i(560,360)]:
 		root.size = dim*density
@@ -93,7 +122,18 @@ func sizes():
 		check(o.screen(1,o.pixel(1,Vector2(300,300))).distance_to(Vector2(300,300)) < 0.01,"pixels round trip")
 		check(o.camera.unproject_position(o.surfaces[0].position).distance_to(at(0,o.shown(0).x/2,o.shown(0).y/2)) < 0.5,"pointer matches the picture")
 		var scales = [o.view(-1),o.view(1),o.view(1,1,Vector2(0.5,0.5),true)].map(func(state): return o.resolve(state).y)
-		check(scales[0] < scales[1] and scales[1] < scales[2],"overview, focus, fill at "+str(dim))
+		check(scales[0] < scales[1] and scales[1] <= scales[2],"overview, focus, fill at "+str(dim))
+		for i in 3:
+			w.focus(i)
+			snap()
+			key(KEY_F)
+			snap()
+			filled(i)
+			key(KEY_F)
+			snap()
+			check(o.stable.panel == i and not o.stable.fill,"F returns to focus")
+		w.focus(-1)
+		snap()
 
 func sky():
 	for x in range(5,int(w.size.x),15):
@@ -144,6 +184,180 @@ func rest():
 	for i in 90:
 		o._process(1/60.0)
 
+func graph_to(n):
+	w.panels[1].scroll(n*w.panels[1].ROW-w.panels[1].offset)
+
+# Sequences that once went wrong around full width.
+func mixed():
+	for k in [KEY_F,KEY_2,KEY_0]:
+		w.focus(-1)
+		rest()
+		var from = sky()
+		mouse(from)
+		move(from+Vector2(60,0))
+		key(k)
+		rest()
+		check(not o.moving and not o.held,"a key during a turn comes to rest")
+		check(o.stable.fill == (k == KEY_F) and o.stable.panel == (-1 if k == KEY_0 else 1),"the key still decides")
+		mouse(from+Vector2(60,0),1,false)
+		rest()
+		check(not o.moving and o.stable == o.target,"letting go changes nothing")
+	var g = w.panels[1]
+	for go in [func(): w.expand(1),func(): w.focus(1)]:
+		w.focus(-1)
+		rest()
+		graph_to(0)
+		var last = g.row_at(Vector2(200,g.size.y-13))-1
+		click(row(1,200,last))
+		go.call()
+		rest()
+		var bottom = g.TOP+(last+1)*g.ROW-g.offset
+		check(d.revision == g.rows[last] and g.offset > 0 and bottom <= g.size.y-11,"the selected commit stays in view")
+		w.focus(-1)
+		rest()
+		graph_to(0)
+		click(row(1,200,2))
+		go.call()
+		rest()
+		check(g.offset == 0,"a visible selection moves nothing")
+	# Files was put in the middle. Reading a file and going back leaves it there.
+	w.back.clear()
+	w.focus(-1)
+	o.drop([1,0,2])
+	rest()
+	w.expand(0)
+	rest()
+	click(row(0,150,1))
+	rest()
+	filled(1)
+	check(o.place == [1,0,2],"opening keeps the order")
+	click(at(1,40,73))
+	rest()
+	key(KEY_F)
+	rest()
+	check(o.place == [1,0,2] and o.stable.panel == -1,"leaving from Files keeps the order")
+	for k in [KEY_F,KEY_2]:
+		o.drop([1,0,2])
+		w.expand(0)
+		rest()
+		click(row(0,150,1))
+		rest()
+		key(k)
+		rest()
+		check(d.mode == "File" and w.panels[1].wide() and not o.stable.fill,"leaving on a file keeps it readable")
+		key(KEY_0)
+		w.head()
+		w.back.clear()
+		w.focus(-1)
+	# The file that is already open still leads back to the list.
+	for i in [0,2]:
+		w.back.clear()
+		d.select(d.head)
+		w.refresh()
+		o.drop([0,1,2])
+		w.focus(-1)
+		rest()
+		click(row(i,150,1 if i == 0 else 0))
+		rest()
+		w.expand(i)
+		rest()
+		click(row(i,150,1 if i == 0 else 0))
+		rest()
+		filled(1)
+		click(at(1,40,73))
+		rest()
+		filled(i)
+	w.back.clear()
+	w.focus(-1)
+	o.drop([0,1,2])
+	graph_to(0)
+	rest()
+
+# Full width lasts while moving from panel to panel, until it is left on purpose.
+func wide_mode():
+	for start in [-1,0,2]:
+		for i in [0,2]:
+			for twice in [false,true]:
+				w.data.select(w.data.revision)
+				w.back.clear()
+				w.refresh()
+				o.drop([0,1,2])
+				w.focus(start)
+				rest()
+				w.expand(i)
+				rest()
+				filled(i)
+				click(row(i,150,1 if i == 0 else 0),twice)
+				rest()
+				check(d.mode != "Graph","a row opens at full width")
+				filled(1)
+				click(at(1,40,73),twice)
+				rest()
+				check(d.mode == "Graph","Back at full width")
+				filled(i)
+				w.head()
+				rest()
+				filled(1)
+				key(KEY_F)
+				rest()
+				check(not o.stable.fill and o.stable.panel == (-1 if start < 0 else 1),"leaving keeps the panel in view")
+	# Graph, Changes, diff and back again, with the graph where it was.
+	for twice in [false,true]:
+		w.expand(1)
+		rest()
+		graph_to(10)
+		click(row(1,200,3),twice)
+		rest()
+		check(d.revision == 13 and d.mode == "Graph","a commit opens Changes only")
+		filled(2)
+		w._process(0)
+		check(w.panels[2].returns,"Changes offers Back")
+		click(row(2,150,0))
+		rest()
+		check(d.mode == "Diff","diff from Changes")
+		filled(1)
+		if twice:
+			key(KEY_LEFT,false,true)
+			rest()
+			filled(2)
+			key(KEY_LEFT,false,true)
+		else:
+			click(at(1,40,73),true)
+			rest()
+			filled(2)
+			click(at(2,40,73),true)
+		rest()
+		filled(1)
+		check(d.mode == "Graph" and d.revision == 13 and w.panels[1].offset == 10*w.panels[1].ROW,"the graph is where it was")
+		w.focus(-1)
+		rest()
+		click(row(1,200,2))
+		rest()
+		check(o.stable.panel == -1,"elsewhere a commit only selects")
+		w._process(0)
+		check(not w.panels[2].returns,"no Back beside the graph")
+		graph_to(0)
+	# Turn until a neighbor shows, then pick it.
+	w.expand(1)
+	rest()
+	for amount in [0.4,-0.4]:
+		var state = o.target.duplicate()
+		state.turn = Vector2(amount,0)
+		o.go(state)
+		rest()
+		for i in [0,2]:
+			var p = at(i,60,26)
+			if Rect2(Vector2(0,58),w.size-Vector2(0,58)).has_point(p) and o.hit(p) == i:
+				click(p)
+				rest()
+				filled(i)
+				w.expand(1)
+				rest()
+				break
+	w.back.clear()
+	w.focus(-1)
+	rest()
+
 # Runs with and without animation. Without it, the Viewer is already under the second press.
 func titles():
 	for i in [2,0,2,1]:
@@ -162,8 +376,13 @@ func titles():
 			again(p)
 			rest()
 			check(o.place[i] == 1 and o.stable.panel == i,"a double click stays with its panel")
-			framed(i)
-			click(title(i),true)
+			filled(i)
+			p = title(i)
+			click(p)
+			for n in wait:
+				o._process(1/60.0)
+			check(o.target.fill,"one click on a filled title does nothing")
+			again(p)
 			rest()
 			check(o.place[i] == 1 and o.stable.panel == -1,"a double click goes back")
 			click(title(1))
@@ -199,7 +418,22 @@ func titles():
 			rest()
 			click(at(i,60,y),true)
 			rest()
-			check(o.stable.panel == -1,"a double click leaves a faced panel")
+			filled(i)
+			var order = o.place.duplicate()
+			var held = at(i,200,y)
+			mouse(held)
+			move(held+Vector2(-120,0))
+			mouse(held+Vector2(-120,0),1,false)
+			rest()
+			check(o.place == order and o.stable.fill,"a filled header swaps nothing")
+			key(KEY_ESCAPE)
+			rest()
+			check(o.stable.panel == i and not o.stable.fill,"escape returns to the faced panel")
+			key(KEY_F)
+			rest()
+			click(at(i,60,y),true)
+			rest()
+			check(o.stable.panel == i and not o.stable.fill,"a double click returns to the faced panel")
 	for i in [0,2]:
 		for wait in [0,6,20]:
 			w.focus(-1)
@@ -212,7 +446,7 @@ func titles():
 				o._process(1/60.0)
 			again(spot)
 			rest()
-			check(o.place == [0,1,2] and o.stable.panel == 1,"double clicking a row ends at the Viewer")
+			check(o.place == [0,1,2] and o.stable.panel == 1 and not o.stable.fill,"double clicking a row ends at the Viewer")
 			w.focus(-1)
 			o.bring(i)
 			rest()
@@ -240,6 +474,8 @@ func titles():
 	mouse(at(0,300,300),1,false)
 	rest()
 	check(o.place == [0,1,2] and o.stable.panel == 1,"Back during a drag still shows the Viewer")
+	wide_mode()
+	mixed()
 	# Everything that shows content in the Viewer needs its wide position.
 	for facing in [-1,2,1]:
 		for act in ["change","file","head"]:
@@ -333,7 +569,7 @@ func swaps():
 	for i in 3:
 		check(absf(o.screen(i,o.shown(i)/2).x-before[i]) < 1,"original places")
 	click(at(1,140,26),true)
-	framed(1)
+	filled(1)
 	click(at(1,140,26),true)
 	check(o.stable.panel==-1,"double click again goes back")
 
@@ -378,7 +614,7 @@ func run():
 			check(corners[i].distance_to(at(i,0,0))<1,"drift")
 	for i in 3:
 		click(at(i,140,26),true)
-		framed(i)
+		filled(i)
 		key(KEY_0)
 	o.drop([0,1,2])
 	key(KEY_LEFT)

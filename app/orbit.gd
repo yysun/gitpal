@@ -9,8 +9,7 @@ const TALLEST = 1400.0
 const EDGE = 1.16 # how much the outer edge of an angled panel is enlarged
 const ABOVE = 62.0 # window pixels kept for the header
 const BELOW = 10.0
-const CLOSER = 1.15 # how much a focused panel is enlarged over the overview
-const CLOSEST = 1.25
+const CLOSER = 1.15 # how much a focused or filled panel is enlarged over the overview
 const ANGLE = 0.407
 const MIDDLE = 0.28 # half the angle that the middle position covers
 const TURN = Vector2(0.7,0.35)
@@ -85,11 +84,24 @@ func tall(state: Dictionary) -> float:
 
 # A position owns its size and direction. A panel takes both when it moves there.
 func size_at(slot: int, state: Dictionary) -> Vector2:
-	var straight: bool = slot == (1 if state.panel == OVERVIEW else place[state.panel])
-	return Vector2(WIDTHS[slot],floorf(tall(state)/(1.0 if straight else EDGE)))
+	var straight: bool = slot == (1 if state.panel == OVERVIEW else seat(state.panel,state))
+	var width: float = full_width(state) if state.fill and straight else WIDTHS[slot]
+	return Vector2(floorf(width),floorf(tall(state)/(1.0 if straight else EDGE)))
 
 func extent(i: int, state := target) -> Vector2:
-	return size_at(place[i],state)
+	return size_at(seat(i,state),state)
+
+# A filled panel takes the middle while it is filled, trading places with the one there.
+# The order itself stays, so leaving fill puts both back.
+func seat(i: int, state: Dictionary) -> int:
+	if state.fill and i == state.panel:
+		return 1
+	if state.fill and place[i] == 1:
+		return place[state.panel]
+	return place[i]
+
+func full_width(state: Dictionary) -> float:
+	return space().x/base(state)
 
 # The size on screen now, which is on its way to extent() during a swap.
 func shown(i: int) -> Vector2:
@@ -101,13 +113,18 @@ func resize(i: int, dim: Vector2):
 	plane.material_override.uv1_scale = Vector3(dim.x/room.x,dim.y/room.y,1)
 	if plane.mesh.size != dim:
 		plane.mesh.size = dim
-		panels[i].resize(dim)
+		panels[i].resize(dim,i == target.panel)
 
 func home(i: int) -> Transform3D:
-	return at_slot(place[i])
+	return at_slot(seat(i,target))
 
 func at_slot(slot: int) -> Transform3D:
-	var facing := Basis(Vector3.UP,(1-slot)*ANGLE)
+	var angle := (1-slot)*ANGLE
+	if target.fill:
+		# Keep each neighbor just outside the window, where turning the view finds it.
+		var edge := get_viewport().get_visible_rect().size.x/2/base(target)+8
+		angle = (1-slot)*(atan(edge/RADIUS)+atan(WIDTHS[slot]/2/RADIUS))
+	var facing := Basis(Vector3.UP,angle)
 	return Transform3D(facing,-facing.z*RADIUS)
 
 # Glide to the current order. A panel still in hand only takes on its new size.
@@ -181,8 +198,9 @@ func drop(order: Array):
 
 # Fit the viewports to the window. Draw panels at twice their size once it shows them enlarged.
 func sharpen():
-	room = Vector2(WIDTHS[1],ceilf(tall(view(OVERVIEW))))
-	var shown: float = base(view(1,1,Vector2(0.5,0.5),true)) * get_window().content_scale_factor
+	var full := view(1,1,Vector2(0.5,0.5),true)
+	room = Vector2(maxf(WIDTHS[1],ceilf(full_width(full))),ceilf(tall(view(OVERVIEW))))
+	var shown: float = base(full) * get_window().content_scale_factor
 	var density := 2 if shown > 1.3 else 1
 	for vp in find_children("*","SubViewport",false,false):
 		var wanted := Vector2i(room*density)
@@ -205,7 +223,7 @@ func base(state: Dictionary) -> float:
 	var overview := minf(space().x/SPREAD,space().y/SHORTEST)
 	if state.panel == OVERVIEW:
 		return overview
-	return minf(overview*(CLOSEST if state.fill else CLOSER),space().x/WIDTHS[1])
+	return minf(overview*CLOSER,space().x/WIDTHS[1])
 
 # Pose components are panel angle in steps, pixels per unit and local offset.
 func resolve(state: Dictionary) -> Vector4:
@@ -215,7 +233,7 @@ func resolve(state: Dictionary) -> Vector4:
 	var scale_factor: float = base(state) * state.zoom
 	var overflow: Vector2 = (extent(i,state) - space()/scale_factor).max(Vector2.ZERO)
 	var shift: Vector2 = overflow * (state.anchor - Vector2(0.5,0.5))
-	return Vector4((1-place[i])*ANGLE, scale_factor, shift.x, shift.y)
+	return Vector4((1-seat(i,state))*ANGLE, scale_factor, shift.x, shift.y)
 
 # A turn swings the camera around the point it faces, keeping its distance.
 func apply(p: Vector4, swing := Vector2.ZERO):
@@ -237,7 +255,7 @@ func go(state: Dictionary):
 	if target.panel != OVERVIEW or reduced:
 		lean_goal = Vector2.ZERO
 	moving = true
-	if reduced or near(0.00001):
+	if reduced or (near(0.00001) and not widening()):
 		finish()
 
 # The overview leans a little toward the pointer, which shows its depth. A panel
@@ -253,6 +271,10 @@ func steer(state: Dictionary):
 	moving = true
 	if reduced:
 		apply(resolve(target),target.turn)
+
+# Entering or leaving full width may only resize panels. It can be canceled until they rest.
+func widening() -> bool:
+	return settling and target.fill != stable.fill
 
 func near(limit: float) -> bool:
 	var goal := resolve(target)
@@ -293,7 +315,7 @@ func _process(delta: float):
 		var twist: Vector2 = (swing_speed+turned*SPRING)*delta
 		swing_speed = (swing_speed-twist*SPRING)*decay
 		apply(goal+(off+push)*decay,target.turn+(turned+twist)*decay)
-		if not held and near(0.0004) and speed.length() < 0.05 and swing_speed.length() < 0.01:
+		if not held and not widening() and near(0.0004) and speed.length() < 0.05 and swing_speed.length() < 0.01:
 			finish()
 	if settling:
 		settled += delta
