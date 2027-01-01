@@ -18,7 +18,15 @@ The `ROLES` table lists sources in priority order for each of GitPal's 49 indivi
 | Toolbar | Active title bar colors | Panel background and border, general foreground |
 | Picker shadows | `widget.shadow` | Keep native colors |
 
-Related colors are approximations. For example, a theme may use a non-blue modified-line gutter. Mapping preserves the supplied value. It does not ensure two accents remain distinct or that text has enough contrast on every surface. Check those combinations when building the theme engine, especially for partial light themes.
+Related colors are approximations. For example, a theme may use a non-blue modified-line gutter. Mapping preserves the supplied value. The theme engine handles contrast and accent separation after mapping.
+
+## Choosing and restoring a theme
+
+Open **••• → Theme…** to switch between **GitPal Original** and **GitPal Light**. A checkmark identifies the active choice. Choose **GitPal Original** to restore the default. A change applies to the current window immediately and becomes the default for future launches across repositories.
+
+[The engine](../app/theme_engine.gd) keeps Original's exact native values. It fills sparse palettes from a light or dark base, composites translucent surfaces and adjusts foregrounds for legibility. The targets for non-original palettes are 4.5:1 for primary text on resting surfaces and 3:1 for resting picker borders. Similar branch and worktree accents fall back to green and blue.
+
+GitPal saves the selected name and any recognized custom color inputs in `user://theme.json` in Godot's application data directory. A missing or invalid preference starts with Original. Failed saves leave the active palette unchanged. Theme file import is a separate feature.
 
 ## Collections and native values
 
@@ -28,5 +36,7 @@ Related colors are approximations. For example, a theme may use a non-blue modif
 - The remaining 39 tokens are GitPal's type sizes, scaling, radii, shadow geometry, tints and opacity values. Workbench color settings cannot change them.
 
 ## Focused verification
+
+Run `godot --headless --path app --script ../test/theme_engine.gd` and `godot --headless --path app --script ../test/theme_workspace.gd` for resolution, persistence and live switching. Both use temporary preferences.
 
 Run `godot --headless --path app --script ../test/theme_mapping.gd`. To check real palettes, append `--` and the paths of JSON files containing resolved color dictionaries with editor foreground and background values. Do not pass extension manifests or whole theme files.

@@ -2,6 +2,10 @@
 extends Control
 
 const Tokens = preload("res://design_tokens.gd")
+const ThemeEngine = preload("res://theme_engine.gd")
+var themes := ThemeEngine.new()
+var palette: Dictionary:
+	get: return themes.palette
 const PanelView = preload("res://panel.gd")
 var orbit := preload("res://orbit.gd").new()
 var data := preload("res://sample.gd").new()
@@ -43,8 +47,8 @@ var tree_button: Button
 var reminder_strip := Control.new()
 var loop_actions := HBoxContainer.new()
 var reminder_offset := 0.0
-var reminder_glow := reminder_style(false)
-var reminder_hover := reminder_style(true)
+var reminder_glow: StyleBoxFlat
+var reminder_hover: StyleBoxFlat
 var glow_phase := 0.0
 var quick_actions := HBoxContainer.new()
 var dismissed := {}
@@ -60,8 +64,9 @@ func _ready():
 	get_tree().auto_accept_quit = false
 	if snapshot.has("root"):
 		data.attach(snapshot)
-	theme = Theme.new()
-	theme.default_font_size = Tokens.FONT_UI
+	theme = themes.control_theme()
+	reminder_glow = reminder_style(false)
+	reminder_hover = reminder_style(true)
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	mouse_filter = MOUSE_FILTER_IGNORE
 	var layer := CanvasLayer.new()
@@ -82,6 +87,7 @@ func _ready():
 	add_child(orbit)
 	for i in 3:
 		var panel = PanelView.new()
+		panel.palette = palette
 		panel.data = data
 		panel.index = i
 		panel.form = source if i == 2 else null
@@ -95,7 +101,7 @@ func _ready():
 	add_child(browser_hint)
 	var logo := button(top,"GitPal" if data.live else "GitPal   /   Demo",menu)
 	logo.add_theme_font_size_override("font_size",Tokens.FONT_HEADING)
-	logo.add_theme_color_override("font_color",Tokens.HUD_EMPHASIS)
+	logo.add_theme_color_override("font_color",palette.HUD_EMPHASIS)
 	tree_button = button(top,"main  ▾",switch_tree)
 	tree_button.clip_text = true
 	tree_button.custom_minimum_size.x = 150
@@ -106,7 +112,7 @@ func _ready():
 		reminder_strip.add_child(row)
 		row.add_theme_constant_override("separation",12)
 	warning = button(top,"Not updating",show_trouble)
-	warning.add_theme_color_override("font_color",Tokens.WARNING_FOREGROUND)
+	warning.add_theme_color_override("font_color",palette.WARNING_FOREGROUND)
 	warning.hide()
 	jump = button(top,"Jump to HEAD",head)
 	button(top,"•••",menu)
@@ -129,9 +135,9 @@ func _ready():
 
 func skin() -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
-	style.bg_color = Tokens.HUD_BACKGROUND
+	style.bg_color = palette.HUD_BACKGROUND
 	style.set_border_width_all(1)
-	style.border_color = Tokens.HUD_BORDER
+	style.border_color = palette.HUD_BORDER
 	style.set_corner_radius_all(Tokens.HUD_RADIUS)
 	style.set_content_margin_all(7)
 	return style
@@ -148,7 +154,7 @@ func button(parent, title, action) -> Button:
 	b.flat = true
 	b.focus_mode = FOCUS_NONE
 	b.add_theme_font_size_override("font_size",Tokens.FONT_UI)
-	b.add_theme_color_override("font_color",Tokens.HUD_FOREGROUND)
+	b.add_theme_color_override("font_color",palette.HUD_FOREGROUND)
 	b.pressed.connect(action)
 	parent.add_child(b)
 	return b
@@ -266,22 +272,25 @@ func add_reminder_button(row,item):
 	shortcut.tooltip_text = item.title+"\n"+item.detail
 	shortcut.flat = false
 	shortcut.mouse_default_cursor_shape = CURSOR_POINTING_HAND
-	shortcut.add_theme_color_override("font_color",Tokens.REMINDER_ACCENT)
-	shortcut.add_theme_color_override("font_hover_color",Tokens.HUD_EMPHASIS)
+	style_reminder(shortcut)
+
+func style_reminder(shortcut: Button):
+	shortcut.add_theme_color_override("font_color",palette.REMINDER_ACCENT)
+	shortcut.add_theme_color_override("font_hover_color",palette.HUD_EMPHASIS)
 	shortcut.add_theme_stylebox_override("normal",reminder_glow)
 	shortcut.add_theme_stylebox_override("hover",reminder_hover)
 	shortcut.add_theme_stylebox_override("pressed",reminder_hover)
 
 func reminder_style(highlight: bool) -> StyleBoxFlat:
 	var glow := StyleBoxFlat.new()
-	glow.bg_color = Tokens.PANEL_BACKGROUND.lerp(Tokens.REMINDER_ACCENT,Tokens.REMINDER_HOVER_TINT if highlight else Tokens.REMINDER_TINT)
-	glow.border_color = Color(Tokens.REMINDER_ACCENT,Tokens.REMINDER_BORDER_OPACITY)
+	glow.bg_color = palette.PANEL_BACKGROUND.lerp(palette.REMINDER_ACCENT,Tokens.REMINDER_HOVER_TINT if highlight else Tokens.REMINDER_TINT)
+	glow.border_color = Color(palette.REMINDER_ACCENT,Tokens.REMINDER_BORDER_OPACITY)
 	glow.set_border_width_all(1)
 	glow.set_corner_radius_all(Tokens.REMINDER_RADIUS)
 	glow.set_content_margin_all(3)
 	glow.content_margin_left = 12
 	glow.content_margin_right = 12
-	glow.shadow_color = Color(Tokens.REMINDER_ACCENT,Tokens.REMINDER_HOVER_SHADOW_OPACITY if highlight else Tokens.REMINDER_SHADOW_OPACITY)
+	glow.shadow_color = Color(palette.REMINDER_ACCENT,Tokens.REMINDER_HOVER_SHADOW_OPACITY if highlight else Tokens.REMINDER_SHADOW_OPACITY)
 	glow.shadow_size = Tokens.REMINDER_SHADOW_SIZE
 	return glow
 
@@ -293,7 +302,7 @@ func layout_reminders(delta: float):
 	glow_phase = 0.0 if orbit.reduced else fposmod(glow_phase+delta*TAU/3.2,TAU)
 	var strength := snappedf(Tokens.REMINDER_SHADOW_OPACITY+Tokens.REMINDER_PULSE_OPACITY*sin(glow_phase),0.01)
 	if not is_equal_approx(reminder_glow.shadow_color.a,strength):
-		reminder_glow.shadow_color = Color(Tokens.REMINDER_ACCENT,strength)
+		reminder_glow.shadow_color = Color(palette.REMINDER_ACCENT,strength)
 	var width := reminder_strip.size.x
 	var span := quick_actions.size.x+12.0
 	var overflow := span > width
@@ -338,7 +347,7 @@ func show_reminders():
 			var detail := Label.new()
 			detail.text = item.detail
 			detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			detail.add_theme_color_override("font_color",Tokens.HUD_DETAIL)
+			detail.add_theme_color_override("font_color",palette.HUD_DETAIL)
 			copy.add_child(detail)
 			if item.action != "":
 				button(row,item.action,act_on_reminder.bind(item))
@@ -390,11 +399,53 @@ func menu():
 			button(options,"Last auto-fetch failed…",source.explain.bind(fetch_error,"Auto-fetch failed"))
 		button(options,"Refresh repository",read_repo.bind("inspect",snapshot.root))
 		button(options,"Show working tree changes",working_tree)
+	button(options,"Theme…",theme_menu)
 	button(options,"File viewer font…",viewer_font)
 	button(options,"Reduced motion   /   "+("On" if orbit.reduced else "Off"),toggle_motion)
 	button(options,"View Git snapshot",show_snapshot)
 	button(options,"Close",dialog.hide)
 	center_dialog()
+
+func theme_menu():
+	prompt()
+	var heading := Label.new()
+	heading.text = "Theme   ·   "+themes.current
+	heading.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	heading.add_theme_font_size_override("font_size",Tokens.FONT_HEADING)
+	options.add_child(heading)
+	for title in [ThemeEngine.ORIGINAL,ThemeEngine.LIGHT]:
+		var caption: String = "✓  "+title if themes.current == title else title
+		if title == ThemeEngine.ORIGINAL and themes.current != title:
+			caption += "   ·   Restore default"
+		button(options,caption,apply_theme.bind(title))
+	button(options,"Cancel",dialog.hide)
+	center_dialog()
+
+func apply_theme(title: String, colors: Dictionary = {}) -> bool:
+	var error := themes.choose(title,colors)
+	if error != OK:
+		source.explain(error_string(error),"Could not change theme")
+		return false
+	close_history_menu()
+	dialog.hide()
+	theme = themes.control_theme()
+	top.get_parent().add_theme_stylebox_override("panel",skin())
+	dialog.add_theme_stylebox_override("panel",skin())
+	browser_hint.add_theme_stylebox_override("normal",skin())
+	for child in top.get_children():
+		if child is Button:
+			child.add_theme_color_override("font_color",palette.HUD_FOREGROUND)
+	top.get_child(0).add_theme_color_override("font_color",palette.HUD_EMPHASIS)
+	warning.add_theme_color_override("font_color",palette.WARNING_FOREGROUND)
+	reminder_glow = reminder_style(false)
+	reminder_hover = reminder_style(true)
+	for row in [quick_actions,loop_actions]:
+		for shortcut in row.get_children():
+			style_reminder(shortcut)
+	for panel in panels:
+		panel.apply_palette(palette)
+	source.apply_palette()
+	return true
 
 func viewer_font():
 	prompt()
@@ -1295,7 +1346,7 @@ func history_picker(which: int):
 	get_viewport().gui_release_focus()
 	history_menu = HistoryMenu.new()
 	add_child(history_menu)
-	history_menu.setup(which)
+	history_menu.setup(which,palette)
 	var holders := {}
 	var active := ""
 	for i in data.trees.size():

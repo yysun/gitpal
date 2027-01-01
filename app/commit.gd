@@ -8,6 +8,7 @@ const Tokens = preload("res://design_tokens.gd")
 const TITLES = {"conflicts":"Merge Changes", "staged":"Staged Changes", "unstaged":"Changes"}
 const SIGN = 2 # the column with + or −
 
+var palette: Dictionary
 var w # the workspace
 var message := TextEdit.new()
 var submit := Button.new()
@@ -32,15 +33,13 @@ func _init(workspace):
 
 func _ready():
 	# A panel has its own viewport, where the theme of the window does not reach.
-	theme = w.theme
+	apply_palette()
 	add_theme_constant_override("separation",8)
 	message.custom_minimum_size.y = 76
 	message.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
 	# Menus and dragged text would appear as if the panel were flat.
 	message.context_menu_enabled = false
 	message.drag_and_drop_selection_enabled = false
-	message.add_theme_stylebox_override("normal",field())
-	message.add_theme_color_override("font_color",Tokens.FOREGROUND)
 	# The engine places the window of an input method for a flat panel too. Correct it after that.
 	message.draw.connect(place_input)
 	add_child(message)
@@ -48,17 +47,9 @@ func _ready():
 	add_child(row)
 	submit.text = "✓  Commit"
 	submit.focus_mode = FOCUS_NONE
-	var fills := {"normal":Tokens.BUTTON_BACKGROUND, "hover":Tokens.BUTTON_HOVER_BACKGROUND, "pressed":Tokens.BUTTON_PRESSED_BACKGROUND}
-	for state in fills:
-		var face := field()
-		face.bg_color = fills[state]
-		face.set_content_margin(SIDE_LEFT,14)
-		face.set_content_margin(SIDE_RIGHT,14)
-		submit.add_theme_stylebox_override(state,face)
 	row.add_child(submit)
 	target.size_flags_horizontal = SIZE_EXPAND_FILL
 	target.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	target.add_theme_color_override("font_color",Tokens.DESCRIPTION_FOREGROUND)
 	row.add_child(target)
 	list.size_flags_vertical = SIZE_EXPAND_FILL
 	list.columns = 4
@@ -71,7 +62,6 @@ func _ready():
 	list.set_column_expand_ratio(1,2)
 	list.set_column_custom_minimum_width(2,28)
 	list.set_column_custom_minimum_width(3,26)
-	list.add_theme_stylebox_override("panel",field())
 	list.add_theme_stylebox_override("focus",StyleBoxEmpty.new())
 	list.allow_reselect = true
 	list.auto_tooltip = false
@@ -79,11 +69,28 @@ func _ready():
 	list.item_collapsed.connect(func(item): if not filling: folded[item.get_metadata(0)[0]] = item.collapsed)
 	add_child(list)
 
+func apply_palette():
+	palette = w.themes.palette
+	theme = w.theme
+	message.add_theme_stylebox_override("normal",field())
+	message.add_theme_color_override("font_color",palette.FOREGROUND)
+	var fills := {"normal":palette.BUTTON_BACKGROUND, "hover":palette.BUTTON_HOVER_BACKGROUND, "pressed":palette.BUTTON_PRESSED_BACKGROUND}
+	for state in fills:
+		var face := field()
+		face.bg_color = fills[state]
+		face.set_content_margin(SIDE_LEFT,14)
+		face.set_content_margin(SIDE_RIGHT,14)
+		submit.add_theme_stylebox_override(state,face)
+	target.add_theme_color_override("font_color",palette.DESCRIPTION_FOREGROUND)
+	list.add_theme_stylebox_override("panel",field())
+	if list.get_root():
+		fill()
+
 func field() -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
-	style.bg_color = Tokens.INPUT_BACKGROUND
+	style.bg_color = palette.INPUT_BACKGROUND
 	style.set_border_width_all(1)
-	style.border_color = Tokens.INPUT_BORDER
+	style.border_color = palette.INPUT_BORDER
 	style.set_corner_radius_all(Tokens.CONTROL_RADIUS)
 	style.set_content_margin_all(6)
 	return style
@@ -151,7 +158,7 @@ func fill():
 		var heading := list.create_item(top)
 		heading.set_metadata(0,[group,""])
 		heading.set_text(0,TITLES[group]+"   %d" % found[group].size())
-		heading.set_custom_color(0,Tokens.WARNING_FOREGROUND if group == "conflicts" else Tokens.TEXT_LINK_FOREGROUND)
+		heading.set_custom_color(0,palette.WARNING_FOREGROUND if group == "conflicts" else palette.TEXT_LINK_FOREGROUND)
 		for i in 4:
 			heading.set_selectable(i,false)
 		sign_cell(heading,group)
@@ -160,17 +167,17 @@ func fill():
 			var code: String = letters[group][path]
 			item.set_metadata(0,[group,path])
 			item.set_text(0,path.get_file())
-			item.set_custom_color(0,Tokens.FOREGROUND)
+			item.set_custom_color(0,palette.FOREGROUND)
 			item.set_text(1,path.get_base_dir())
-			item.set_custom_color(1,Tokens.DESCRIPTION_FOREGROUND)
+			item.set_custom_color(1,palette.DESCRIPTION_FOREGROUND)
 			item.set_custom_font_size(1,Tokens.FONT_CAPTION)
 			sign_cell(item,group)
 			item.set_text(3,code)
-			var status_color := Tokens.GIT_DECORATION_MODIFIED_RESOURCE_FOREGROUND
+			var status_color: Color = palette.GIT_DECORATION_MODIFIED_RESOURCE_FOREGROUND
 			if code in ["A","U"]:
-				status_color = Tokens.GIT_DECORATION_ADDED_RESOURCE_FOREGROUND
+				status_color = palette.GIT_DECORATION_ADDED_RESOURCE_FOREGROUND
 			elif code in ["D","!"]:
-				status_color = Tokens.GIT_DECORATION_DELETED_RESOURCE_FOREGROUND
+				status_color = palette.GIT_DECORATION_DELETED_RESOURCE_FOREGROUND
 			item.set_custom_color(3,status_color)
 			items[[group,path]] = item
 			if open == [group,path]:
@@ -184,7 +191,7 @@ func fill():
 func sign_cell(item: TreeItem, group: String):
 	item.set_text(SIGN,"−" if group == "staged" else "+")
 	item.set_text_alignment(SIGN,HORIZONTAL_ALIGNMENT_CENTER)
-	item.set_custom_color(SIGN,Tokens.TEXT_LINK_FOREGROUND)
+	item.set_custom_color(SIGN,palette.TEXT_LINK_FOREGROUND)
 	item.set_custom_font_size(SIGN,Tokens.FONT_COMMIT_ACTION)
 
 # --- The diff of the selected row

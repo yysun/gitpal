@@ -83,6 +83,7 @@ func _ready() -> void:
 	get_window().dpi_changed.connect(scale_window)
 	workspace = preload('res://workspace.gd').new()
 	workspace.snapshot = data
+	workspace.themes.restore("user://theme.json")
 	add_child(workspace)
 	session.restore(workspace, "user://session-%s.cfg" % data.root.sha256_text())
 	await RenderingServer.frame_post_draw

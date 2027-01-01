@@ -29,6 +29,38 @@ var path := ""
 var current := ORIGINAL
 var palette := original()
 
+# Native controls in the HUD and Commit share a theme. Leave engine defaults
+# untouched in Original, including the default margins and focus indicators.
+func control_theme() -> Theme:
+	var style := Theme.new()
+	style.default_font_size = Tokens.FONT_UI
+	if current == ORIGINAL:
+		return style
+	style.set_color("font_color","Label",palette.HUD_FOREGROUND)
+	for control in ["Button","Tree","ItemList","LineEdit","TextEdit","SpinBox"]:
+		for key in ["font_color","font_selected_color","font_hover_color","font_pressed_color",
+				"font_hover_pressed_color","font_readonly_color","caret_color"]:
+			style.set_color(key,control,palette.FOREGROUND)
+		style.set_color("font_disabled_color",control,palette.DESCRIPTION_FOREGROUND)
+		style.set_color("font_placeholder_color",control,palette.DESCRIPTION_FOREGROUND)
+		style.set_color("selection_color",control,palette.LIST_ACTIVE_SELECTION_BACKGROUND)
+		var states := ["panel","selected","selected_focus","hovered"]
+		if control == "Button":
+			states = ["hover","pressed","disabled"]
+		elif control in ["LineEdit","TextEdit"]:
+			states = ["normal","read_only"]
+		for state in states:
+			var face := StyleBoxFlat.new()
+			face.set_corner_radius_all(Tokens.CONTROL_RADIUS)
+			face.set_content_margin_all(4)
+			face.bg_color = palette.INPUT_BACKGROUND
+			if state.begins_with("hover"):
+				face.bg_color = palette.LIST_HOVER_BACKGROUND
+			elif state.begins_with("selected") or state == "pressed":
+				face.bg_color = palette.LIST_ACTIVE_SELECTION_BACKGROUND
+			style.set_stylebox(state,control,face)
+	return style
+
 static func original() -> Dictionary:
 	var script: Script = Tokens
 	var defaults := script.get_script_constant_map()
