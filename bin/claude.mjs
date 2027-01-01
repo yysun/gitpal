@@ -11,7 +11,7 @@ disable-model-invocation: true
 Run the following command in the current project's working directory using the Bash tool with run_in_background set to true.
 
 \`\`\`sh
-npx --yes "github:yysun/gitpal"
+npx --yes "github:yysun/gitpal#semver:1.x"
 \`\`\`
 
 Report any immediate launch error. Do not wait for the window to close or perform any Git operations.

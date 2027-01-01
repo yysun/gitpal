@@ -50,7 +50,7 @@ function windowsShortcut(desktop, folder) {
     return execFileSync(powershell, ['-NoProfile', '-NonInteractive', '-Command', script], {
       windowsHide: true, encoding: 'utf8', stdio: 'pipe', timeout: 30000,
       env: { ...process.env, GITPAL_DESKTOP: desktop ?? '', GITPAL_NODE: process.execPath,
-        GITPAL_ARGS: '"' + npx + '" --yes "github:yysun/gitpal"', GITPAL_FOLDER: folder, GITPAL_ICON: icon }
+        GITPAL_ARGS: '"' + npx + '" --yes "github:yysun/gitpal#semver:1.x"', GITPAL_FOLDER: folder, GITPAL_ICON: icon }
     }).trim()
   } catch (error) {
     // Keep the embedded PowerShell script out of the viewer's error dialog.
@@ -81,7 +81,7 @@ export function macShortcut(desktop, folder, nodeDir, gitDir) {
   const script = `#!/bin/sh
 export PATH=${quote(nodeDir + ':' + gitDir)}:"$PATH"
 cd ${quote(folder)} || exit 1
-exec npx --yes "github:yysun/gitpal"
+exec npx --yes "github:yysun/gitpal#semver:1.x"
 `
   if (exists(app)) {
     if (exists(app).isDirectory() && exists(executable)?.isFile() && readFileSync(executable, 'utf8') === script) {
