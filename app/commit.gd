@@ -272,7 +272,9 @@ func read():
 
 func follow(request: Dictionary, text: String):
 	if request == wanted():
-		asked = request
+		# A read still running belongs to what was asked before.
+		if not reader.is_started():
+			asked = request
 		show_patch(text)
 
 func show_patch(text: String):

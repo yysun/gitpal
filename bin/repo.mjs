@@ -240,9 +240,6 @@ function change(run, git, root, input, args, timeout = 5 * 60000) {
   // A file, because a pipe stays open for as long as anything a hook left running.
   const dir = mkdtempSync(join(tmpdir(), 'gitpal-'))
   try {
-    // Agents lock the index briefly. Wait first, because running Git again would repeat hooks.
-    const lock = run('rev-parse', '--path-format=absolute', '--git-path', 'index.lock')
-    for (let i = 0; i < 20 && existsSync(lock); i++) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50)
     const output = openSync(join(dir, 'output'), 'w')
     const result = spawnSync(git, args, { cwd: root, env, input, windowsHide: true, stdio: ['pipe', output, output], timeout })
     closeSync(output)
@@ -267,6 +264,10 @@ export function write({ root, action, paths = [], message, staged, label, head, 
   if (realpathSync.native(root) !== root) throw Error('Repository location changed. Reopen the repository.')
   if (paths.some(path => typeof path !== 'string' || !path || path.includes('\0'))) throw Error('Invalid file path')
   const { run } = repository(root, git)
+  // Agents lock the index briefly. Wait before any check, so that a commit sees what they staged.
+  const lock = run('rev-parse', '--path-format=absolute', '--git-path', 'index.lock')
+  for (let i = 0; i < 20 && existsSync(lock); i++) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50)
+  if (existsSync(lock)) throw Error('Nothing was changed, because another program is using this repository. Try again when it ends. If none is running, delete ' + lock)
   const act = (input, args, limit) => change(run, git, root, input, args, limit)
   const names = (...args) => {
     const fields = run('diff', '--cached', '--name-status', '-z', '--no-renames', '--ignore-submodules=none', ...args).split('\0')

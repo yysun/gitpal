@@ -298,7 +298,7 @@ test('cherry-pick and rebase in progress', t => {
   assert.equal(run('rev-parse', 'HEAD'), head)
 })
 
-test('a locked index is retried, then reported', async t => {
+test('a locked index is waited for, then reported', async t => {
   const { root, put, act, status } = fixture(t)
   const lock = join(root, '.git', 'index.lock')
   put('b.txt', '2')
@@ -310,6 +310,23 @@ test('a locked index is retried, then reported', async t => {
   writeFileSync(lock, '')
   assert.throws(() => act('unstage', 'b.txt'), /index\.lock/)
   assert.deepEqual(status(), ['M. b.txt'])
+})
+
+test('a commit checks the list after another program finishes staging', async t => {
+  const { root, git, run, put, act, shown, commitNow } = fixture(t)
+  const head = run('rev-parse', 'HEAD')
+  put('b.txt', '2')
+  act('stage', 'b.txt')
+  const seen = shown()
+  put('.gitattributes', 'agent filter=slow\n')
+  put('agent', 'x')
+  run('config', 'filter.slow.clean', "sh -c 'sleep 0.6; cat'")
+  const child = spawn(git, ['-C', root, 'add', 'agent'])
+  const done = new Promise(resolve => child.on('close', resolve))
+  while (!existsSync(join(root, '.git', 'index.lock'))) await wait(5)
+  assert.throws(() => commitNow('Mine', seen), /differs from the list you saw:\nA agent/)
+  await done
+  assert.equal(run('rev-parse', 'HEAD'), head)
 })
 
 if (process.env.GITPAL_TEST_ENGINE) test('Godot Source Control', { concurrency: true }, async t => {

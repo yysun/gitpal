@@ -241,8 +241,22 @@ func stage():
 	click(cell("unstaged","a 1.txt",0))
 	await until(func(): return s.patch.text == "x","text")
 	sign_of("unstaged","a 1.txt")
-	await idle()
+	await until(func(): return not s.busy(),"staged")
+	check(s.reader.is_started() or s.patch.text != "x","the diff is read again at once")
 	await until(func(): return s.patch.text == "No unstaged changes","stale text")
+	# A slow read of one file must not appear under the next one.
+	await idle()
+	s.asked = {"path":"gone.txt","side":"staged"}
+	s.reader.start(func():
+		OS.delay_msec(300)
+		return {"text":"slow"})
+	s.follow(s.wanted(),"new")
+	while s.reader.is_started():
+		check(s.patch.text != "slow","late text")
+		await process_frame
+	check(s.patch.text != "slow","late text")
+	await idle()
+	check(s.patch.text == "No unstaged changes","right text "+s.patch.text)
 	# Staged as deleted, then created again: both halves are listed and the commit goes through.
 	put("gone.txt","again")
 	await until(func(): return "gone.txt" in s.found.unstaged,"created again")
