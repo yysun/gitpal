@@ -24,6 +24,7 @@ var wanted := 0.0
 var hover := -1
 var over := -1 # the History dropdown under the pointer
 var editor := CodeEdit.new()
+var text_size := 12.0
 var preview: RichTextLabel
 var picture: TextureRect
 var rendered = null
@@ -55,7 +56,7 @@ func _ready():
 		editor.add_theme_color_override("background_color",Color("061629"))
 		editor.add_theme_constant_override("line_spacing",6)
 		editor.add_theme_font_override("font",CODE)
-		editor.add_theme_font_size_override("font_size",12)
+		editor.add_theme_font_size_override("font_size",roundi(text_size))
 		editor.indent_wrapped_lines = true
 		preview = RichTextLabel.new()
 		add_child(preview)

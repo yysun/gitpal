@@ -29,7 +29,7 @@ func key(code, ctrl := false, alt := false):
 	e.alt_pressed = alt
 	root.push_input(e,true)
 
-func mouse(pos, id := 1, down := true, double := false, alt := false):
+func mouse(pos, id := 1, down := true, double := false, alt := false, ctrl := false):
 	var e = InputEventMouseButton.new()
 	e.position = pos
 	e.global_position = pos
@@ -38,6 +38,8 @@ func mouse(pos, id := 1, down := true, double := false, alt := false):
 	e.button_mask = (1 << (id-1)) if down else 0
 	e.double_click = double
 	e.alt_pressed = alt
+	e.meta_pressed = ctrl and OS.get_name() == "macOS"
+	e.ctrl_pressed = ctrl and OS.get_name() != "macOS"
 	root.push_input(e,true)
 
 func click(pos, double := false, id := 1):
@@ -1336,6 +1338,13 @@ func run():
 	mouse(at(1,120,210),5)
 	await process_frame
 	check(editor.scroll_vertical>0,"editor wheel")
+	var first_line = editor.get_first_visible_line()
+	var original_size = editor.get_theme_font_size("font_size")
+	var original_zoom = o.stable.zoom
+	mouse(at(1,120,210),MOUSE_BUTTON_WHEEL_UP,true,false,false,true)
+	check(editor.get_theme_font_size("font_size") == original_size+1,"increase viewer font")
+	mouse(at(1,120,210),MOUSE_BUTTON_WHEEL_DOWN,true,false,false,true)
+	check(editor.get_theme_font_size("font_size") == original_size and editor.get_first_visible_line() == first_line and o.stable.zoom == original_zoom,"restore font without moving the view")
 	mouse(at(1,40,135))
 	move(at(2,10,215))
 	mouse(at(2,10,215),1,false)

@@ -1357,6 +1357,16 @@ func _input(event):
 		var direction := -1 if button_id == MOUSE_BUTTON_WHEEL_UP else 1
 		if i < 0 or event.alt_pressed:
 			zoom(pow(1.15,-direction*event.factor),pos)
+		elif i == 1 and panels[i].editor.visible and event.is_command_or_control_pressed():
+			var panel = panels[i]
+			var previous := roundi(panel.text_size)
+			# Accumulate fractional ticks from high-resolution wheels.
+			panel.text_size = clampf(panel.text_size-direction*event.factor,8,40)
+			if roundi(panel.text_size) != previous:
+				var spot = spotted()
+				panel.editor.add_theme_font_size_override("font_size",roundi(panel.text_size))
+				put_back(spot)
+			get_viewport().set_input_as_handled()
 		elif scrolls:
 			forward(i,event,below)
 		else:
