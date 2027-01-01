@@ -1838,8 +1838,7 @@ func _input(event):
 				restore = titled_from
 		return
 	var kind := "turn"
-	# A right drag moves around a zoomed view and turns one at its usual size.
-	if button_id == MOUSE_BUTTON_MIDDLE or button_id == MOUSE_BUTTON_RIGHT and orbit.target.zoom > 1.001:
+	if button_id in [MOUSE_BUTTON_MIDDLE,MOUSE_BUTTON_RIGHT]:
 		kind = "pan"
 	elif button_id == MOUSE_BUTTON_LEFT and i >= 0:
 		if editing:
@@ -1911,8 +1910,6 @@ func drag(event):
 				focus(-1)
 			else:
 				orbit.go(orbit.target)
-				if g.button == MOUSE_BUTTON_RIGHT:
-					menu()
 		elif g.kind == "pan":
 			if g.moved:
 				orbit.held = false
@@ -1921,6 +1918,9 @@ func drag(event):
 				menu()
 		elif g.kind == "swap":
 			orbit.drop(orbit.swap_order(i,event.position,g.order,g.sizes))
-			orbit.go(orbit.target)
+			# Keep looking at the same place. Following the panel would hide the swap.
+			var faced: int = orbit.target.panel
+			var here: int = orbit.at_place(g.order[faced]) if faced >= 0 else faced
+			orbit.go(orbit.target if here == faced else orbit.view(here))
 		elif not g.moved and g.kind == "click":
 			activate(i,g.local,g.double)

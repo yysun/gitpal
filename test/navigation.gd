@@ -854,6 +854,25 @@ func swaps():
 			framed(i)
 			key(KEY_0)
 		check(mode==d.mode and o.stable.panel==-1,"swap opens nothing")
+	# While a panel is faced, a swap leaves the camera where it was.
+	for pair in [[1,0],[1,2],[0,1],[2,1]]:
+		o.drop([0,1,2])
+		w.focus(1)
+		rest()
+		var to = at(pair[1],o.shown(pair[1]).x-20 if pair[1] == 0 else 20.0,300)
+		var angle = o.pose.x
+		drop(title(pair[0]),to)
+		mouse(to,1,false)
+		rest()
+		var wanted = [0,1,2]
+		wanted[pair[0]] = pair[1]
+		wanted[pair[1]] = pair[0]
+		check(o.place == wanted,"a title drag swaps while facing a panel "+str(pair))
+		check(o.stable.panel == o.at_place(1) and is_equal_approx(o.pose.x,angle),"the view stays in place "+str(pair))
+		framed(o.at_place(1))
+	o.drop([0,1,2])
+	w.focus(-1)
+	rest()
 	key(KEY_LEFT)
 	key(KEY_LEFT)
 	framed(o.at_place(0))
@@ -964,14 +983,16 @@ func pans():
 			var keyboard = o.pose
 			key(KEY_R)
 			rest()
-			mouse(middle,3)
-			move(middle+by/2,4)
-			move(middle+by,4)
-			mouse(middle+by,3,false)
-			rest()
-			check(o.pose.is_equal_approx(keyboard) and o.turn == Vector2.ZERO,"middle drag matches keyboard pan "+str(i))
-			key(KEY_R)
-			rest()
+			for button in [2,3]:
+				var mask = 1 << (button-1)
+				mouse(middle,button)
+				move(middle+by/2,mask)
+				move(middle+by,mask)
+				mouse(middle+by,button,false)
+				rest()
+				check(o.pose.is_equal_approx(keyboard) and o.turn == Vector2.ZERO,"drag matches keyboard pan "+str([button,i]))
+				key(KEY_R)
+				rest()
 		# Without a drag, the key changes nothing about a click.
 		var chosen = d.revision
 		command(row(1,200,5))
@@ -1250,7 +1271,7 @@ func run():
 	mouse(w.size/2,2)
 	move(w.size/2+Vector2(-100,0),2)
 	mouse(w.size/2+Vector2(-100,0),2,false)
-	check(not w.dialog.visible and d.mode=="Graph" and is_equal_approx(o.turn.x,0.4),"right drag")
+	check(not w.dialog.visible and d.mode=="Graph" and o.turn == Vector2.ZERO and o.stable.offset.x != 0,"right drag pans at the usual zoom")
 	# Cmd and Ctrl change nothing about a left drag, even in a zoomed view.
 	for meta in [false,true]:
 		key(KEY_0)
@@ -1261,7 +1282,7 @@ func run():
 		move(from+Vector2(-100,0))
 		command(from+Vector2(-100,0),false,meta)
 		check(is_equal_approx(o.turn.x,0.4) and o.stable.offset == still,("Cmd" if meta else "Ctrl")+" drag turns like a plain drag")
-	# Zoomed in, a right drag moves the view instead, and a right click still opens the menu.
+	# The same when zoomed in, and a right click still opens the menu.
 	key(KEY_0)
 	w.zoom(1.5,o.center())
 	var offset = o.stable.offset
