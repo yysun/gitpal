@@ -9,11 +9,19 @@ const GREEN = Color("69edb4")
 const GOLD = Color("ffd26d")
 const VIOLET = Color("bda4ff")
 const BLUE = Color("7fb2ff")
+const PANEL_BG = Color("05192dfa")
+const HEADER = Color("09233c")
+const FIELD = Color("12344d")
+const BORDER = Color("608aa6")
+const MENU = Color("102c45")
+const HOVER = Color("204b68")
+const SELECTION = 0.24
 const LANES = [CYAN, GREEN, GOLD, VIOLET, Color("ff938e"), BLUE, Color("f59fe0"), Color("9aa9b8")]
 const CODE = preload("res://code.tres")
 const ROW = 24
 const TOP = 92
 var index: int
+var faced_camera := false
 var returns := false # Changes fills the window, so it offers a way back to History
 var data
 var rows := []
@@ -467,17 +475,22 @@ func draw_picker(which: int, text: String, color: Color, counts := ""):
 	field.shadow_color = Color("020e1e99")
 	field.shadow_size = 2
 	field.shadow_offset = Vector2(0,1)
-	field.bg_color = Color("13364d" if over == which else "071b30")
+	field.bg_color = HOVER if over == which else FIELD
 	field.set_corner_radius_all(7)
 	field.set_border_width_all(1)
-	field.border_color = Color(color,0.75) if over == which else Color("31516a")
+	field.border_color = color if over == which else BORDER
 	draw_style_box(field,rect)
-	icon(Vector2(x+15,68),"branch" if which == 0 else "folder",color)
-	var room := rect.size.x-55
-	var extra := width_of(counts,13)
-	label(x+28,73,shorten(text,13,room-extra),INK,13,maxi(0,int(room-extra)))
+	# In a side slot, give tracked names the space normally used by the icon.
+	var compact := not wide() and counts != ""
+	if not compact:
+		icon(Vector2(x+15,68),"branch" if which == 0 else "folder",color)
+	var inset := 8 if compact else 28
+	var room := rect.size.x-inset-27
+	var extra := width_of(counts.strip_edges(),13)+6 if counts != "" else 0.0
+	var available := maxi(0,int(room-extra))
+	label(x+inset,73,shorten(text,14,available),INK,14,available)
 	if counts != "":
-		label(x+28,73,counts.strip_edges(),color,13,int(room),font,HORIZONTAL_ALIGNMENT_RIGHT)
+		label(x+inset,73,counts.strip_edges(),color,13,int(room),font,HORIZONTAL_ALIGNMENT_RIGHT)
 	var tip := rect.end.x-14
 	draw_polyline(PackedVector2Array([Vector2(tip-4,66),Vector2(tip,70),Vector2(tip+4,66)]),color,1.5,true)
 
@@ -565,7 +578,7 @@ func icon(c: Vector2,kind: String,ink: Color):
 
 func _draw():
 	var bounds := Rect2(Vector2(2,2),size-Vector2(4,4))
-	box(bounds,Color("05192dfa"),17,CYAN)
+	box(bounds,PANEL_BG,17,CYAN if faced_camera else BORDER)
 	if not native(Vector2(0,TOP)):
 		for r in range(floori(offset/ROW),mini(rows.size(),ceili((offset+size.y-TOP)/ROW))):
 			var y := TOP+r*ROW-offset
@@ -591,7 +604,7 @@ func _draw():
 			var track := size.y-TOP-12
 			var thumb := maxf(32,track*track/(rows.size()*ROW))
 			box(Rect2(size.x-13,TOP+offset/limit()*(track-thumb),6,thumb),Color("47829d"),3)
-	box(Rect2(5,5,size.x-10,TOP-5),Color("09233c"),12)
+	box(Rect2(5,5,size.x-10,TOP-5),HEADER,12)
 	draw_line(Vector2(5,TOP-1),Vector2(size.x-5,TOP-1),Color("22516a"),1)
 	var reading: bool = index == 1 and data.mode != "Graph"
 	label(20,36,title(),INK,18)

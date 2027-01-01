@@ -1,6 +1,7 @@
 # Coordinate the fixed HUD, repository reads and pointer ownership in window pixels.
 extends Control
 
+const PanelView = preload("res://panel.gd")
 var orbit := preload("res://orbit.gd").new()
 var data := preload("res://sample.gd").new()
 var snapshot := {"history":"", "status":""}
@@ -71,7 +72,7 @@ func _ready():
 	add_child(env)
 	add_child(orbit)
 	for i in 3:
-		var panel = preload("res://panel.gd").new()
+		var panel = PanelView.new()
 		panel.data = data
 		panel.index = i
 		panel.form = source if i == 2 else null
@@ -94,16 +95,16 @@ func _ready():
 	search_button.clip_text = true
 	search_button.flat = false
 	var field := skin()
-	field.bg_color = Color("041327")
-	field.border_color = Color("335674")
+	field.bg_color = PanelView.FIELD
+	field.border_color = PanelView.BORDER
 	field.set_corner_radius_all(8)
 	field.set_content_margin_all(4)
 	search_button.add_theme_stylebox_override("normal",field)
-	search_button.add_theme_color_override("font_color",Color("adc5da"))
+	search_button.add_theme_color_override("font_color",PanelView.INK)
 	button(top,"−",zoom.bind(ZOOM_OUT))
 	button(top,"+",zoom.bind(ZOOM_IN))
 	warning = button(top,"Not updating",show_trouble)
-	warning.add_theme_color_override("font_color",Color("ffd26d"))
+	warning.add_theme_color_override("font_color",PanelView.GOLD)
 	warning.hide()
 	jump = button(top,"Jump to HEAD",head)
 	button(top,"•••",menu)

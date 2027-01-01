@@ -8,21 +8,23 @@ var plane := MeshInstance3D.new()
 var list := Tree.new()
 var card := PanelContainer.new()
 var accent: Color
+var muted: Color
 var which: int
 var count_width := 0
 
 func setup(panel, kind: int):
 	which = kind
 	accent = panel.GREEN if which == 0 else panel.BLUE
+	muted = panel.MUTED
 	render_target_update_mode = UPDATE_ALWAYS
 	transparent_bg = true
 	disable_3d = true
 	size_2d_override_stretch = true
 	var face := StyleBoxFlat.new()
-	face.bg_color = Color("081e33")
+	face.bg_color = panel.MENU
 	face.set_corner_radius_all(11)
 	face.set_border_width_all(1)
-	face.border_color = Color("365570")
+	face.border_color = panel.BORDER
 	face.set_content_margin_all(7)
 	face.shadow_color = Color("010812aa")
 	face.shadow_size = 7
@@ -36,8 +38,8 @@ func setup(panel, kind: int):
 	heading.text = "  LOCAL BRANCHES" if which == 0 else "  WORKTREES"
 	heading.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	heading.custom_minimum_size.y = 24
-	heading.add_theme_font_size_override("font_size",11)
-	heading.add_theme_color_override("font_color",panel.MUTED)
+	heading.add_theme_font_size_override("font_size",12)
+	heading.add_theme_color_override("font_color",muted)
 	stack.add_child(heading)
 	list.columns = 4
 	list.hide_root = true
@@ -58,13 +60,14 @@ func setup(panel, kind: int):
 	for key in ["selected","selected_focus","hovered","hovered_selected","hovered_selected_focus"]:
 		var row := StyleBoxFlat.new()
 		row.set_corner_radius_all(6)
-		row.bg_color = Color("183953") if key == "hovered" else Color(accent,0.15)
+		row.bg_color = panel.HOVER if key == "hovered" else Color(accent,panel.SELECTION)
+		if key.ends_with("_focus"):
+			row.set_border_width_all(2)
+			row.border_color = accent
 		list.add_theme_stylebox_override(key,row)
 	for col in [0,3]:
 		list.set_column_expand(col,false)
 	list.set_column_custom_minimum_width(0,24)
-	list.set_column_expand_ratio(1,3)
-	list.set_column_expand_ratio(2,2)
 	list.set_column_clip_content(1,true)
 	list.set_column_clip_content(2,true)
 	list.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -91,7 +94,7 @@ func add_row(title: String, detail: String, counts: String, value, active: bool,
 	for col in [2,3]:
 		row.set_text_alignment(col,HORIZONTAL_ALIGNMENT_RIGHT)
 		row.set_custom_font_size(col,13)
-		row.set_custom_color(col,Color("a6bfd5") if col == 2 else Color("80daca"))
+		row.set_custom_color(col,muted if col == 2 else Color("80daca"))
 	if active:
 		row.set_text(0,"✓")
 		row.set_custom_color(0,accent)
@@ -102,7 +105,7 @@ func show_on(orbit):
 	list.set_column_custom_minimum_width(3,count_width)
 	var panel = orbit.panels[1]
 	var rect: Rect2 = panel.picker_rect(which)
-	var width := clampf(rect.size.x, minf(360,panel.size.x-28),440)
+	var width := minf(440,panel.size.x-28)
 	# Include the header and the Tree's vertical spacing above and below each row.
 	var height := clampf(52+list.get_root().get_child_count()*36,88,maxf(88,minf(320,panel.size.y-104)))
 	card.size = Vector2(width,height)

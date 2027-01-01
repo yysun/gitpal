@@ -306,6 +306,10 @@ func travelling() -> bool:
 	return moving and not near(0.02)
 
 func finish():
+	if stable.panel != target.panel:
+		for panel in panels:
+			panel.faced_camera = panel.index == target.panel
+			panel.redraw()
 	stable = target
 	moving = false
 	speed = Vector4.ZERO
