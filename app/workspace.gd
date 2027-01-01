@@ -31,10 +31,12 @@ var search_button: Button
 var jump: Button
 var source := preload("res://commit.gd").new(self)
 var source_button: Button
+var warning: Button # shows while the repository cannot be read
 var previous_hover := -1
 var active_until := 0
 
 func _ready():
+	get_tree().auto_accept_quit = false
 	if snapshot.has("root"):
 		data.attach(snapshot)
 	theme = Theme.new()
@@ -99,6 +101,9 @@ func _ready():
 	source_button = button(top,"",source.open)
 	source_button.add_theme_stylebox_override("normal",current)
 	source_button.disabled = true
+	warning = button(top,"",show_trouble)
+	warning.add_theme_color_override("font_color",Color("ffd26d"))
+	warning.hide()
 	jump = button(top,"Jump to HEAD",head)
 	button(top,"•••",menu)
 	add_child(source)
@@ -211,6 +216,8 @@ func refit():
 	views.add_theme_constant_override("separation",0 if brief else 4)
 	source_button.text = "5" if brief else "5  Source Control"
 	source_button.tooltip_text = "Source Control" if brief else ""
+	warning.text = "!" if brief else "Not updating"
+	warning.tooltip_text = "Not updating" if brief else ""
 	source.fit(size)
 	tree_button.custom_minimum_size.x = 90 if brief else 150
 	top.get_parent().position = Vector2(16,10)
@@ -288,11 +295,18 @@ func find_matches(term):
 	for id in range(data.first(),data.end_id()):
 		var title = data.search_text(id)
 		if term.to_lower() in title.to_lower():
-			results.set_item_metadata(results.add_item(title),id)
+			# Rows can shift while the list is open, so remember the commit itself.
+			results.set_item_metadata(results.add_item(title),{"commit":data.oid(id)} if data.live and id >= 0 else id)
 
 func choose(index):
 	var value = results.get_item_metadata(index)
 	dialog.hide()
+	if value is Dictionary:
+		value = data.commits.find_custom(func(c): return c.oid == value.commit)
+		if value < 0:
+			# It is no longer listed. Show what is.
+			search()
+			return
 	if value is int:
 		locate(value)
 	else:
@@ -331,6 +345,7 @@ func reset_view(keep := false):
 var recent := []
 
 func apply_repo(info, keep := false):
+	confirmed()
 	snapshot.merge(info,true)
 	data.attach(snapshot)
 	get_window().title = "GitPal %s  |  %s  |  %s" % [snapshot.version,snapshot.label,snapshot.root]
@@ -363,7 +378,25 @@ var health_check := 30.0
 var suspended := false
 var has_display := DisplayServer.get_name() != "headless"
 var retry_delay := 2.0
+var misses := 0 # refreshes that failed in a row
+var trouble := "" # why the last one did
+var read_at := "" # when the repository was last read
 var followed := {} # the diff that the background read brings back for Source Control
+
+func confirmed():
+	misses = 0
+	read_at = Time.get_time_string_from_system().left(5)
+	source.behind = false
+	warning.hide()
+
+# One failure can be a passing one, such as a file that is being replaced.
+func missed(result):
+	misses += 1
+	trouble = result.get("error","Git now finds the repository at "+str(result.get("root"))+".")
+	warning.visible = misses > 1
+
+func show_trouble():
+	source.explain("What you see was last read at "+read_at+" and may be out of date. GitPal keeps trying.\n\n"+trouble,"GitPal cannot read this repository")
 
 func stop_watch():
 	if not watcher.is_empty():
@@ -414,6 +447,7 @@ func watch_repo(delta,minimized):
 		if obsolete:
 			dirty = true
 		elif result.get("root") != snapshot.root:
+			missed(result)
 			dirty = true
 			cooldown = retry_delay
 			retry_delay = minf(retry_delay*2,60.0)
@@ -433,6 +467,7 @@ func watch_repo(delta,minimized):
 		cooldown = 2.0
 
 func merge_repo(info, asked = {}):
+	confirmed()
 	if info.has("patch"):
 		source.follow(asked,info.patch)
 		info.erase("patch")
@@ -911,6 +946,11 @@ func forward(event, local):
 	copy.position = local
 	copy.global_position = local
 	panels[1].get_viewport().push_input(copy,true)
+
+# The engine leaves closing to this, because presses in Source Control may still be at work.
+func _notification(what):
+	if what == NOTIFICATION_WM_CLOSE_REQUEST and source.leave():
+		get_tree().quit()
 
 # Opening a worktree keeps the framing, unlike opening another repository.
 func open_tree(i):

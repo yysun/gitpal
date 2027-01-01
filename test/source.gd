@@ -578,6 +578,134 @@ func many():
 	check(s.message.text == typed,"no key lost")
 	print("20,000 files: open %d ms, longest frame %d ms" % [opening,longest])
 
+# A diff that was read before a file was staged must not replace the newer one.
+func overtaken():
+	put("b.txt","2\n")
+	await until(func(): return "b.txt" in s.found.unstaged,"status")
+	await show_view()
+	click(cell("unstaged","b.txt",0))
+	await until(func(): return s.patch.text.contains("+2"),"diff")
+	await idle()
+	var hold = [true]
+	s.asked = s.wanted()
+	s.reader.start(func():
+		while hold[0]:
+			OS.delay_msec(10)
+		return {"text":"old"})
+	sign_of("unstaged","b.txt")
+	await until(func(): return not s.busy(),"staged")
+	check(s.patch.text == "No unstaged changes" and s.reader.is_started(),"newer diff "+s.patch.text)
+	hold[0] = false
+	while s.reader.is_started():
+		await process_frame
+		check(s.patch.text == "No unstaged changes","overtaken diff "+s.patch.text)
+	# The list of a search stays open while a slow stage brings in another program's commit.
+	put(".gitattributes","*.slow filter=slow\n")
+	git(["config","filter.slow.clean","sh -c 'sleep 2; cat'"])
+	put("a.slow","x")
+	await until(func(): return "a.slow" in s.found.unstaged,"another file")
+	sign_of("unstaged","a.slow")
+	key(KEY_K,true)
+	w.query.text = "Initial"
+	w.find_matches("Initial")
+	var commit_tree = ["-c","user.name=A","-c","user.email=a@example.org","commit-tree","HEAD^{tree}"]
+	git(["update-ref","HEAD",git(commit_tree+["-p","HEAD","-m","Agent"])])
+	await until(func(): return not s.busy(),"staged slowly")
+	check(w.data.commits.size() == 2 and w.dialog.visible and w.results.item_count == 1,"the list is still open")
+	w.choose(0)
+	await idle()
+	check(w.data.subject(w.data.revision) == "Initial","search picked "+w.data.subject(w.data.revision))
+	# A commit that has left the history brings back a current list.
+	w.search()
+	git(["update-ref","HEAD",git(commit_tree+["-m","Rewritten"])])
+	w.merge_repo({"commits":w.data.commits.filter(func(c): return c.subject != "Initial")})
+	w.choose(0)
+	check(w.dialog.visible and w.results.item_count == 0 and not w.worker.is_started(),"no such commit")
+
+class NoThread:
+	func is_started():
+		return false
+	func start(_work):
+		return ERR_CANT_CREATE
+
+func failing():
+	await show_view()
+	check(not w.warning.visible,"no warning")
+	var settings = FileAccess.get_file_as_string(config.a.path_join(".git/config"))
+	put(".git/config","[broken")
+	put("b.txt","2\n")
+	await until(func(): return w.warning.visible,"warning")
+	check(s.found.unstaged.is_empty(),"what shows is old")
+	for window in [Vector2i(560,360),Vector2i(1000,700)]:
+		root.size = window
+		await process_frame
+		check(w.top.get_parent().get_combined_minimum_size().x <= window.x-32,"the warning fits "+str(window)+str(w.top.get_parent().get_combined_minimum_size()))
+	root.size = Vector2i(1200,800)
+	await process_frame
+	await process_frame
+	press(w.warning)
+	check("last read at "+w.read_at in said() and "config" in said(),"reason "+said())
+	await choose("Close")
+	put(".git/config",settings)
+	await until(func(): return not w.warning.visible and s.found.unstaged == ["b.txt"],"catches up")
+	# Staging works, but reading the repository afterwards does not.
+	put(".gitattributes","*.slow filter=slow\n")
+	git(["config","filter.slow.clean","sh -c 'cat; cp .git/config .git/saved; echo [broken > .git/config'"])
+	put("a.slow","x")
+	await until(func(): return "a.slow" in s.found.unstaged,"another file")
+	s.message.text = "Mine"
+	sign_of("unstaged","a.slow")
+	key(KEY_ENTER,true)
+	await until(func(): return not s.busy(),"staged")
+	check("could not read the repository after the last change" in said() and not s.blocked and s.message.text == "Mine","unread "+said())
+	DirAccess.rename_absolute(config.a.path_join(".git/saved"),config.a.path_join(".git/config"))
+	git(["config","--unset","filter.slow.clean"])
+	check(subject() == "Initial" and git(["diff","--cached","--name-only"]) == "a.slow","only staged")
+	await choose("Close")
+	await until(func(): return s.found.staged == ["a.slow"],"the list catches up")
+	# Git cannot even start.
+	var thread = s.writer
+	s.writer = NoThread.new()
+	press(s.submit)
+	check("Git could not commit" in said() and not s.blocked and not s.busy() and s.message.text == "Mine","no start "+said())
+	s.writer = thread
+	await choose("Close")
+	press(s.submit)
+	await idle()
+	check(subject() == "Mine" and s.message.text == "","commit after all "+said())
+
+# As the window's own close button does.
+func close_window():
+	root.propagate_notification(Node.NOTIFICATION_WM_CLOSE_REQUEST)
+	root.close_requested.emit()
+
+func close():
+	put(".gitattributes","*.slow filter=slow\n")
+	git(["config","filter.slow.clean","sh -c 'sleep 1; cat'"])
+	put("a.slow","x")
+	hook("pre-commit","echo not today; exit 1")
+	await until(func(): return "a.slow" in s.found.unstaged,"status")
+	await show_view()
+	s.message.text = "Mine"
+	sign_of("unstaged","a.slow")
+	key(KEY_ENTER,true)
+	close_window()
+	check("then closing" in w.options.get_child(-1).text,"says so")
+	await idle()
+	check("not today" in said() and not s.leaving and not s.blocked and s.message.text == "Mine","a failure keeps the window "+said())
+	await choose("Close")
+	hook("pre-commit","exit 0")
+	sign_of("staged","a.slow")
+	await idle()
+	sign_of("unstaged","a.slow")
+	key(KEY_ENTER,true)
+	w.tree_exited.connect(func():
+		check(subject() == "Mine" and git(["show","--name-only","--format="]) == "a.slow","committed before closing "+subject())
+		print("PASS close"))
+	close_window()
+	await create_timer(20).timeout
+	check(false,"still open")
+
 func run():
 	root.size = Vector2i(1200,800)
 	config = JSON.parse_string(FileAccess.get_file_as_string(OS.get_cmdline_user_args()[0]))

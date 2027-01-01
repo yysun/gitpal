@@ -373,7 +373,7 @@ test('a commit checks the list after another program finishes staging', async t 
 })
 
 if (process.env.GITPAL_TEST_ENGINE) test('Godot Source Control', { concurrency: true }, async t => {
-  await Promise.all(['view', 'stage', 'commit', 'merge', 'slow', 'many'].map(name => t.test(name, async t => {
+  await Promise.all(['view', 'stage', 'commit', 'merge', 'slow', 'many', 'overtaken', 'failing', 'close'].map(name => t.test(name, async t => {
     const { base, root, git, run, put } = fixture(t, { commit: false })
     for (const path of ['b.txt', 'gone.txt']) put(path, '1\n')
     run('add', '.')

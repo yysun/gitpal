@@ -241,6 +241,7 @@ func sign_cell(item: TreeItem, group: String, all: String):
 
 var reader := Thread.new()
 var asked := {}
+var overtaken := false # newer text arrived while the reader was still at work
 
 func pick():
 	if filling:
@@ -271,13 +272,16 @@ func read():
 	if selected.is_empty() or reader.is_started():
 		return
 	asked = wanted()
+	overtaken = false
 	var request := asked.merged({"action":"file" if asked.side == "file" else "diff", "git":w.snapshot.git})
 	reader.start(w.execute.bind(w.snapshot.node,w.snapshot.helper,request))
 
 func follow(request: Dictionary, text: String):
 	if request == wanted():
 		# A read still running belongs to what was asked before.
-		if not reader.is_started():
+		if reader.is_started():
+			overtaken = true
+		else:
 			asked = request
 		show_patch(text)
 
@@ -303,11 +307,13 @@ func show_patch(text: String):
 
 # --- Writing
 
-var writer := Thread.new()
+var writer = Thread.new()
 var queue := []
 var running := {}
 var blocked := false # from the Commit press until its answer
 var waiting := Callable() # a repository to open once nothing is being written
+var behind := false # the last write is done, but what it left could not be read yet
+var leaving := false # the window closes once nothing is being written
 
 func busy() -> bool:
 	return writer.is_started() or not queue.is_empty()
@@ -315,7 +321,7 @@ func busy() -> bool:
 func poll():
 	if reader.is_started() and not reader.is_alive():
 		var result = reader.wait_to_finish()
-		if asked == wanted():
+		if asked == wanted() and not overtaken:
 			show_patch(result.get("text",result.get("error","")))
 		else:
 			read()
@@ -327,6 +333,16 @@ func finish():
 	for thread in [reader,writer]:
 		if thread.is_started():
 			thread.wait_to_finish()
+
+# Whether the window may close now. Otherwise it does after the presses so far, unless
+# one fails or asks something. Closing again drops what has not started.
+func leave() -> bool:
+	if leaving or not busy():
+		return true
+	leaving = true
+	waiting = Callable()
+	hold("Finishing in Git, then closing… Close again to skip what has not started.")
+	return false
 
 func toggle(value: Array):
 	var paths: Array = [value[1]] if value[1] != "" else found[value[0]].duplicate()
@@ -353,10 +369,10 @@ func commit():
 	hold()
 	next()
 
-func hold():
+func hold(text := "Committing… Hooks can take a while."):
 	blocked = true
 	w.prompt()
-	w.button(w.options,"Committing… Hooks can take a while.",func(): pass)
+	w.button(w.options,text,func(): pass)
 	w.center_dialog()
 
 func refusal() -> String:
@@ -384,10 +400,18 @@ func next():
 	var request := running.merged({"root":w.snapshot.root, "git":w.snapshot.git})
 	if running.patch.is_empty():
 		request.erase("patch")
-	writer.start(w.execute.bind(w.snapshot.node,w.snapshot.helper,request))
+	if writer.start(w.execute.bind(w.snapshot.node,w.snapshot.helper,request)) != OK:
+		var action: String = running.action
+		running = {}
+		halt()
+		explain("Could not start Git. Nothing was changed.","Git could not "+action)
 
 # The presses before this one are done. Anything else that changed was never on screen.
 func ready_to_commit() -> bool:
+	if behind:
+		halt()
+		explain("Nothing was committed. GitPal could not read the repository after the last change, so the list may be out of date. Wait until it is up to date and try again.")
+		return false
 	var others := func(entries): return entries.filter(func(entry): return entry[0] not in running.touched)
 	if running.label != w.snapshot.label or running.head != w.snapshot.head:
 		halt()
@@ -421,6 +445,7 @@ func halt():
 	queue.clear()
 	waiting = Callable()
 	blocked = false
+	leaving = false
 	w.dialog.hide()
 
 func written(result: Dictionary):
@@ -430,6 +455,7 @@ func written(result: Dictionary):
 	if fresh.get("root") == w.snapshot.root:
 		w.merge_repo(fresh,step.patch)
 	else:
+		behind = true
 		w.dirty = true
 		w.cooldown = 0.0
 	if result.has("question"):
@@ -450,9 +476,12 @@ func written(result: Dictionary):
 		if visible:
 			message.grab_focus()
 		if result.has("notice"):
+			leaving = false
 			explain(result.notice,"Committed, with a difference")
 	next()
-	if not busy() and waiting.is_valid():
+	if leaving and not busy():
+		w.get_tree().quit()
+	elif not busy() and waiting.is_valid():
 		var open_now := waiting
 		waiting = Callable()
 		open_now.call()
