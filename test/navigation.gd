@@ -725,10 +725,24 @@ func centers():
 		check(d.mode == "Diff" and editor.get_first_visible_line() == 20 and editor.syntax_highlighter != null,"diff again, in place")
 	o.drop([0,1,2])
 	rest()
-	# Long lines wrap, and the line at the top stays there at any width.
+	# Code scrolls sideways, while prose wraps at the panel edge.
+	d.receive(d.request(d.entry("sample.gd","File")),"var value = 123 + ".repeat(60))
+	w.refresh()
+	var bar = editor.get_h_scroll_bar()
+	check(editor.gutters_draw_line_numbers,"code shows line numbers")
+	check(editor.get_line_wrap_count(0) == 0 and bar.max_value > bar.page,"long code lines scroll horizontally")
+	editor.scroll_horizontal = 80
+	var code_spot = w.spotted()
+	editor.scroll_horizontal = 0
+	w.put_back(code_spot)
+	check(editor.scroll_horizontal == 80,"restore horizontal code position")
+	d.receive(d.request(d.entry("sample.gd","Diff")),"@@ -1 +1 @@\n-old\n+new")
+	w.refresh()
+	check(not editor.gutters_draw_line_numbers,"diff rows are not source lines")
 	d.receive(d.request(d.entry("LICENSE","File")),("\tword"+" and another word".repeat(20)+"\n").repeat(200))
 	w.refresh()
 	editor.set_line_as_first_visible(100)
+	check(not editor.gutters_draw_line_numbers,"prose hides line numbers")
 	check(editor.get_line_wrap_count(100) > 0 and editor.get_h_scroll_bar().max_value <= editor.size.x,"long lines wrap")
 	for state in [o.view(1,1,Vector2(0.5,0.5),true),o.view(-1)]:
 		var rows = editor.get_line_wrap_count(100)

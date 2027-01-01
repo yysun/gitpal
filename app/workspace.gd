@@ -519,6 +519,7 @@ func spotted() -> Dictionary:
 		else:
 			end = mid
 	return {"scroll":Vector2i(roundi(editor.scroll_vertical-editor.get_scroll_pos_for_line(line)),line),
+		"horizontal":editor.scroll_horizontal,
 		"selection":[editor.get_selection_from_line(),editor.get_selection_from_column(),
 			editor.get_selection_to_line(),editor.get_selection_to_column()] if editor.has_selection() else [],
 		"preview":Vector2(paragraph,offset-preview.get_paragraph_offset(paragraph))}
@@ -535,6 +536,7 @@ func put_back(spot):
 		editor.select.callv(spot.selection)
 	var line := mini(spot.scroll.y,editor.get_line_count()-1)
 	editor.set_line_as_first_visible(line,clampi(spot.scroll.x,0,editor.get_line_wrap_count(line)))
+	editor.scroll_horizontal = spot.get("horizontal",0)
 
 func chooser(found = null):
 	prompt()

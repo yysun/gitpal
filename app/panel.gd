@@ -23,7 +23,7 @@ var offset := 0.0
 var wanted := 0.0
 var hover := -1
 var over := -1 # the History dropdown under the pointer
-var editor := TextEdit.new()
+var editor := CodeEdit.new()
 var preview: RichTextLabel
 var picture: TextureRect
 var rendered = null
@@ -51,12 +51,11 @@ func _ready():
 		colors.add_color_region("-", "", Color("ff938e"))
 		editor.context_menu_enabled = false
 		editor.add_theme_color_override("font_readonly_color", INK)
+		editor.add_theme_color_override("line_number_color", MUTED)
 		editor.add_theme_color_override("background_color",Color("061629"))
-		editor.add_theme_constant_override("line_spacing",3)
+		editor.add_theme_constant_override("line_spacing",6)
 		editor.add_theme_font_override("font",CODE)
 		editor.add_theme_font_size_override("font_size",12)
-		# Long lines go on below, as far in as they start.
-		editor.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
 		editor.indent_wrapped_lines = true
 		preview = RichTextLabel.new()
 		add_child(preview)
@@ -166,6 +165,14 @@ func refresh():
 		if document != data.file:
 			document = data.file
 			raw = false
+			# Keep source lines intact, including extensionless scripts.
+			var prose := (document.get_extension().to_lower() in ["txt","md","markdown","rst","adoc"]
+				or document.get_file().to_upper() in ["LICENSE","README","CHANGELOG","NOTICE","COPYING"])
+			editor.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY if prose else TextEdit.LINE_WRAPPING_NONE
+			editor.scroll_horizontal = 0
+		# Diff rows don't correspond to source line numbers.
+		editor.gutters_draw_line_numbers = (data.mode == "File" and editor.wrap_mode == TextEdit.LINE_WRAPPING_NONE
+			and data.markup == null and not data.content.get("failed",false))
 		if typeof(rendered) != typeof(data.markup) or rendered != data.markup:
 			render_document()
 		picture.visible = data.mode == "File" and picture.texture != null
@@ -189,6 +196,7 @@ func refresh():
 				if tint.has(prefix):
 					editor.set_line_background_color(i,Color(tint[prefix]))
 			editor.scroll_vertical = 0
+			editor.scroll_horizontal = 0
 			editor.deselect()
 		rows = range(data.first(),data.end_id())
 	else:
