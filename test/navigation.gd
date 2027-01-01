@@ -535,9 +535,7 @@ func centers():
 				check(o.stable.panel == (-1 if from.panel < 0 else 1) and o.stable.fill == from.fill,"showing a view keeps the framing")
 				check(d.mode == ("Diff" if content else "Graph"),"the view shows")
 				check(from.fill or o.place[1] == 1,"the view is in the middle")
-				w._process(0)
-				var lit = range(1,5).filter(func(i): return not w.views.get_child(i).flat)
-				check(lit == [1 if from.panel < 0 else 3] and w.views.get_child(3).text.ends_with("File" if content else "History"),"its button is lit and names the view")
+				check(w.panels[1].title() == ("File" if content else "History"),"its header names the view")
 			check(kept.call(),"the place in the file is kept")
 			check(d.revision == 3 and w.panels[1].offset == 2*w.panels[1].ROW,"the place in the graph is kept")
 			# By key: the first press faces the center as it is, the next ones switch it.
@@ -706,7 +704,7 @@ func centers():
 	# Text and diff of the same file, by key and by click.
 	w.focus(1)
 	rest()
-	editor.scroll_vertical = 20
+	editor.set_line_as_first_visible(20)
 	for order in [[0,1,2],[1,0,2]]:
 		w.focus(-1)
 		o.drop(order)
@@ -716,12 +714,35 @@ func centers():
 		var diff = panel.kind_area("Diff").get_center()
 		check(panel.kind_area("Diff").end.x < panel.size.x-60,"toggle fits")
 		click(at(1,diff.x,diff.y),true)
-		check(d.mode == "Diff" and editor.scroll_vertical == 20 and o.stable.panel == -1,"the current one does nothing")
+		check(d.mode == "Diff" and editor.get_first_visible_line() == 20 and o.stable.panel == -1,"the current one does nothing")
 		click(at(1,text.x,text.y))
 		check(d.mode == "File" and editor.text.begins_with("#") and editor.syntax_highlighter == null and range(editor.get_line_count()).all(func(i): return editor.get_line_background_color(i).a == 0) and d.content.label == d.hash_for(2),"text")
 		key(KEY_SPACE)
-		check(d.mode == "Diff" and editor.scroll_vertical == 20 and editor.syntax_highlighter != null,"diff again, in place")
+		check(d.mode == "Diff" and editor.get_first_visible_line() == 20 and editor.syntax_highlighter != null,"diff again, in place")
 	o.drop([0,1,2])
+	rest()
+	# Long lines wrap, and the line at the top stays there at any width.
+	d.receive(d.request(d.entry("LICENSE","File")),("\tword"+" and another word".repeat(20)+"\n").repeat(200))
+	w.refresh()
+	editor.set_line_as_first_visible(100)
+	check(editor.get_line_wrap_count(100) > 0 and editor.get_h_scroll_bar().max_value <= editor.size.x,"long lines wrap")
+	for state in [o.view(1,1,Vector2(0.5,0.5),true),o.view(-1)]:
+		var rows = editor.get_line_wrap_count(100)
+		o.go(state)
+		o.land(0.5)
+		var width = editor.size.x
+		rest()
+		check(editor.size.x == width and width == w.panels[1].size.x-24,"wrapped once for the new width")
+		check(editor.get_line_wrap_count(100) != rows and editor.get_first_visible_line() == 100,"the same line stays at the top")
+	# A place found at one width is the same line at another, also in the middle of it.
+	editor.set_line_as_first_visible(100,1)
+	var found = w.spotted()
+	o.go(o.view(1,1,Vector2(0.5,0.5),true))
+	rest()
+	editor.scroll_vertical = 0
+	w.put_back(found)
+	check(found.scroll == Vector2i(1,100) and editor.get_first_visible_line() == 100,"the place is a line")
+	w.focus(-1)
 	rest()
 	w.open("LICENSE","File")
 	key(KEY_SPACE)
@@ -1073,7 +1094,7 @@ func run():
 		key(KEY_RIGHT)
 	framed(2)
 	key(KEY_0)
-	click(w.views.get_child(2).get_global_rect().get_center())
+	key(KEY_1)
 	framed(0)
 	key(KEY_0)
 	var bg = sky()

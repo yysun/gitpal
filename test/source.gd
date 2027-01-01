@@ -178,7 +178,7 @@ func view():
 		key(KEY_3)
 		w.orbit.finish()
 		w._process(0)
-		check(w.orbit.target.panel == 2 and s.visible == shows and w.views.get_child(4).text == ("3  Commit" if shows else "3  Changes"),"3 switches "+str(shows))
+		check(w.orbit.target.panel == 2 and s.visible == shows and w.panels[2].title() == ("Commit" if shows else "Changes"),"3 switches "+str(shows))
 	await show_view()
 	check(groups() == [[],["b.txt"],["b.txt","dir/new é [1].txt","gone.txt"]],"groups "+str(groups()))
 	check(item("conflicts") == null and item("staged").get_text(0) == "Staged Changes   1" and item("unstaged").get_text(0) == "Changes   3","headings")
@@ -251,15 +251,13 @@ func view():
 	key(KEY_DOWN)
 	check(s.message.text == "0123 wasd fr [] 你好" and s.visible and w.walking.is_empty(),"typed "+s.message.text)
 	check([w.orbit.target,w.data.mode,w.data.file] == before,"no shortcut acts")
-	for leave in 3:
+	for leave in 2:
 		press(s.message)
 		check(s.message.has_focus(),"focus")
 		if leave == 0:
 			key(KEY_ESCAPE)
-		elif leave == 1:
-			click(w.orbit.screen(0,Vector2(100,20)))
 		else:
-			press(w.views.get_child(1))
+			click(w.orbit.screen(0,Vector2(100,20)))
 		check(not s.message.has_focus(),"the box lets go "+str(leave))
 		w.focus(-1)
 	w.orbit.drop([0,1,2])

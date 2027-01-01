@@ -48,7 +48,10 @@ func _ready():
 		editor.add_theme_color_override("background_color",Color("061629"))
 		editor.add_theme_constant_override("line_spacing",3)
 		editor.add_theme_font_override("font",CODE)
-		editor.add_theme_font_size_override("font_size",13)
+		editor.add_theme_font_size_override("font_size",12)
+		# Long lines go on below, as far in as they start.
+		editor.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
+		editor.indent_wrapped_lines = true
 	else:
 		editor.free()
 	if form:
@@ -66,13 +69,15 @@ func sees(row: int) -> bool:
 
 # A faced graph that gets shorter keeps its selected commit in view if it was.
 # Changes does so at any place, because opening a file from it can make it shorter.
-func resize(dim: Vector2, faced := false):
+# Text wraps for the width that the panel is on its way to, because wrapping a large file
+# again in every frame would make the move stutter.
+func resize(dim: Vector2, faced := false, goal := dim.x):
 	var hidden := 0.0
 	if (faced or index == 2) and sees(marked()):
 		hidden = maxf(0,TOP+(marked()+1)*ROW-offset-dim.y+12)
 	size = dim
 	if index == 1:
-		editor.size = size - Vector2(24,TOP+12)
+		editor.size = Vector2(goal-24,size.y-TOP-12)
 	elif form:
 		form.size = size - Vector2(24,TOP+18)
 	scroll(hidden)

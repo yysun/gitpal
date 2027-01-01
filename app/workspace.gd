@@ -11,7 +11,7 @@ var origin := -1 # the list that Back returns to at full width
 var noticed := false # the dialog only says that a read takes long
 var slow := 0 # when a read has taken long enough to say so
 const NONE := -2
-const TOP_LEFT := {"scroll":Vector2.ZERO, "selection":[]}
+const TOP_LEFT := {"scroll":Vector2i.ZERO, "selection":[]}
 const HERE := -3
 var titled := NONE # what the second press of a double-click fills, -1 to leave fill or HERE for nothing
 var gesture := {}
@@ -26,7 +26,6 @@ var query := LineEdit.new()
 var results := ItemList.new()
 
 var top := HBoxContainer.new()
-var views := HBoxContainer.new()
 var tree_button: Button
 var search_button: Button
 var jump: Button
@@ -73,8 +72,7 @@ func _ready():
 	tree_button = button(top,"main  ▾",switch_tree)
 	tree_button.clip_text = true
 	tree_button.custom_minimum_size.x = 150
-	var shortcut = "Cmd K" if OS.get_name() == "macOS" else "Ctrl K"
-	search_button = button(top,"Search commits or files     "+shortcut,search)
+	search_button = button(top,"Search commits or files",search)
 	search_button.size_flags_horizontal = SIZE_EXPAND_FILL
 	search_button.clip_text = true
 	search_button.flat = false
@@ -85,21 +83,9 @@ func _ready():
 	field.set_content_margin_all(4)
 	search_button.add_theme_stylebox_override("normal",field)
 	search_button.add_theme_color_override("font_color",Color("adc5da"))
-	top.add_child(views)
-	button(views,"−",zoom.bind(0.82))
-	button(views,"",focus.bind(-1))
-	for i in 3:
-		button(views,"",press.bind(i))
-	button(views,"",fill)
-	button(views,"+",zoom.bind(1.22))
-	# Only the current view is not flat, so only it shows this.
-	var current := skin()
-	current.bg_color = Color("1b5c7d")
-	current.set_corner_radius_all(6)
-	current.set_content_margin_all(4)
-	for view in views.get_children():
-		view.add_theme_stylebox_override("normal",current)
-	warning = button(top,"",show_trouble)
+	button(top,"−",zoom.bind(0.82))
+	button(top,"+",zoom.bind(1.22))
+	warning = button(top,"Not updating",show_trouble)
 	warning.add_theme_color_override("font_color",Color("ffd26d"))
 	warning.hide()
 	jump = button(top,"Jump to HEAD",head)
@@ -190,13 +176,6 @@ func _process(delta):
 		notice()
 	if data.live and not snapshot.get("chooser",false):
 		watch_repo(delta,has_display and get_window().mode == Window.MODE_MINIMIZED)
-	var current: int = orbit.target.panel+1
-	for i in 4:
-		var control = views.get_child(i+1)
-		if control.flat == (i == current):
-			control.flat = i != current
-	views.get_child(5).flat = not orbit.target.fill
-	title_views()
 	if panels[2].returns != filled(2):
 		panels[2].returns = filled(2)
 		panels[2].redraw()
@@ -204,35 +183,10 @@ func _process(delta):
 func refit():
 	cancel()
 	orbit.sharpen()
-	# A narrow header keeps only the shortcut keys.
-	var brief := size.x < 900
-	views.get_child(1).text = "0" if brief else "Overview"
-	views.get_child(1).tooltip_text = "Overview" if brief else ""
-	views.get_child(5).text = "F" if brief else "Fill  F"
-	views.get_child(5).tooltip_text = "Fill" if brief else ""
-	title_views()
-	views.add_theme_constant_override("separation",0 if brief else 4)
-	warning.text = "!" if brief else "Not updating"
-	warning.tooltip_text = "Not updating" if brief else ""
-	tree_button.custom_minimum_size.x = 90 if brief else 150
 	top.get_parent().position = Vector2(16,10)
 	top.get_parent().size = Vector2(size.x-32,44)
 	if dialog.visible:
 		center_dialog()
-
-# The buttons name what their panels show now.
-func title_views():
-	var brief := size.x < 900
-	for i in 3:
-		var control = views.get_child(i+2)
-		var title: String = panels[i].title()
-		var text := str(i+1) if brief else "%d  %s" % [i+1,title]
-		if control.text != text or control.tooltip_text != (title if brief else ""):
-			control.text = text
-			control.tooltip_text = title if brief else ""
-			# Room for either name, so switching moves no button.
-			var names := [] if brief else ["%d  %s" % [i+1,title],"%d  %s" % [i+1,panels[i].other()]]
-			control.custom_minimum_size.x = names.map(func(s): return panels[i].font.get_string_size(s,HORIZONTAL_ALIGNMENT_LEFT,-1,13).x+8).reduce(maxf,0.0)
 
 func center_dialog():
 	dialog.size = Vector2(minf(510,size.x-32),0)
@@ -517,10 +471,12 @@ func merge_repo(info, asked = {}):
 		put_back(spot)
 	source.update()
 
-# Where the reader is in the open file. New text resets both.
+# Where the reader is in the open file. New text resets both. The place is the line at the
+# top and how many of its wrapped rows are above, because rows depend on the width.
 func spotted() -> Dictionary:
 	var editor = panels[1].editor
-	return {"scroll":Vector2(editor.scroll_horizontal,editor.scroll_vertical),
+	var line: int = editor.get_first_visible_line()
+	return {"scroll":Vector2i(roundi(editor.scroll_vertical-editor.get_scroll_pos_for_line(line)),line),
 		"selection":[editor.get_selection_from_line(),editor.get_selection_from_column(),
 			editor.get_selection_to_line(),editor.get_selection_to_column()] if editor.has_selection() else []}
 
@@ -529,8 +485,8 @@ func put_back(spot):
 	editor.deselect()
 	if not spot.selection.is_empty() and spot.selection[2] < editor.get_line_count():
 		editor.select.callv(spot.selection)
-	editor.scroll_vertical = spot.scroll.y
-	editor.scroll_horizontal = spot.scroll.x
+	var line := mini(spot.scroll.y,editor.get_line_count()-1)
+	editor.set_line_as_first_visible(line,clampi(spot.scroll.x,0,editor.get_line_wrap_count(line)))
 
 func chooser(found = null):
 	prompt()

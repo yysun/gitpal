@@ -33,6 +33,15 @@ Asked for by the user on 2026-12-31: 4 does not make sense because files open by
 - Two side effects found in that round (a question from Commit that closed when a read ended, and a row that did not open during a read) and a button that stayed lit were fixed afterwards. They have checks in the `quick` scenario, but the reviewer has not seen those last fixes.
 - VR has not run. This was direct work without requirements of its own.
 
+## Later the same day
+
+Asked for by the user after delivery:
+
+- The top bar has no view buttons and shows no keys. 0 to 3 and F work as before, and the headers of the panels have their numbers. What remains fits the smallest window, so the separate layout for narrow windows is gone.
+- Text in File is 12 instead of 13, and long lines wrap. The place in a file is now kept as a line, because rows depend on the width. Text wraps once for the width that a panel is moving to. Wrapping a 512 KiB file took 110 to 180 ms.
+
+Navigation now has 11,760 checks. These changes had no independent review.
+
 ## Notes
 
 - The user typed Chinese in the message box and confirmed that it works. The tests cannot cover input methods.

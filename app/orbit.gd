@@ -113,7 +113,7 @@ func resize(i: int, dim: Vector2):
 	plane.material_override.uv1_scale = Vector3(dim.x/room.x,dim.y/room.y,1)
 	if plane.mesh.size != dim:
 		plane.mesh.size = dim
-		panels[i].resize(dim,i == target.panel)
+		panels[i].resize(dim,i == target.panel,extent(i).x)
 
 func home(i: int) -> Transform3D:
 	return at_slot(seat(i,target))
