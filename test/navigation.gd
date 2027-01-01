@@ -809,6 +809,36 @@ func drop(from, to):
 	move(from.lerp(to,0.5))
 	move(to)
 
+# 0 also undoes swaps. Escape and R only move the camera.
+func default_order():
+	for order in [[1,0,2],[2,1,0],[1,2,0]]:
+		for from in [func(): w.focus(-1),func(): w.focus(0),func(): w.expand(2)]:
+			o.drop(order.duplicate())
+			from.call()
+			rest()
+			key(KEY_R)
+			rest()
+			key(KEY_ESCAPE)
+			rest()
+			check(o.place == order,"R and escape keep the order")
+			from.call()
+			rest()
+			key(KEY_0)
+			rest()
+			check(o.place == [0,1,2] and o.stable == o.view(-1),"0 restores the order and the overview")
+			for i in 3:
+				check(o.surfaces[i].transform.is_equal_approx(o.home(i)) and o.shown(i) == o.extent(i),"each panel returns to its position")
+	# Pressing it while a header is dragged also ends at the default.
+	o.drop([1,0,2])
+	rest()
+	mouse(title(0))
+	move(title(2))
+	key(KEY_0)
+	rest()
+	mouse(title(2),1,false)
+	rest()
+	check(o.place == [0,1,2] and w.gesture.is_empty(),"0 during a drag restores the order")
+
 func swaps():
 	# The release can land beyond the last motion event.
 	var start = at(0,140,40)
@@ -1315,6 +1345,7 @@ func run():
 	walks()
 	w.select_revision(0)
 	swaps()
+	default_order()
 	click(w.size/2,false,2)
 	check(w.dialog.visible,"context")
 	key(KEY_ESCAPE)
