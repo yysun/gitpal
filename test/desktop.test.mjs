@@ -22,7 +22,7 @@ test('native shortcut installs once outside the repository', {
   if (process.platform === 'win32') {
     const link = readFileSync(join(options.desktop, 'GitPal.lnk'))
     assert.equal(link.readUInt32LE(), 76)
-    assert.ok(link.includes(Buffer.from('--yes "github:yysun/gitpal"', 'utf16le')))
+    assert.ok(link.includes(Buffer.from('--yes "github:yysun/gitpal#semver:1.x"', 'utf16le')))
   }
 })
 
@@ -45,7 +45,7 @@ test('macOS bundle quotes paths, supplies Finder PATH and includes an icon', t =
   const script = readFileSync(join(contents, 'MacOS', 'GitPal'), 'utf8')
   assert.ok(script.includes("cd '/Users/Jo'\\''s Mac/GitPal'"))
   assert.ok(script.includes('/opt/node/bin:/opt/git/bin'))
-  assert.ok(script.includes('exec npx --yes "github:yysun/gitpal"'))
+  assert.ok(script.includes('exec npx --yes "github:yysun/gitpal#semver:1.x"'))
   assert.match(readFileSync(join(contents, 'Info.plist'), 'utf8'), /CFBundleExecutable/)
   assert.equal(readFileSync(join(contents, 'Resources', 'gitpal.icns')).toString('ascii', 0, 4), 'icns')
 })

@@ -2,7 +2,8 @@ import { lstatSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { parse, stringify } from 'smol-toml'
 
-const command = 'npx --yes "github:yysun/gitpal"'
+// Follow the newest 1.x release, not whatever is on the default branch.
+const command = 'npx --yes "github:yysun/gitpal#semver:1.x"'
 
 export function addToCodex(root) {
   let dir = root
@@ -23,7 +24,8 @@ export function addToCodex(root) {
   if (!Array.isArray(actions)) throw Error('Expected an actions list in ' + file)
   for (const action of actions) {
     if (action.name?.toLowerCase() !== 'gitpal') continue
-    if (action.command === command || action.command === 'npx "github:yysun/gitpal"') {
+    // Actions added before releases existed follow the default branch. They still work.
+    if ([command, 'npx --yes "github:yysun/gitpal"', 'npx "github:yysun/gitpal"'].includes(action.command)) {
       return 'GitPal is already configured in ' + file
     }
     throw Error('An action named GitPal already has a different command in ' + file)
