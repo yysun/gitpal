@@ -1,5 +1,7 @@
 # GitPal 3D navigation
 
+The Viewer is superseded by [center-views](req-center-views.md): History and File share its place.
+
 Superseded in part: [graph-deck](req-graph-deck.md) changes the panel proportions.
 
 Superseded on 2026-12-31 by the user: panels can be swapped by dragging a header and take the size and direction of their new position, clicking a side panel's title brings it to the middle, opening content brings the Viewer there, a turned view stays where it is left instead of facing the nearest panel, and moves glide to rest instead of ending within 250 ms.

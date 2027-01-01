@@ -10,18 +10,18 @@ The center becomes a place that shows one view at a time: History (the graph) or
 
 ## Acceptance criteria
 
-- [ ] History is in the center at launch and after switching repository or worktree, with no file open. Only one of History and File shows at a time, and its header names it and its number.
-- [ ] `1`, `2`, `3` and `4`, and matching header buttons, stand for Files, History, Changes and File. `4` does nothing while no file is open, and its button shows that.
-- [ ] When History or File is hidden, its key puts it in the center. The overview stays an overview, and full width stays full width. When another panel is faced, the center is faced instead, so the view asked for is always in sight. At full width, the center counts as hidden while another panel fills the window. When it already shows, its key faces it, as the number keys do today. If another panel was put in the middle, changing the view brings this one back there, as opening a file does. Switching worktree by tab changes only the view.
-- [ ] Going to History and back keeps the file's scroll position and text selection, and the graph's scroll position and selected commit.
-- [ ] Selecting a commit, in the graph, through search or with Jump to HEAD, updates Changes and keeps the open file available. File's header names the commit a diff belongs to, or the working tree. A hidden local file still follows edits on disk and keeps its position, whatever its line endings.
-- [ ] Back goes from File to History in one step, however many files were read. At full width it still retraces list by list: diff, Changes, History, or file, Files.
-- [ ] A file opened from Changes shows its position, such as "2 of 7", with previous and next, also on `[` and `]`. They walk the Changes list it came from, even after another commit is selected, and stop at both ends. Changes highlights the file and keeps it in view while it lists the same commit. Files opened from Files or search have neither. The place a file was last opened from decides, even if it was already open.
-- [ ] While the next file is read, the previous one stays whole, header included. Nothing flashes unless the read is slow.
-- [ ] If the working tree changes while stepping, previous and next use the current list. When the open file has left it, its place is after the closest earlier file still listed, so files that stay or appear later are not skipped. There is then no count, and a direction with nothing left is disabled.
-- [ ] File switches between Text and Diff, in its header and with `D`. Files opened from Changes start as a diff, others as text. Text is the file as it was at the commit, or the local file. Diff of a local file shows staged and unstaged edits together and follows them, and an unchanged file has none. Each side keeps its place while the file stays open, and steps keep the side.
-- [ ] Reading never writes to the repository, its index included, or runs anything it configures.
-- [ ] Existing navigation stays as it is, including dragging, full width, refresh and zero idle redraws.
+- [x] History is in the center at launch and after switching repository or worktree, with no file open. Only one of History and File shows at a time, and its header names it and its number.
+- [x] `1`, `2`, `3` and `4`, and matching header buttons, stand for Files, History, Changes and File. `4` does nothing while no file is open, and its button shows that.
+- [x] When History or File is hidden, its key puts it in the center. The overview stays an overview, and full width stays full width. When another panel is faced, the center is faced instead, so the view asked for is always in sight. At full width, the center counts as hidden while another panel fills the window. When it already shows, its key faces it, as the number keys do today. If another panel was put in the middle, changing the view brings this one back there, as opening a file does. Switching worktree by tab changes only the view.
+- [x] Going to History and back keeps the file's scroll position and text selection, and the graph's scroll position and selected commit.
+- [x] Selecting a commit, in the graph, through search or with Jump to HEAD, updates Changes and keeps the open file available. File's header names the commit a diff belongs to, or the working tree. A hidden local file still follows edits on disk and keeps its position, whatever its line endings.
+- [x] Back goes from File to History in one step, however many files were read. At full width it still retraces list by list: diff, Changes, History, or file, Files.
+- [x] A file opened from Changes shows its position, such as "2 of 7", with previous and next, also on `[` and `]`. They walk the Changes list it came from, even after another commit is selected, and stop at both ends. Changes highlights the file and keeps it in view while it lists the same commit. Files opened from Files or search have neither. The place a file was last opened from decides, even if it was already open.
+- [x] While the next file is read, the previous one stays whole, header included. Nothing flashes unless the read is slow.
+- [x] If the working tree changes while stepping, previous and next use the current list. When the open file has left it, its place is after the closest earlier file still listed, so files that stay or appear later are not skipped. There is then no count, and a direction with nothing left is disabled.
+- [x] File switches between Text and Diff, in its header and with `D`. Files opened from Changes start as a diff, others as text. Text is the file as it was at the commit, or the local file. Diff of a local file shows staged and unstaged edits together and follows them, and an unchanged file has none. Each side keeps its place while the file stays open, and steps keep the side.
+- [x] Reading never writes to the repository, its index included, or runs anything it configures.
+- [x] Existing navigation stays as it is, including dragging, full width, refresh and zero idle redraws.
 
 ## Constraints and scope
 
