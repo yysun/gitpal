@@ -218,7 +218,7 @@ function additions(root, path) {
 function committedText(run, oid, path) {
   const blob = oid + ':' + path
   let size
-  try { size = Number(run('cat-file', '-s', blob)) } catch { return oid === ':0' ? 'This file is not staged' : 'This commit has no such file' }
+  try { size = Number(run('cat-file', '-s', blob)) } catch { return oid === ':0' ? 'This file is not in the index' : 'This commit has no such file' }
   if (size > limit) return tooLarge
   const text = run('cat-file', 'blob', blob)
   return text.includes('\0') ? 'Binary file' : text

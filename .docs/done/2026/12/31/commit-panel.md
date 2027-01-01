@@ -1,7 +1,5 @@
 # Commit in the last panel
 
-**Open:** an independent code review was still running when this was committed. Its result belongs here.
-
 ## Summary
 
 Three panels, three numbers. A number faces its panel, and pressed again there it switches what the panel shows: 2 History and File, 3 Changes and Commit. The header of each has the name of the other view to click. Keys 4 and 5 and the full-window Source Control view are gone.
@@ -10,6 +8,7 @@ Three panels, three numbers. A number faces its panel, and pressed again there i
 - **History decides.** Clicking a commit shows Changes, and clicking the uncommitted row shows Commit. Pressing 3 twice still shows either for the working tree. GitPal starts with Changes.
 - **Changes** is as it was, as the user asked for on the same day.
 - Typing goes to the message until Escape or a click elsewhere.
+- Cmd/Ctrl+Enter never commits a list that is out of sight. It faces Commit first, and pressed again it commits.
 
 Asked for by the user on 2026-12-31: 4 does not make sense because files open by a click, and 5 is not needed when 3 holds both views.
 
@@ -27,13 +26,16 @@ Asked for by the user on 2026-12-31: 4 does not make sense because files open by
 
 ## Verification
 
-- `test/source.test.mjs`: 17 helper tests and nine window scenarios driven by pointer and key events through the projection, all passing. The `view` scenario was rewritten for the new layout and covers both number keys, the header names, typing, History deciding what shows, and full width.
+- `test/source.test.mjs`: 17 helper tests and ten window scenarios driven by pointer and key events through the projection, all passing. The `view` scenario was rewritten for the new layout and covers both number keys, the header names, typing, History deciding what shows, and full width.
 - Repository and live tests (12) and launcher tests (5) pass. Navigation: 11,748 checks pass headless at normal and doubled pixel density.
 - A rendered window drew no frames in two idle seconds with Commit and a diff open, also with the cursor in the message. Screenshots at 1440 x 900 showed Commit in the overview, faced and at full width, and at 560 x 360 in the overview.
+- Independent code review of b21c33c, two rounds. It found no lost data and no diff under a wrong name. Its main findings were a commit from a list that was out of sight and arrow keys in History that moved the Commit list. Both are fixed, as are presses lost or undone while a file was read. The second round called the result fit to merge.
+- Two side effects found in that round (a question from Commit that closed when a read ended, and a row that did not open during a read) and a button that stayed lit were fixed afterwards. They have checks in the `quick` scenario, but the reviewer has not seen those last fixes.
 - VR has not run. This was direct work without requirements of its own.
 
 ## Notes
 
-- **Not checked: typing with an input method such as Pinyin.** The engine switches it on for the box, and GitPal corrects where the candidates appear, but that needs a person at the window. If it fails, the way back is the former flat view, opened with 3.
+- The user typed Chinese in the message box and confirmed that it works. The tests cannot cover input methods.
+- In a narrow panel, long folder names are cut at the end, so files of one name in similar folders can look alike until one is opened.
 - Not checked on Windows.
 - The check on 2027-01-07 stays: if commits are still made elsewhere, remove the write actions and keep the diffs.

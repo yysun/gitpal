@@ -8,6 +8,7 @@ var panels := []
 var restore := {}
 var led := false # content picked at full width led to the center
 var origin := -1 # the list that Back returns to at full width
+var noticed := false # the dialog only says that a read takes long
 var slow := 0 # when a read has taken long enough to say so
 const NONE := -2
 const TOP_LEFT := {"scroll":Vector2.ZERO, "selection":[]}
@@ -184,7 +185,8 @@ func _process(delta):
 	if worker.is_started() and not worker.is_alive():
 		complete(worker.wait_to_finish())
 	source.poll()
-	if slow and Time.get_ticks_msec() >= slow:
+	# A notice would take the keys from someone who types a message, or replace a question.
+	if slow and Time.get_ticks_msec() >= slow and not dialog.visible and not source.message.has_focus():
 		notice()
 	if data.live and not snapshot.get("chooser",false):
 		watch_repo(delta,has_display and get_window().mode == Window.MODE_MINIMIZED)
@@ -238,6 +240,7 @@ func center_dialog():
 
 func prompt():
 	titled = NONE
+	noticed = false
 	# Keys must not reach a control behind the dialog.
 	get_viewport().gui_release_focus()
 	source.release()
@@ -624,6 +627,7 @@ func read_repo(action,root_path,revision = -1,path = ""):
 func notice():
 	slow = 0
 	prompt()
+	noticed = true
 	button(options,"Reading…",func(): pass)
 	center_dialog()
 
@@ -637,7 +641,9 @@ func _exit_tree():
 
 func complete(result):
 	slow = 0
-	dialog.hide()
+	# Commit can have opened a dialog of its own meanwhile.
+	if noticed:
+		dialog.hide()
 	if result.has("error") and pending.action not in ["file","diff"]:
 		prompt()
 		var message := Label.new()
@@ -669,6 +675,9 @@ func complete(result):
 
 # Reading the same file again keeps the place in it.
 func arrived(ticket, text, failed := false):
+	# Something else was opened meanwhile.
+	if ticket != data.generation:
+		return
 	var spot = spotted() if data.holds(data.wanted) else data.wanted.get("spot",TOP_LEFT)
 	data.receive(ticket,text,failed)
 	refresh()
@@ -750,7 +759,8 @@ func reveal(id):
 
 # Opening again what is already open keeps the place in it, but not where it came from.
 func open(path, mode, listed := false, side := ""):
-	if worker.is_started():
+	# What Commit opens is read on a thread of its own.
+	if worker.is_started() and side == "":
 		return
 	remember()
 	var entry = data.entry(path,mode,listed,side)
@@ -786,24 +796,31 @@ func remember():
 
 # Move to the previous or next file of the list that the open one came from.
 func step(way):
-	if data.mode == "Graph" or worker.is_started():
+	# Quick presses count from the file that is on its way.
+	var now := source.latest()
+	if data.mode == "Graph" and now == data.content or worker.is_started():
 		return
-	var path: String = data.beside(way)
+	var path: String = data.beside(way,now)
 	if path != "":
-		var entry = data.content.duplicate()
+		var entry = now.duplicate()
 		entry.file = path
-		entry.files = data.listing()
+		entry.files = data.listing(now)
 		entry.erase("spot")
 		entry.erase("other")
 		read(entry)
 
 # Show the open file as full text or as a diff. Each keeps its place while this file is open.
 func toggle_kind():
-	if data.mode == "Graph" or worker.is_started() or not data.has_other():
+	var now := source.latest()
+	if data.mode == "Graph" and now == data.content or worker.is_started() or not data.has_other(now):
 		return
-	var entry = data.content.duplicate()
-	entry.kind = "File" if data.mode == "Diff" else "Diff"
-	flip(entry)
+	var entry = now.duplicate()
+	entry.kind = "File" if now.kind == "Diff" else "Diff"
+	if data.holds(entry):
+		# Back before the other side arrived.
+		entry = data.content.duplicate()
+	elif entry.file == data.file and entry.side == data.content.side and entry.source == data.content.source:
+		flip(entry)
 	read(entry)
 
 # Remember the place on this side, and go to the one left on the other.
@@ -836,11 +853,15 @@ func show_center(content: bool):
 		data.reading = true
 	else:
 		data.rest()
+		source.release()
 	panels[1].hover = -1
 	refresh()
 	face_viewer(orbit.target.panel < 0)
 
 func previous():
+	# Back in Commit, the arrow keys go on in its list.
+	if filled(2) or not orbit.target.fill or origin != 2:
+		source.release()
 	if filled(2):
 		data.rest()
 		refresh()
@@ -887,6 +908,9 @@ func leave():
 	led = false
 
 func focus(i):
+	# Arrow keys belong to the panel that is faced.
+	if i in [0,1]:
+		source.release()
 	leave()
 	orbit.go(orbit.view(i))
 
@@ -997,7 +1021,7 @@ func activate(i,p,double):
 		return
 	var kind: String = panel.kind_at(p)
 	if kind != "":
-		if (kind == "Diff") != (data.mode == "Diff"):
+		if kind.replace("Text","File") != source.latest().kind:
 			toggle_kind()
 		return
 	if panel.switch_at(p):
@@ -1071,6 +1095,18 @@ func key(event):
 				focus(orbit.at_place(clampi((1 if i < 0 else orbit.place[i])+(1 if event.keycode == KEY_RIGHT else -1),0,2)))
 			KEY_F: fill()
 
+# Commit goes on working while a file is read.
+func passes(event) -> bool:
+	if not source.visible or dialog.visible or pending.action not in ["file","diff"]:
+		return false
+	if event is InputEventKey:
+		return source.message.has_focus() and not (event.is_command_or_control_pressed() and event.keycode == KEY_K)
+	if not event is InputEventMouse:
+		return false
+	if not gesture.is_empty():
+		return gesture.panel == 2
+	return orbit.hit(event.position) == 2 and panels[2].native(orbit.pixel(2,event.position)) and not top.get_parent().get_rect().has_point(event.position)
+
 func _input(event):
 	# Keep the engine's idle sleep out of pointer handling and animated turns.
 	OS.low_processor_usage_mode = false
@@ -1078,7 +1114,7 @@ func _input(event):
 	# A key can come up while a dialog or a read has the input.
 	if event is InputEventKey and not event.pressed:
 		walking.erase(event.keycode)
-	if worker.is_started() or source.blocked:
+	if source.blocked or worker.is_started() and not passes(event):
 		get_viewport().set_input_as_handled()
 		return
 	if dialog.visible:
@@ -1110,6 +1146,9 @@ func _input(event):
 	var i := orbit.hit(pos)
 	var p := orbit.pixel(i,pos) if i >= 0 else Vector2.ZERO
 	var editing: bool = i >= 0 and panels[i].native(p)
+	# Nothing in Commit stays lit once the pointer has left.
+	if event is InputEventMouseMotion and source.visible and (on_top or i != 2 or not editing):
+		forward(2,event,Vector2(-1,-1))
 	# Keys go to the message or the list of Commit until a click elsewhere.
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and (on_top or i != 2 or not editing):
 		source.release()
@@ -1133,7 +1172,7 @@ func _input(event):
 			forward(i,event,p)
 		return
 	# Over the header of a panel with controls, the wheel goes to them too.
-	var below := Vector2(p.x,maxf(p.y,panels[1].TOP+10))
+	var below := p if editing or i < 0 else Vector2(p.x,panels[i].size.y/2)
 	var scrolls: bool = i >= 0 and panels[i].native(below)
 	if event is InputEventPanGesture:
 		if scrolls:

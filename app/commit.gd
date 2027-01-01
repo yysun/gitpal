@@ -53,7 +53,6 @@ func _ready():
 	add_child(row)
 	submit.text = "✓  Commit"
 	submit.focus_mode = FOCUS_NONE
-	submit.pressed.connect(commit)
 	var fills := {"normal":"1b5c7d", "hover":"24759e", "pressed":"164665"}
 	for state in fills:
 		var face := field()
@@ -107,6 +106,12 @@ func switch(on: bool):
 
 func release():
 	get_viewport().gui_release_focus()
+
+# Whether the button and the list are in the window, with no other panel in front.
+func in_sight() -> bool:
+	return [submit,list].all(func(control):
+		var middle: Vector2 = w.orbit.screen(2,control.global_position+control.size/2)
+		return Rect2(Vector2.ZERO,w.size).has_point(middle) and w.orbit.hit(middle) == 2)
 
 # --- What is listed
 
@@ -188,9 +193,12 @@ var reader := Thread.new()
 var overtaken := false # something newer arrived while the reader was still at work
 var ticket := 0 # the last request
 
-# The row of the open file, or of the one being read.
+# The open file, or the one that is being read and about to replace it.
+func latest() -> Dictionary:
+	return w.data.wanted if reader.is_started() and ticket == w.data.generation else w.data.content
+
 func shown() -> Array:
-	var open: Dictionary = w.data.wanted if reader.is_started() and ticket == w.data.generation else w.data.content
+	var open := latest()
 	return [open.side,open.file] if open.get("side","") != "" else []
 
 # Files also change with previous and next, and in the other panels.
@@ -372,6 +380,10 @@ func written(result: Dictionary):
 	var fresh = result.get("fresh",{})
 	if fresh.get("root") == w.snapshot.root:
 		w.merge_repo(fresh,step.open)
+		# A file opened meanwhile may have been read before the write.
+		if step.open != w.data.followed():
+			w.dirty = true
+			w.cooldown = 0.0
 	else:
 		behind = true
 		w.dirty = true
@@ -439,10 +451,13 @@ func take(event: InputEventKey) -> bool:
 	if not visible:
 		return false
 	var command: bool = event.is_command_or_control_pressed()
-	# Another panel that fills the window hides what would be committed.
-	if event.pressed and command and event.keycode in [KEY_ENTER,KEY_KP_ENTER] and (not w.orbit.target.fill or w.filled(2)):
+	if event.pressed and command and event.keycode in [KEY_ENTER,KEY_KP_ENTER]:
+		# Never commit what is out of sight. Bring it up instead.
 		if not event.echo:
-			commit()
+			if in_sight():
+				commit()
+			else:
+				w.face(2)
 		return true
 	if message.has_focus():
 		if event.pressed and command and event.keycode == KEY_K:
@@ -450,13 +465,21 @@ func take(event: InputEventKey) -> bool:
 		if event.pressed and event.keycode == KEY_ESCAPE:
 			release()
 			return true
+	elif event.pressed and event.keycode == KEY_ESCAPE:
+		release()
+		return false
 	elif not list.has_focus() or event.keycode not in [KEY_UP,KEY_DOWN,KEY_PAGEUP,KEY_PAGEDOWN,KEY_HOME,KEY_END]:
 		return false
 	get_viewport().push_input(event,true)
 	return true
 
 # A press in panel coordinates. Before the list sees it, so pressing + does not take focus from the message.
+# It acts at once, because a panel that is still moving can slide away before the release.
 func press(event: InputEventMouseButton, p: Vector2) -> bool:
+	if submit.get_global_rect().has_point(p):
+		if not event.double_click:
+			commit()
+		return true
 	var at: Vector2 = p-list.global_position
 	if not Rect2(Vector2.ZERO,list.size).has_point(at):
 		return false

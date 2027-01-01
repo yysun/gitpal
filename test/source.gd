@@ -73,6 +73,12 @@ func mouse(pos, down, double := false):
 	e.double_click = double
 	root.push_input(e,true)
 
+func move(pos):
+	var e = InputEventMouseMotion.new()
+	e.position = pos
+	e.global_position = pos
+	root.push_input(e,true)
+
 func click(pos, double := false):
 	mouse(pos,true,double)
 	mouse(pos,false)
@@ -720,6 +726,172 @@ func overtaken():
 	w.merge_repo({"commits":w.data.commits.filter(func(c): return c.subject != "Initial")})
 	w.choose(0)
 	check(w.dialog.visible and w.results.item_count == 0 and not w.worker.is_started(),"no such commit")
+
+# What an independent review found: keys and presses that came too early or too far away.
+func quick():
+	for i in 4:
+		put("f%d" % i,"text %d" % i)
+	await until(func(): return w.data.working == 4,"status")
+	await show_view()
+	# A list out of sight is brought up, not committed.
+	sign_of("unstaged","f3")
+	await idle()
+	s.message.text = "Seen"
+	for hide in [func(): key(KEY_1),func(): w.expand(1)]:
+		hide.call()
+		w.orbit.finish()
+		w.orbit.land(1)
+		check(not s.in_sight(),"out of sight")
+		key(KEY_ENTER,true)
+		check(not s.blocked and not s.busy() and w.orbit.target.panel == 2,"faces Commit first")
+		w.orbit.finish()
+		w.orbit.land(1)
+		await process_frame
+		check(s.in_sight() and subject() == "Initial","nothing committed")
+		if w.orbit.target.fill:
+			w.fill()
+	key(KEY_ENTER,true)
+	await idle()
+	check(subject() == "Seen","then it commits "+said())
+	# In History the arrow keys move through commits, also after a file was picked in Commit.
+	for leave in [func(): key(KEY_2),func(): w.show_center(false),func(): w.previous()]:
+		w.show_center(false)
+		w.select_revision(-1)
+		await show_view()
+		click(cell("unstaged","f0",0))
+		await until(func(): return has("+text 0"),"a file")
+		await idle()
+		check(s.list.has_focus(),"its list has the arrow keys")
+		leave.call()
+		if w.data.mode != "Graph":
+			key(KEY_2)
+		key(KEY_DOWN)
+		await idle()
+		check(w.data.mode == "Graph" and w.data.revision == 0,"Down selects a commit")
+	w.select_revision(-1)
+	await show_view()
+	click(cell("unstaged","f0",0))
+	await until(func(): return w.data.mode == "Diff" and w.data.file == "f0","again")
+	await idle()
+	key(KEY_ESCAPE)
+	check(not s.list.has_focus(),"Escape releases the list")
+	# Presses that follow each other faster than the reads.
+	var ends = func(file, mode, reason):
+		await idle()
+		check(w.data.file == file and w.data.mode == mode and has("text "+file.right(1)) and s.list.get_selected() == item("unstaged",file),reason+" "+str([w.data.file,w.data.mode,lines()]))
+	key(KEY_BRACKETRIGHT)
+	key(KEY_BRACKETRIGHT)
+	await ends.call("f2","Diff","next twice")
+	key(KEY_BRACKETLEFT)
+	key(KEY_BRACKETLEFT)
+	key(KEY_SPACE)
+	await ends.call("f0","File","previous twice, then its text")
+	key(KEY_BRACKETRIGHT)
+	await ends.call("f1","File","the next text")
+	w.panels[1].editor.select(0,0,0,2)
+	key(KEY_SPACE)
+	key(KEY_SPACE)
+	await ends.call("f1","File","there and back")
+	check(w.panels[1].editor.get_selected_text() == "te","in the same place")
+	click(cell("unstaged","f0",0))
+	await process_frame
+	key(KEY_SPACE)
+	key(KEY_BRACKETRIGHT)
+	await ends.call("f1","File","a click counts for what follows")
+	# While another file is read, the message and the signs still work.
+	s.message.text = ""
+	w.pending = {"action":"file", "ticket":w.data.request(w.data.entry("b.txt","File"))}
+	w.slow = Time.get_ticks_msec()+100
+	w.worker.start(func():
+		OS.delay_msec(600)
+		return {"text":"read"})
+	press(s.message)
+	type("12f")
+	sign_of("unstaged","f0")
+	await create_timer(0.3).timeout
+	type("3")
+	check(s.message.text == "12f3" and s.message.has_focus() and not w.orbit.target.fill and w.worker.is_started(),"typed during a read "+s.message.text)
+	await idle()
+	check(w.data.lines == "read" and s.found.staged == ["f0"] and s.message.text == "12f3","both arrive")
+	# A question stays when the read ends, and a row that is pressed meanwhile wins.
+	sign_of("staged","f0")
+	await idle()
+	var slowly = func():
+		w.pending = {"action":"file", "ticket":w.data.request(w.data.entry("gone.txt","File"))}
+		w.slow = Time.get_ticks_msec()+100
+		w.worker.start(func():
+			OS.delay_msec(400)
+			return {"text":"late"})
+	slowly.call()
+	press(s.submit)
+	await until(func(): return w.data.lines == "late" and not w.worker.is_started(),"read behind the question")
+	check("no staged changes" in said(),"the question stays "+said())
+	await choose("Cancel")
+	slowly.call()
+	click(cell("unstaged","f2",0))
+	await until(func(): return has("+text 2"),"the row opens")
+	await idle()
+	check(w.data.file == "f2" and has("+text 2") and not w.dialog.visible,"and stays open "+lines())
+	# Without Commit in the way, a slow read says so until it ends.
+	s.release()
+	slowly.call()
+	await until(func(): return "Reading…" in w.options.get_children().filter(func(c): return c is Button).map(func(c): return c.text),"notice")
+	await idle()
+	check(not w.dialog.visible and w.data.lines == "late","the notice goes")
+	await show_view()
+	sign_of("unstaged","f0")
+	await idle()
+	# A press on a panel that still changes places.
+	s.message.text = "Moving"
+	w.orbit.drop([2,1,0])
+	var spot = func(): return w.orbit.screen(2,s.submit.get_global_rect().get_center())
+	await until(func(): return w.orbit.hit(spot.call()) == 2,"the button is in front")
+	check(w.orbit.settling,"still moving")
+	var pressed = spot.call()
+	mouse(pressed,true)
+	for i in 5:
+		await process_frame
+	mouse(pressed,false)
+	await idle()
+	check(subject() == "Moving","the press counts "+said())
+	w.orbit.drop([0,1,2])
+	await show_view()
+	# The wheel over the header scrolls the list, and nothing stays lit.
+	for i in 60:
+		put("t%02d" % i,"x")
+	await until(func(): return s.found.unstaged.size() > 60,"a long list")
+	for i in 2:
+		await process_frame
+	var wheel = InputEventMouseButton.new()
+	wheel.button_index = MOUSE_BUTTON_WHEEL_DOWN
+	wheel.factor = 1
+	wheel.pressed = true
+	wheel.position = at(Vector2(100,20))
+	wheel.global_position = wheel.position
+	root.push_input(wheel,true)
+	await process_frame
+	check(s.list.get_scroll().y > 0,"the header scrolls the list")
+	s.list.scroll_to_item(item("unstaged"))
+	# File shows in the center, so its text takes the pointer there.
+	check(w.data.mode != "Graph","a file in the center")
+	for away in [at(Vector2(100,20)),w.orbit.screen(1,Vector2(300,300)),w.orbit.screen(0,Vector2(100,300)),Vector2(600,30)]:
+		move(at(s.submit.get_global_rect().get_center()))
+		check(s.submit.is_hovered(),"lit under the pointer")
+		move(away)
+		check(not s.submit.is_hovered(),"and not after it "+str(away))
+	# A diff read before a slow stage ends is read again at once.
+	put(".gitattributes","*.slow filter=slow\n")
+	git(["config","filter.slow.clean","sh -c 'sleep 1; cat'"])
+	put("a.slow","x")
+	await until(func(): return "a.slow" in s.found.unstaged,"a slow file")
+	await idle()
+	sign_of("unstaged","a.slow")
+	click(cell("unstaged","a.slow",0))
+	await until(func(): return has("+x") and w.data.file == "a.slow","old diff")
+	check(s.busy(),"still staging")
+	w.stop_watch()
+	w.health_check = 1000.0
+	await until(func(): return lines() == "No unstaged changes","read again without the watcher "+lines())
 
 class NoThread:
 	func is_started():

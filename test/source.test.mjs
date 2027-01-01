@@ -60,7 +60,7 @@ test('each half of a partly staged file has its own diff', t => {
   assert.deepEqual([text('staged'), text('unstaged')], ['three', 'four\n'])
   put('0:new', 'x\n')
   assert.match(detail({ root, action: 'diff', path: '0:new', side: 'unstaged' }, git).text, /^new file\n.*\n\+x$/)
-  assert.equal(text('staged', '0:new'), 'This file is not staged')
+  assert.equal(text('staged', '0:new'), 'This file is not in the index')
   act('stage', '0:new')
   assert.equal(text('staged', '0:new'), 'x')
   assert.equal(detail({ root, action: 'diff', path: '0:new', side: 'unstaged' }, git).text, 'No unstaged changes')
@@ -384,7 +384,7 @@ test('a commit checks the list after another program finishes staging', async t 
 })
 
 if (process.env.GITPAL_TEST_ENGINE) test('Godot Commit', { concurrency: true }, async t => {
-  await Promise.all(['view', 'stage', 'commit', 'merge', 'slow', 'many', 'overtaken', 'failing', 'close'].map(name => t.test(name, async t => {
+  await Promise.all(['view', 'stage', 'commit', 'merge', 'slow', 'many', 'overtaken', 'quick', 'failing', 'close'].map(name => t.test(name, async t => {
     const { base, root, git, run, put } = fixture(t, { commit: false })
     for (const path of ['b.txt', 'gone.txt']) put(path, '1\n')
     run('add', '.')

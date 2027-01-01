@@ -288,32 +288,32 @@ func holds(item: Dictionary) -> bool:
 	return not content.is_empty() and not content.failed and ["file","kind","source","side"].all(func(k): return content[k] == item[k])
 
 # What previous and next walk: a commit's files as opened, or the working tree's as they are now.
-func listing() -> Array:
-	return content.files if not live or content.source != "" else found[content.side] if content.side != "" else local
+func listing(open := content) -> Array:
+	return open.files if not live or open.source != "" else found[open.side] if open.side != "" else local
 
 # What a refresh has to read again: the open file, unless it belongs to a commit.
 func followed() -> Dictionary:
 	return {"path":file, "kind":content.kind.to_lower(), "side":content.side} if content.get("source") == "" else {}
 
 # The closest file before or after the open one that is still listed.
-func beside(way: int) -> String:
-	if not content.get("listed",false):
+func beside(way: int, open := content) -> String:
+	if not open.get("listed",false):
 		return ""
-	var now := listing()
-	var i := now.find(file)
+	var now := listing(open)
+	var i := now.find(open.file)
 	if i >= 0:
 		i += way
 	else:
 		# It has left the list. Its place is after the closest file before it that is still there.
-		var earlier: Array = content.files.slice(0,content.files.find(file)).filter(func(path): return path in now)
+		var earlier: Array = open.files.slice(0,open.files.find(open.file)).filter(func(path): return path in now)
 		i = now.find(earlier.back()) if not earlier.is_empty() else -1
 		if way > 0:
 			i += 1
 	return now[i] if i >= 0 and i < now.size() else ""
 
 # The same file as full text or as a diff. An unchanged local file has no diff.
-func has_other() -> bool:
-	return content.kind == "Diff" or content.source != "" or file in local
+func has_other(open := content) -> bool:
+	return open.kind == "Diff" or open.source != "" or open.file in local
 
 # Changes lists the same commit that the open file was picked from.
 func follows() -> bool:
