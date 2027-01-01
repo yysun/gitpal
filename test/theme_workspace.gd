@@ -24,7 +24,10 @@ func press(caption: String):
 func switch_to(title: String):
 	w.menu()
 	press("Theme…")
-	press(title)
+	if title == Themes.ORIGINAL:
+		press(title)
+	else:
+		w.apply_theme(title,{"editor.background":"#fff"})
 	check(w.themes.current == title and not w.dialog.visible,"Switched to "+title)
 
 func run():
@@ -51,7 +54,7 @@ func run():
 	panel.editor.scroll_vertical = 35
 	await process_frame
 	var spot = w.spotted()
-	switch_to(Themes.LIGHT)
+	switch_to("Day")
 	await process_frame
 	check(panel.editor.get_selected_text() == "ne" and w.spotted().scroll == spot.scroll,"Editor state")
 	check(panel.editor.get_line_background_color(42) == w.palette.DIFF_LINE_BACKGROUNDS["+"],"Diff recolored")
@@ -71,13 +74,13 @@ func run():
 	w.menu()
 	press("Theme…")
 	press("Cancel")
-	check(w.themes.current == Themes.LIGHT,"Cancel")
+	check(w.themes.current == "Day","Cancel")
 	w.queue_free()
 	await process_frame
 	w = Workspace.new()
 	w.themes.restore(path)
 	root.add_child(w)
-	check(w.themes.current == Themes.LIGHT and w.source.palette == w.palette,"Restart")
+	check(w.themes.current == "Day" and w.source.palette == w.palette,"Restart")
 	panel = w.panels[1]
 	d = w.data
 	var part = "[color=descriptionForeground]A [color=textLink.foreground]link[/color] here[/color]\n\n".repeat(80)
@@ -92,7 +95,7 @@ func run():
 	var scroll := preview.get_v_scroll_bar().value
 	var selection := Vector2i(preview.get_selection_from(),preview.get_selection_to())
 	check(scroll > 0 and "A link here" in text,"Scrolled selection")
-	for title in [Themes.ORIGINAL,Themes.LIGHT,Themes.ORIGINAL]:
+	for title in [Themes.ORIGINAL,"Day",Themes.ORIGINAL]:
 		switch_to(title)
 		await process_frame
 		check(w.selected_text() == text and Vector2i(preview.get_selection_from(),preview.get_selection_to()) == selection,"Markdown selection")

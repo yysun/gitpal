@@ -62,7 +62,7 @@ test('Godot imports themes through the workspace reader', { skip: !engine }, t =
   const write = fixtures(t)
   write('base.json', { colors: { 'menu.background': '#181920', 'editor.background': '#000' } })
   write('night.jsonc', '// dark\n{"include":"./base.json","colors":{"editor.background":"#121314",},}')
-  write('day.json', { name: 'GitPal Light', colors: { 'editor.background': '#fff', unknown: '#aaa' } })
+  write('day.json', { name: 'GitPal Original', colors: { 'editor.background': '#fff', unknown: '#aaa' } })
   write('invalid.json', '{')
   write('unsupported.json', { colors: { unknown: '#aaa' } })
   write('unsafe.json', { include: '../base.json' })

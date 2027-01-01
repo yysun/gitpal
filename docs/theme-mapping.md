@@ -26,7 +26,7 @@ Open **••• → Theme… → Import VS Code theme…** and choose a local `
 
 Comments and trailing commas are supported. Keep any files referenced by `include` in the same folder. A theme can use up to eight regular files totaling 2 MiB. Links and includes outside that folder are rejected. A child theme overrides colors from its base.
 
-The Theme menu shows the active name or the filename if unnamed. Changes apply immediately and become the default across repositories on future launches. You can move or delete the files after import. To pick up edits, import again. Choosing **GitPal Light**, **GitPal Original** (the default) or another file replaces the saved choice.
+The Theme menu shows the active name or the filename if unnamed. Changes apply immediately and become the default across repositories on future launches. You can move or delete the files after import. To pick up edits, import again. Choose **GitPal Original** to restore the default. Restoring it or importing another file replaces the saved choice.
 
 [The engine](../app/theme_engine.gd) keeps Original's exact native values. It fills sparse palettes from a light or dark base, composites translucent surfaces and adjusts foregrounds for legibility. The targets for non-original palettes are 4.5:1 for primary text on resting surfaces and 3:1 for resting picker borders. Similar branch and worktree accents fall back to green and blue.
 

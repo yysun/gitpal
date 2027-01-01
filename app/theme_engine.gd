@@ -5,8 +5,8 @@ extends RefCounted
 const Tokens = preload("res://design_tokens.gd")
 const Mapping = preload("res://vscode_theme.gd")
 const ORIGINAL = "GitPal Original"
-const LIGHT = "GitPal Light"
-const LIGHT_COLORS = {
+# Fill missing roles when an imported theme supplies a light background.
+const LIGHT_FALLBACKS = {
 	"foreground":"#152d43", "descriptionForeground":"#485e73", "textLink.foreground":"#005985",
 	"focusBorder":"#0078ac", "panel.background":"#f7fbff", "panel.border":"#67879e",
 	"panelSectionHeader.background":"#e6f1f9", "panelSectionHeader.border":"#a2bfd3",
@@ -109,7 +109,7 @@ static func resolve(colors: Dictionary) -> Dictionary:
 	var ink := Color.BLACK if light else Color.WHITE
 	var p := original().duplicate()
 	if light:
-		p.merge(Mapping.map_colors(LIGHT_COLORS),true)
+		p.merge(Mapping.map_colors(LIGHT_FALLBACKS),true)
 	p.merge(overrides,true)
 
 	# Shared text spans multiple surfaces. Keep them on the same side of the
@@ -151,7 +151,7 @@ static func resolve(colors: Dictionary) -> Dictionary:
 		var key := "scmGraph.foreground%d" % (i+1)
 		var color = Mapping.parse_color(colors.get(key)) if i < 5 else null
 		if color == null and light:
-			color = Color(LIGHT_COLORS[key]) if i < 5 else [p.WORKTREE_ACCENT,Color("962865"),Color("4a6075")][i-5]
+			color = Color(LIGHT_FALLBACKS[key]) if i < 5 else [p.WORKTREE_ACCENT,Color("962865"),Color("4a6075")][i-5]
 		lanes[i] = readable(color if color != null else lanes[i],p.PANEL_BACKGROUND,ink)
 	lanes.make_read_only()
 	p.GRAPH_LANES = lanes
@@ -181,10 +181,10 @@ func choose(title: String, colors: Dictionary = {}, save := true) -> Error:
 		return ERR_INVALID_PARAMETER
 	var known := normalized(colors)
 	var next: Dictionary
-	if title in [ORIGINAL,LIGHT]:
+	if title == ORIGINAL:
 		if not colors.is_empty():
 			return ERR_INVALID_PARAMETER
-		next = original() if title == ORIGINAL else resolve(LIGHT_COLORS)
+		next = original()
 	else:
 		next = resolve(known)
 		if next.is_empty():

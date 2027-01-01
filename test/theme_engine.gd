@@ -19,10 +19,11 @@ func _initialize():
 	check(themes.current == "GitPal Original" and themes.palette.is_read_only(),"Immutable default")
 	var original := themes.palette
 	check(original.PANEL_BACKGROUND == Tokens.PANEL_BACKGROUND and original.GRAPH_LANES.is_read_only(),"Original values")
-	check(themes.choose(EngineTheme.LIGHT) == OK,"Save Light")
+	var day := {"editor.background":"#fff"}
+	check(themes.choose("Day",day) == OK,"Save sparse theme")
 	var second := EngineTheme.new()
 	second.restore(path)
-	check(second.current == EngineTheme.LIGHT and second.palette.EDITOR_BACKGROUND == Color.WHITE,"Reload Light")
+	check(second.current == "Day" and second.palette.EDITOR_BACKGROUND == Color.WHITE,"Reload sparse theme")
 	for surface in ["#fff","#111"]:
 		var input := {"editor.background":surface, "foreground":surface, "menu.foreground":surface,
 			"dropdown.background":"#000", "dropdown.border":"#0000", "panel.background":"#fff",
@@ -51,7 +52,7 @@ func _initialize():
 		check(EngineTheme.contrast(mixed.MENU_FOREGROUND,selected) >= 4.5,"Selected picker text")
 	check(themes.choose(EngineTheme.ORIGINAL,{"foreground":"#abc"}) != OK,"Reserved name")
 	themes.path = path.path_join("missing.json")
-	check(themes.choose(EngineTheme.LIGHT) != OK and themes.current == "Sample","Failed save is safe")
+	check(themes.choose("Day",day) != OK and themes.current == "Sample","Failed save is safe")
 	themes.restore(path)
 	check(themes.current == "Sample","Prior preference survived")
 	check(themes.choose(EngineTheme.ORIGINAL) == OK,"Reset")
@@ -63,7 +64,7 @@ func _initialize():
 		file = FileAccess.open(path,FileAccess.WRITE)
 		file.store_string(invalid)
 		file.close()
-		second.choose(EngineTheme.LIGHT,{},false)
+		second.choose("Day",day,false)
 		second.restore(path)
 		check(second.current == EngineTheme.ORIGINAL,"Safe recovery")
 	DirAccess.remove_absolute(path)

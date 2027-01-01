@@ -438,11 +438,9 @@ func theme_menu():
 	heading.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	heading.add_theme_font_size_override("font_size",Tokens.FONT_HEADING)
 	options.add_child(heading)
-	for title in [ThemeEngine.ORIGINAL,ThemeEngine.LIGHT]:
-		var caption: String = "✓  "+title if themes.current == title else title
-		if title == ThemeEngine.ORIGINAL and themes.current != title:
-			caption += "   ·   Restore default"
-		button(options,caption,apply_theme.bind(title))
+	var title := ThemeEngine.ORIGINAL
+	var caption := "✓  "+title if themes.current == title else title+"   ·   Restore default"
+	button(options,caption,apply_theme.bind(title))
 	button(options,"Import VS Code theme…",pick_theme)
 	button(options,"Cancel",dialog.hide)
 	center_dialog()
@@ -480,7 +478,7 @@ func finish_theme(result: Dictionary):
 		source.explain("Choose a theme with supported workbench colors such as editor.background.","Could not import theme")
 	else:
 		var title: String = result.name
-		if title in [ThemeEngine.ORIGINAL,ThemeEngine.LIGHT]:
+		if title == ThemeEngine.ORIGINAL:
 			title += " (VS Code)"
 		apply_theme(title,result.colors)
 
