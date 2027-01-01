@@ -144,13 +144,26 @@ export function inspect(cwd, git = findGit(undefined, cwd), opening = true) {
   const branch = header.replace(/^## (No commits yet on |Initial commit on )?/, '').split('...')[0]
   const head = unborn ? '' : run('rev-parse', '--verify', 'HEAD^{commit}')
   const trees = worktrees(root, run)
+  // Get every branch's comparison in one Git call, including tips outside the graph.
+  const refs = run('for-each-ref', '--sort=-committerdate',
+    '--format=%(refname:strip=2)%09%(upstream)%09%(upstream:track,nobracket)', 'refs/heads/')
+  const comparisons = Object.create(null)
+  const branches = refs.split('\n').filter(Boolean).map(line => {
+    const [name, upstream, counts] = line.split('\t')
+    if (upstream && counts !== 'gone') comparisons[name] = {
+      behind: Number(counts.match(/behind (\d+)/)?.[1] ?? 0),
+      ahead: Number(counts.match(/ahead (\d+)/)?.[1] ?? 0)
+    }
+    return name
+  })
+  const tracking = comparisons[branch] ?? null
   const commits = recent(run, head, trees)
   const label = unborn ? branch + ' · unborn' :
     (branch === 'HEAD (no branch)' ? 'Detached HEAD' : branch) + ' · ' + head.slice(0, 10)
   const history = commits.map(c => c.oid.slice(0, 8) + '   ' + c.date + '   ' + c.subject + '   ·   ' + c.author).join('\n')
   const status = working.map(([path, code]) => code + '  ' + path).join('\n')
   const files = [...new Set(run('ls-files', '-z', '--cached', '--others', '--exclude-standard').split('\0').filter(Boolean))].sort()
-  const result = { root, label, head, ...progress(run), history, status, commits, trees, working, files }
+  const result = { root, label, head, ...progress(run), history, status, commits, trees, branches, comparisons, tracking, working, files }
   if (opening) result.watchDirs = watchRoots(root, run)
   return result
 }
@@ -361,7 +374,7 @@ const branchOf = label => label.slice(0, label.lastIndexOf(' · '))
 
 // Act only on what the window listed. Another program can change the repository meanwhile.
 // Answers with a question when the user has to decide, or a notice about a finished commit.
-export function write({ root, action, paths = [], message, staged, label, head, anyway }, git, timeout) {
+export function write({ root, action, paths = [], message, staged, label, head, branch, anyway }, git, timeout) {
   if (realpathSync.native(root) !== root) throw Error('Repository location changed. Reopen the repository.')
   if (paths.some(path => typeof path !== 'string' || !path || path.includes('\0'))) throw Error('Invalid file path')
   const { run } = repository(root, git)
@@ -373,6 +386,19 @@ export function write({ root, action, paths = [], message, staged, label, head, 
   const names = (...args) => {
     const fields = run('diff', '--cached', '--name-status', '-z', '--no-renames', '--ignore-submodules=none', ...args).split('\0')
     return fields.flatMap((field, i) => i % 2 || i + 1 >= fields.length ? [] : [[fields[i + 1], field]])
+  }
+  if (action === 'fetch') {
+    if (!run('remote')) throw Error('No remote is configured for this repository.')
+    outcome(act('', ['fetch', '--no-recurse-submodules'], timeout))
+    return {}
+  }
+  if (action === 'switch') {
+    const current = inspect(root, git, false)
+    if (current.label !== label || current.head !== head || !current.branches.includes(branch)) {
+      throw Error('The branch list or HEAD changed. Choose a branch again.')
+    }
+    outcome(act('', ['switch', '--no-guess', '--no-overwrite-ignore', '--', branch]))
+    return {}
   }
   if (action === 'stage') return stage(root, run, act, paths, anyway)
   if (action === 'unstage') {

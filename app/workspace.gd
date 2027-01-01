@@ -542,7 +542,7 @@ func chooser(found = null):
 	button(options,"Find local repositories…",pick.bind(true))
 	var paths = recent if found == null else found.roots
 	var heading := Label.new()
-	heading.text = "Recent repositories" if found == null else "Worktrees" if found.has("worktrees") else "Found %d repositories" % paths.size()
+	heading.text = "Recent repositories" if found == null else "Found %d repositories" % paths.size()
 	if found != null and found.partial:
 		heading.text += "  ·  Partial scan"
 	if paths.is_empty() and found == null:
@@ -584,7 +584,7 @@ static func execute(node,helper,request):
 	var output := []
 	var args := [helper,Marshalls.utf8_to_base64(JSON.stringify(request))]
 	var carrier := ""
-	if request.action in ["stage","unstage","commit"]:
+	if request.action in ["stage","unstage","commit","switch","fetch"]:
 		# A long list of paths does not fit on a command line.
 		var file := FileAccess.create_temp(FileAccess.WRITE,"gitpal",".json",true)
 		if file == null:
@@ -1043,11 +1043,59 @@ func _notification(what):
 	if what == NOTIFICATION_WM_CLOSE_REQUEST and source.leave():
 		get_tree().quit()
 
+func history_picker(which: int):
+	prompt()
+	var heading := Label.new()
+	heading.text = "Local branches" if which == 0 else "Worktrees"
+	options.add_child(heading)
+	var list := ItemList.new()
+	var current := -1
+	var holders := {}
+	for i in data.trees.size():
+		var tree = data.trees[i]
+		if tree.current:
+			current = i
+		if tree.get("branch","") != "":
+			holders[tree.branch] = i
+		if which == 1:
+			var row := list.add_item(tree.name+"   ·   "+data.tree_title(tree))
+			list.set_item_tooltip(row,tree.path)
+	if which == 0:
+		var active: String = data.trees[current].get("branch","")
+		list.add_item(active+data.branch_counts(active) if active != "" else "Detached HEAD")
+		for branch in snapshot.branches:
+			if branch == active:
+				continue
+			var holder: int = holders.get(branch,-1)
+			var suffix: String = "   ·   Open "+data.trees[holder].name if holder >= 0 else ""
+			list.set_item_metadata(list.add_item(branch+data.branch_counts(branch)+suffix),branch)
+	list.select(current if which == 1 else 0)
+	list.custom_minimum_size.y = minf(260,12+list.item_count*26)
+	var choose_item := func(i):
+		dialog.hide()
+		if which == 1:
+			open_tree(i)
+		elif i > 0:
+			var branch = list.get_item_metadata(i)
+			if holders.has(branch):
+				open_tree(holders[branch])
+			else:
+				source.switch_branch(branch)
+	list.item_clicked.connect(func(i,_at,mouse):
+		if mouse == MOUSE_BUTTON_LEFT:
+			choose_item.call(i))
+	list.item_activated.connect(choose_item)
+	options.add_child(list)
+	var rect: Rect2 = panels[1].picker_rect(which)
+	var anchor := orbit.screen(1,Vector2(rect.position.x,rect.end.y))
+	dialog.size = Vector2(minf(360,size.x-32),0)
+	dialog.position = anchor.clamp(Vector2(8,8),size-dialog.size-Vector2(8,8))
+	list.grab_focus()
+	list.ensure_current_is_visible.call_deferred()
+
 # Opening a worktree keeps the framing, unlike opening another repository.
 func open_tree(i):
-	if i == data.trees.size():
-		chooser({"roots":data.trees.map(func(tree): return tree.path), "partial":false, "worktrees":true})
-	elif not data.trees[i].current:
+	if not data.trees[i].current:
 		read_tree(data.trees[i].path)
 
 func read_tree(path):
@@ -1059,10 +1107,14 @@ func read_tree(path):
 
 func activate(i,p,double):
 	var panel = panels[i]
-	var tab: int = panel.tab_at(p)
-	if tab >= 0:
-		if not double:
-			open_tree(tab)
+	var picker: int = panel.picker_at(p)
+	if picker >= 0:
+		if double:
+			return
+		if picker == panel.FETCH:
+			source.fetch()
+		else:
+			history_picker(picker)
 		return
 	var way: int = panel.step_at(p)
 	if way:
@@ -1233,7 +1285,7 @@ func _input(event):
 		previous_hover = i
 		if i >= 0:
 			panels[i].hover = panels[i].row_at(p)
-			panels[i].over = panels[i].tab_at(p)
+			panels[i].over = panels[i].picker_at(p)
 			panels[i].redraw()
 		# Show what a drag would do: turn the view or pick up a panel.
 		Input.set_default_cursor_shape(Input.CURSOR_MOVE if i < 0 else Input.CURSOR_POINTING_HAND if panels[i].over >= 0 or panels[i].step_at(p) or panels[i].switch_at(p) or panels[i].kind_at(p) != "" else Input.CURSOR_DRAG if p.y < panels[i].TOP else Input.CURSOR_ARROW)

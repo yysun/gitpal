@@ -22,6 +22,7 @@ var trees := []
 var paths := []
 var codes := {}
 var branch := ""
+var comparisons := {}
 var pinned_oid := ""
 var local := [] # the paths that differ in the working tree, whichever commit is selected
 # The same paths as Commit lists them, and the status letter of each.
@@ -76,6 +77,10 @@ func labels(id: int) -> Array:
 # Without a HEAD there is nothing to tell apart.
 func in_head(id: int) -> bool:
 	return not live or head < 0 or ours.has(id)
+
+func branch_counts(name: String) -> String:
+	var counts = comparisons.get(name)
+	return "   %d↓ %d↑" % [counts.behind,counts.ahead] if counts != null else ""
 
 # A worktree goes by its branch, which is also what the graph calls it.
 func tree_title(tree: Dictionary) -> String:
@@ -134,6 +139,7 @@ func update_repo(snapshot):
 	trees = snapshot.get("trees",[])
 	paths = snapshot.files
 	branch = snapshot.label
+	comparisons = snapshot.get("comparisons",{})
 	chooser = snapshot.get("chooser",false)
 	# Status lists a file twice when it left the index but not the folder. Changes shows it once.
 	var unique := {}

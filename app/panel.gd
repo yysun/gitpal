@@ -22,7 +22,7 @@ var expanded := ["src"]
 var offset := 0.0
 var wanted := 0.0
 var hover := -1
-var over := -1 # the worktree tab under the pointer
+var over := -1 # the History dropdown under the pointer
 var editor := TextEdit.new()
 var preview: RichTextLabel
 var picture: TextureRect
@@ -280,39 +280,23 @@ func shorten(s: String,px: int,widest: float) -> String:
 		text = s.left(kept/2)+"…"+s.right(kept-kept/2)
 	return text
 
-# One tab per worktree, in Git's order so they stay put when another is opened.
-# The open one always shows. A last tab counts those that do not fit.
-func tabs() -> Array:
-	if index != 1 or not data.live or data.mode != "Graph" or data.trees.size() < 2:
-		return []
-	var texts: Array = data.trees.map(func(tree): return shorten(data.tree_title(tree),13,150 if wide() else 80))
-	var widths: Array = texts.map(func(text): return width_of(text,13)+26)
-	var room := size.x-28
-	if widths.reduce(func(sum,width): return sum+width+4,0.0) > room:
-		room -= 50
-	var order := range(texts.size())
-	order.sort_custom(func(a,b): return data.trees[a].current and not data.trees[b].current or data.trees[a].current == data.trees[b].current and a < b)
-	var shown := []
-	for i in order:
-		room -= widths[i]+4
-		if room < 0:
-			break
-		shown.append(i)
-	shown.sort()
-	var result := []
-	var x := 14.0
-	for i in shown:
-		result.append({"tree":i, "text":texts[i], "rect":Rect2(x,55,widths[i],TOP-63)})
-		x += widths[i]+4
-	if shown.size() < texts.size():
-		result.append({"tree":texts.size(), "text":"+%d" % (texts.size()-shown.size()), "rect":Rect2(x,55,46,TOP-63)})
-	return result
+const FETCH := 2
 
-# A worktree's position, their number for the last tab, or -1 outside the tabs.
-func tab_at(p: Vector2) -> int:
-	for tab in tabs():
-		if tab.rect.has_point(p):
-			return tab.tree
+func picker_rect(which: int) -> Rect2:
+	var button_width := 62 if wide() else 46
+	var room := size.x-44-button_width
+	var branch_width := floorf(room/2)+12
+	if which == FETCH:
+		return Rect2(22+branch_width,53,button_width,30)
+	if which == 1:
+		return Rect2(30+branch_width+button_width,53,room-branch_width,30)
+	return Rect2(14,53,branch_width,30)
+
+func picker_at(p: Vector2) -> int:
+	if index == 1 and data.mode == "Graph" and not data.trees.is_empty():
+		for which in 3:
+			if picker_rect(which).has_point(p):
+				return which
 	return -1
 
 func markdown() -> bool:
@@ -415,20 +399,16 @@ func draw_steps():
 		var left := step_area(-1).end.x
 		label(left,73,("%d of %d" if wide() else "%d/%d") % [spot,list.size()],MUTED,13,int(step_area(1).position.x-left),font,HORIZONTAL_ALIGNMENT_CENTER)
 
-# Worktrees are blue here and on commits. The working tree row below is gold.
-func draw_tabs():
-	var base := TOP-7.0
-	draw_line(Vector2(5,base),Vector2(size.x-5,base),Color(BLUE,0.55),1)
-	for tab in tabs():
-		var current: bool = tab.tree < data.trees.size() and data.trees[tab.tree].current
-		var style := StyleBoxFlat.new()
-		style.bg_color = Color("2c4f8c" if current else "1b3a66" if tab.tree == over else "112a4a")
-		style.corner_radius_top_left = 7
-		style.corner_radius_top_right = 7
-		draw_style_box(style,tab.rect)
-		label(tab.rect.position.x+13,75,tab.text,INK if current or tab.tree == over else BLUE,13)
-		if current:
-			draw_rect(Rect2(tab.rect.position.x,base-2,tab.rect.size.x,3),BLUE)
+func draw_picker(which: int, text: String, color: Color, counts := ""):
+	var rect := picker_rect(which)
+	var x := rect.position.x
+	box(rect,Color(color,0.23 if over == which else 0.10))
+	icon(Vector2(x+15,68),"branch" if which == 0 else "folder",color)
+	var room := rect.size.x-50
+	var caption := shorten(text,13,room-width_of(counts,13))+counts
+	label(x+29,73,caption,color,13,int(room))
+	var tip := rect.end.x-14
+	draw_polyline(PackedVector2Array([Vector2(tip-4,66),Vector2(tip,70),Vector2(tip+4,66)]),color,1.5,true)
 
 func chip(x: float,y: float,s: String,c: Color,widest := 130.0) -> float:
 	var text := shorten(s,12,widest-14)
@@ -557,11 +537,20 @@ func _draw():
 				draw_steps()
 			label(110,73,shorten(data.file,14,room),CYAN)
 		else:
-			# Worktree tabs take the second line, so the count moves up beside the title.
-			var tabbed := not tabs().is_empty()
-			label(110 if tabbed else 20,36 if tabbed else 73,"%d commits" % (data.commits.size() if data.live else rows.size()),MUTED)
-			if tabbed:
-				draw_tabs()
+			var count := "%d commits" % (data.commits.size() if data.live else rows.size())
+			if data.trees.is_empty():
+				label(20,73,count,MUTED)
+			else:
+				label(110,36,count,MUTED)
+				for tree in data.trees:
+					if tree.current:
+						var branch: String = tree.get("branch","")
+						draw_picker(0,branch if branch != "" else "Detached HEAD",GREEN,data.branch_counts(branch))
+						var fetch := picker_rect(FETCH)
+						box(fetch,Color(CYAN,0.23 if over == FETCH else 0.10))
+						label(fetch.position.x,73,"Fetch",CYAN,13,int(fetch.size.x),font,HORIZONTAL_ALIGNMENT_CENTER)
+						draw_picker(1,tree.name,BLUE)
+						break
 	elif index == 2:
 		if returns:
 			label(20,73,"‹ Back",CYAN)

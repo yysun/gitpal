@@ -23,7 +23,7 @@ try {
   const request = JSON.parse(source === '--file' ? readFileSync(file, 'utf8') : Buffer.from(source, 'base64').toString())
 
   if (request.action === 'scan') respond(discover(request.root))
-  else if (['stage', 'unstage', 'commit'].includes(request.action)) {
+  else if (['stage', 'unstage', 'commit', 'switch', 'fetch'].includes(request.action)) {
     let result
     try { result = write(request, request.git) }
     catch (error) { result = { error: error.message } }

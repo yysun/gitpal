@@ -9,7 +9,7 @@ import { setTimeout as wait } from 'node:timers/promises'
 import { realpathSync, mkdtempSync, mkdirSync, rmSync, writeFileSync, symlinkSync, existsSync, readFileSync, statSync, utimesSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { discover, initial, inspect, detail, findGit, watcherPath } from '../bin/repo.mjs'
+import { discover, initial, inspect, detail, findGit, watcherPath, write } from '../bin/repo.mjs'
 
 function fixture(t) {
   const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'GitPal é 测试 ')))
@@ -29,6 +29,23 @@ function fixture(t) {
   writeFileSync(join(root, path), 'modified')
   return { base, root, other, path, git, run }
 }
+
+test('branch switch protects edits and rejects stale choices', t => {
+  const { root, git, run, path } = fixture(t)
+  run('branch', 'topic')
+  const { head, label } = inspect(root, git)
+  const request = { root, action: 'switch', branch: 'topic', head, label }
+  write(request, git)
+  assert.equal(run('branch', '--show-current').toString().trim(), 'topic')
+  assert.throws(() => write(request, git), /HEAD changed/)
+  run('add', '.')
+  run('-c', 'user.name=Tester', '-c', 'user.email=test@example.org', '-c', 'commit.gpgsign=false', 'commit', '-m', 'Change')
+  writeFileSync(join(root, path), 'keep me')
+  const next = inspect(root, git)
+  assert.throws(() => write({ ...request, branch: 'main', head: next.head, label: next.label }, git))
+  assert.equal(readFileSync(join(root, path), 'utf8'), 'keep me')
+  assert.equal(run('branch', '--show-current').toString().trim(), 'topic')
+})
 
 test('literal paths, root changes, guarded previews and external diff isolation', t => {
   const { root, other, git, path, run } = fixture(t)
@@ -97,6 +114,29 @@ test('text at a commit and diffs of the working tree', t => {
   assert.match(text(path, second), /later/)
   // Before the first commit everything is new.
   assert.equal(detail({ root: other, action: 'diff', path: 'new.txt' }, git).text, 'new file\n@@ -0,0 +1,1 @@\n+new')
+})
+
+test('branch counts compare HEAD with the configured upstream', t => {
+  const { root, git, run } = fixture(t)
+  const counts = () => inspect(root, git).tracking
+  assert.equal(counts(), null)
+  run('remote', 'add', 'origin', '.')
+  const upstream = 'refs/remotes/origin/topic'
+  run('update-ref', upstream, 'HEAD')
+  run('branch', '--set-upstream-to=origin/topic', 'main')
+  assert.deepEqual(counts(), { behind: 0, ahead: 0 })
+  const commit = message => run('-c', 'user.name=Tester', '-c', 'user.email=test@example.org',
+    '-c', 'commit.gpgsign=false', 'commit', '--allow-empty', '-m', message)
+  commit('local')
+  assert.deepEqual(counts(), { behind: 0, ahead: 1 })
+  run('switch', '-c', 'other', 'HEAD~1')
+  commit('remote one')
+  commit('remote two')
+  run('update-ref', upstream, 'HEAD')
+  run('switch', 'main')
+  assert.deepEqual(counts(), { behind: 2, ahead: 1 })
+  run('update-ref', '-d', upstream)
+  assert.equal(counts(), null)
 })
 
 test('history relates local branches and always includes HEAD', t => {
@@ -249,5 +289,5 @@ if (process.env.GITPAL_TEST_ENGINE) test('Godot live repositories', { concurrenc
       { encoding: 'utf8', timeout: 60000, windowsHide: true })
     assert.match(stdout, /PASS live repositories/)
   })
-  await Promise.all(['refresh', 'steps', 'previews'].map(live))
+  await Promise.all(['refresh', 'steps', 'previews', 'fetch'].map(live))
 })

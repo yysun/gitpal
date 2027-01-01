@@ -296,6 +296,16 @@ func commit():
 	hold()
 	next()
 
+func fetch():
+	queue.append({"action":"fetch"})
+	hold("Fetching…")
+	next()
+
+func switch_branch(branch: String):
+	queue.append({"action":"switch", "branch":branch, "label":w.snapshot.label, "head":w.snapshot.head})
+	hold("Switching branches…")
+	next()
+
 func hold(text := "Committing… Hooks can take a while."):
 	blocked = true
 	w.prompt()
@@ -399,6 +409,11 @@ func written(result: Dictionary):
 		# The commit may exist all the same. Then the text says what is known.
 		explain(result.error,"" if result.error.begins_with("Check the repository") else "Git could not "+step.action)
 		return
+	if step.action in ["switch","fetch"]:
+		blocked = false
+		w.dialog.hide()
+		if step.action == "switch" and not behind:
+			w.head()
 	if step.action == "commit":
 		blocked = false
 		w.dialog.hide()
