@@ -22,7 +22,7 @@ GitPal downloads its runtime automatically on first launch. Windows x64 has been
 
 To review a diff, select a file in **Changes**. To commit, select the uncommitted files row in **History**, click **+** beside each file you want to stage, enter a message, and click **Commit**.
 
-Use **••• → Add GitPal to…** to create a desktop shortcut, add GitPal to the current project’s Codex toolbar, or install the `/gitpal` shortcut for Claude Code.
+Open **•••** for settings. Under **Add GitPal to**, choose **Desktop**, **Codex toolbar** for the current project, or **Claude Code** for the `/gitpal` shortcut.
 
 ## For developers
 

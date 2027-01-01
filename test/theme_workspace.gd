@@ -15,7 +15,7 @@ func check(value, reason):
 		push_error(reason)
 
 func press(caption: String):
-	for option in w.options.get_children():
+	for option in w.dialog.find_children("*","Button",true,false):
 		if option is Button and caption in option.text:
 			option.pressed.emit()
 			return
@@ -23,7 +23,7 @@ func press(caption: String):
 
 func switch_to(title: String):
 	w.menu()
-	press("Theme…")
+	press("Theme")
 	if title == Themes.ORIGINAL:
 		press(title)
 	else:
@@ -72,7 +72,7 @@ func run():
 			check(Themes.contrast(ink,w.palette.MENU_BACKGROUND.blend(fill)) >= 4.5,"Rendered Tree colors "+state)
 		w.close_history_menu()
 	w.menu()
-	press("Theme…")
+	press("Theme")
 	press("Cancel")
 	check(w.themes.current == "Day","Cancel")
 	w.queue_free()

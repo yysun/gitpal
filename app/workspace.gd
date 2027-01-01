@@ -5,6 +5,8 @@ const Tokens = preload("res://design_tokens.gd")
 const ThemeEngine = preload("res://theme_engine.gd")
 const ThemePicker = preload("res://theme_picker.gd")
 var themes := ThemeEngine.new()
+var appearance := preload("res://appearance.gd").new()
+var backdrop := TextureRect.new()
 var theme_picker: ThemePicker
 var theme_scan := Thread.new()
 var scan_target := 0
@@ -42,8 +44,12 @@ var walking := [] # the keys held down to move the view
 var walked := false
 const HistoryMenu = preload("res://history_menu.gd")
 var history_menu: HistoryMenu
-var dialog := PanelContainer.new()
-var options := VBoxContainer.new()
+const Settings = preload("res://settings_window.gd")
+var settings: Settings
+var plain_dialog := PanelContainer.new()
+var plain_options := VBoxContainer.new()
+var dialog := plain_dialog
+var options := plain_options
 var query := LineEdit.new()
 var results := ItemList.new()
 
@@ -77,13 +83,13 @@ func _ready():
 	var layer := CanvasLayer.new()
 	layer.layer = -1
 	add_child(layer)
-	var bg := TextureRect.new()
-	bg.texture = preload("res://earth.png")
-	bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	bg.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	bg.mouse_filter = MOUSE_FILTER_IGNORE
-	layer.add_child(bg)
-	bg.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	orbit.reduced = appearance.reduced
+	backdrop.texture = appearance.texture(palette)
+	backdrop.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	backdrop.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	backdrop.mouse_filter = MOUSE_FILTER_IGNORE
+	layer.add_child(backdrop)
+	backdrop.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	var env := WorldEnvironment.new()
 	env.environment = Environment.new()
 	env.environment.background_mode = Environment.BG_CANVAS
@@ -163,6 +169,8 @@ func button(parent, title, action) -> Button:
 	b.add_theme_color_override("font_color",palette.HUD_FOREGROUND)
 	b.pressed.connect(action)
 	parent.add_child(b)
+	if dialog != plain_dialog and parent == options:
+		settings.style_button(b)
 	return b
 
 # Move the view while W, A, S or D is down.
@@ -236,13 +244,25 @@ func refit():
 		center_dialog()
 
 func center_dialog():
-	if theme_picker:
-		theme_picker.fit(size.y)
+	if dialog != plain_dialog:
+		settings.fit(size)
+		if theme_picker:
+			theme_picker.fit(settings.card.size.y)
+		return
 	dialog.size = Vector2(minf(510,size.x-32),0)
 	dialog.position = (size-dialog.size)/2
 
-func prompt():
+func prompt(page := ""):
 	close_theme_picker()
+	if page != "" or dialog != plain_dialog:
+		dialog.hide()
+		if page != "" and not settings:
+			settings = Settings.new()
+			add_child(settings)
+			settings.setup(orbit)
+			settings.card.hidden.connect(close_theme_picker)
+		dialog = plain_dialog if page == "" else settings.card
+		options = plain_options if page == "" else settings.body
 	close_history_menu()
 	titled = NONE
 	noticed = false
@@ -258,7 +278,10 @@ func prompt():
 			item.queue_free()
 	query.hide()
 	results.hide()
-	dialog.show()
+	if page == "":
+		dialog.show()
+	else:
+		settings.open(self,page)
 
 func update_reminders():
 	var items: Array = snapshot.get("reminders",[])
@@ -333,11 +356,8 @@ func layout_reminders(delta: float):
 	loop_actions.position = quick_actions.position+Vector2(span,0)
 
 func show_reminders():
-	prompt()
-	var heading := Label.new()
-	heading.text = "Repository reminders   ·   %d" % reminders.size()
-	heading.add_theme_font_size_override("font_size",Tokens.FONT_HEADING)
-	options.add_child(heading)
+	prompt("Reminders")
+	settings.detail.text = str(reminders.size())
 	if reminders.is_empty():
 		var empty := Label.new()
 		empty.text = "No active reminders."
@@ -404,57 +424,33 @@ func act_on_reminder(item):
 				remote_action()
 
 func menu():
-	prompt()
+	prompt("Workspace")
+	settings.group("REPOSITORY")
 	if data.mode != "Graph" and selected_text() != "":
 		button(options,"Copy selection",copy_selection)
 	button(options,"Switch repository…",switch_tree)
 	if data.live and not snapshot.get("chooser",false):
+		button(options,"Refresh repository",read_repo.bind("inspect",snapshot.root))
+		button(options,"Show working tree changes",working_tree)
+	button(options,"View Git snapshot",show_snapshot)
+	if data.live and not snapshot.get("chooser",false):
+		settings.group("UPDATES")
 		button(options,"Fetch",source.fetch)
 		button(options,"Reminders…",show_reminders)
 		button(options,"Auto-fetch every 3 minutes   /   "+("On" if auto_fetch else "Off"),toggle_auto_fetch)
 		if fetch_error != "":
 			button(options,"Last auto-fetch failed…",source.explain.bind(fetch_error,"Auto-fetch failed"))
-		button(options,"Refresh repository",read_repo.bind("inspect",snapshot.root))
-		button(options,"Show working tree changes",working_tree)
 	if data.live:
-		button(options,"Add GitPal to…",install_menu)
-	button(options,"Theme…",theme_menu)
-	button(options,"File viewer font…",viewer_font)
-	button(options,"Reduced motion   /   "+("On" if orbit.reduced else "Off"),toggle_motion)
-	button(options,"View Git snapshot",show_snapshot)
-	button(options,"Close",dialog.hide)
-	# Selection and fetch errors add rows. Keep the menu inside a short window.
-	if options.get_combined_minimum_size().y+14 > size.y:
-		for item in options.get_children():
-			if item is Button:
-				for state in ["normal","hover","pressed","hover_pressed","disabled"]:
-					var face := item.get_theme_stylebox(state).duplicate() as StyleBox
-					face.set_content_margin(SIDE_TOP,1)
-					face.set_content_margin(SIDE_BOTTOM,1)
-					item.add_theme_stylebox_override(state,face)
-	center_dialog()
-
-func install_menu():
-	prompt()
-	var heading := Label.new()
-	heading.text = "Add GitPal to…"
-	heading.add_theme_font_size_override("font_size",Tokens.FONT_HEADING)
-	options.add_child(heading)
-	button(options,"Desktop",read_repo.bind("add-desktop",snapshot.root))
-	var codex := button(options,"Codex toolbar (current project)",read_repo.bind("add-codex",snapshot.root))
-	codex.disabled = snapshot.get("chooser",false)
-	codex.tooltip_text = "Open a repository first" if codex.disabled else snapshot.root
-	button(options,"Claude Code",read_repo.bind("add-claude",snapshot.root))
-	button(options,"Back",menu)
+		settings.group("ADD GITPAL TO")
+		button(options,"Desktop",read_repo.bind("add-desktop",snapshot.root))
+		var codex := button(options,"Codex toolbar (current project)",read_repo.bind("add-codex",snapshot.root))
+		codex.disabled = snapshot.get("chooser",false)
+		codex.tooltip_text = "Open a repository first" if codex.disabled else snapshot.root
+		button(options,"Claude Code",read_repo.bind("add-claude",snapshot.root))
 	center_dialog()
 
 func theme_menu():
-	prompt()
-	var heading := Label.new()
-	heading.text = "Theme   ·   "+themes.current
-	heading.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	heading.add_theme_font_size_override("font_size",Tokens.FONT_HEADING)
-	options.add_child(heading)
+	prompt("Theme")
 	var title := ThemeEngine.ORIGINAL
 	var caption := "✓  "+title if themes.current == title else title+"   ·   Restore default"
 	button(options,caption,apply_theme.bind(title))
@@ -463,8 +459,14 @@ func theme_menu():
 	theme_picker.preview.connect(preview_colors)
 	theme_picker.chosen.connect(func(item): apply_theme(item.name,item.colors))
 	theme_picker.search.text_changed.connect(func(_text): center_dialog())
-	button(options,"Import VS Code theme…",pick_theme)
-	button(options,"Cancel",dialog.hide)
+	var actions := HBoxContainer.new()
+	options.add_child(actions)
+	var import_button := button(actions,"Import VS Code theme…",pick_theme)
+	import_button.size_flags_horizontal = SIZE_EXPAND_FILL
+	settings.style_button(import_button,true)
+	var cancel_button := button(actions,"Cancel",dialog.hide)
+	cancel_button.custom_minimum_size.x = 82
+	settings.style_button(cancel_button)
 	theme_picker.search.grab_focus()
 	scan_themes()
 	center_dialog()
@@ -494,26 +496,32 @@ func preview_colors(item: Dictionary):
 
 func pick_theme():
 	theme_picker.hover(-1)
+	pick_file("Import VS Code theme","*.json,*.jsonc ; VS Code color themes",import_theme)
+
+func pick_file(title: String, filter: String, selected: Callable):
 	var picker := FileDialog.new()
 	picker.access = FileDialog.ACCESS_FILESYSTEM
 	picker.file_mode = FileDialog.FILE_MODE_OPEN_FILE
-	picker.filters = PackedStringArray(["*.json,*.jsonc ; VS Code color themes"])
+	picker.filters = PackedStringArray([filter])
 	picker.use_native_dialog = true
-	picker.title = "Import VS Code theme"
+	picker.title = title
 	add_child(picker)
 	picker.canceled.connect(picker.queue_free)
 	picker.file_selected.connect(func(path):
 		if picker.is_queued_for_deletion():
 			return
 		picker.queue_free()
-		import_theme(path))
+		selected.call(path))
 	picker.popup_centered_ratio(0.75)
 
 func import_theme(path: String):
+	read_preference("theme",path)
+
+func read_preference(action: String, path: String):
 	if worker.is_started():
 		return
-	notice()
-	pending = {"action":"theme","path":path}
+	notice("Reading image…" if action == "background" else "Reading…")
+	pending = {"action":action,"path":path}
 	if worker.start(execute.bind(snapshot.node,snapshot.helper,pending.duplicate())) != OK:
 		complete({"error":"Could not start reader"})
 
@@ -541,12 +549,14 @@ func apply_theme(title: String, colors: Dictionary = {}) -> bool:
 	return true
 
 func refresh_colors():
+	if appearance.name == "Solid":
+		backdrop.texture = appearance.texture(palette)
 	# Keep the menu's inherited theme stable during previews.
 	if not preview_theme:
 		theme = themes.control_theme()
 	top.get_parent().add_theme_stylebox_override("panel",skin())
 	if not preview_theme:
-		dialog.add_theme_stylebox_override("panel",skin())
+		plain_dialog.add_theme_stylebox_override("panel",skin())
 	browser_hint.add_theme_stylebox_override("normal",skin())
 	for child in top.get_children():
 		if child is Button:
@@ -562,21 +572,48 @@ func refresh_colors():
 		panel.apply_palette(palette)
 	source.apply_palette()
 
+func background_menu():
+	prompt("Background")
+	settings.detail.text = appearance.name
+	var preview := TextureRect.new()
+	preview.texture = backdrop.texture
+	preview.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	preview.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	preview.custom_minimum_size.y = clampf(size.y-410,64,190)
+	options.add_child(preview)
+	settings.group("WORKSPACE BACKGROUND")
+	for title in appearance.BUILT_INS:
+		var caption: String = "Solid theme color" if title == "Solid" else title
+		button(options,("✓  " if title == appearance.name else "")+caption,choose_background.bind(title))
+	button(options,"Choose image…",pick_background)
+	center_dialog()
+
+func pick_background():
+	pick_file("Choose background","*.png,*.jpg,*.jpeg,*.webp ; Background images",
+		func(path): read_preference("background",path))
+
+func choose_background(title: String, picture: Texture2D = null):
+	var error := appearance.choose(title,picture)
+	if error != OK:
+		source.explain(error_string(error),"Could not change background")
+		return
+	backdrop.texture = appearance.texture(palette)
+	background_menu()
+
 func viewer_font():
-	prompt()
+	prompt("File viewer font")
 	var panel = panels[1]
-	var heading := Label.new()
-	heading.text = "File viewer font"
-	options.add_child(heading)
+	settings.group("FONT FAMILY")
 	var families := OS.get_system_fonts()
 	families.sort()
 	var list := ItemList.new()
-	list.custom_minimum_size.y = minf(220,size.y-170)
+	list.custom_minimum_size.y = minf(208,maxf(80,size.y-350))
 	list.add_item("Default monospace")
 	for family in families:
 		list.add_item(family)
 	list.select(families.find(panel.viewer_family)+1)
 	options.add_child(list)
+	settings.group("SIZE")
 	var pixels := SpinBox.new()
 	pixels.min_value = 8
 	pixels.max_value = 40
@@ -638,12 +675,17 @@ func copy_selection():
 	dialog.hide()
 
 func toggle_motion():
-	orbit.reduced = not orbit.reduced
+	var error := appearance.motion(not orbit.reduced)
+	if error != OK:
+		source.explain(error_string(error),"Could not save motion setting")
+		return
+	orbit.reduced = appearance.reduced
 	if orbit.reduced:
 		orbit.lean = Vector2.ZERO
 		orbit.lean_goal = Vector2.ZERO
 		orbit.finish()
-	dialog.hide()
+	if settings and settings.card.visible:
+		settings.motion_state.text = "On" if orbit.reduced else "Off"
 
 func show_snapshot():
 	prompt()
@@ -1082,6 +1124,13 @@ func _exit_tree():
 
 func complete(result):
 	slow = 0
+	if pending.action == "background":
+		if noticed:
+			if result.has("error"):
+				source.explain(result.error,"Could not load background")
+			else:
+				choose_background("Custom",panels[1].decode_picture(result))
+		return
 	if pending.action == "theme":
 		finish_theme(result)
 		return
@@ -1680,6 +1729,9 @@ func _input(event):
 	if dialog.visible:
 		if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
 			escape()
+			get_viewport().set_input_as_handled()
+		elif dialog != plain_dialog:
+			settings.route(event)
 			get_viewport().set_input_as_handled()
 		elif event is InputEventMouseButton and event.pressed and not dialog.get_rect().has_point(event.position):
 			dialog.hide()

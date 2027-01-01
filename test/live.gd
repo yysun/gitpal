@@ -808,7 +808,6 @@ func menu_item(title):
 
 func shortcuts():
 	w.menu()
-	menu_item("Add GitPal to…").pressed.emit()
 	check(menu_item("Codex toolbar (current project)").disabled,"chooser needs a project")
 	check(not menu_item("Desktop").disabled,"desktop available without a project")
 	var home := OS.get_environment("CLAUDE_CONFIG_DIR").replace("\\","/")
@@ -822,7 +821,6 @@ func shortcuts():
 	await loaded()
 	for expected in ["Added Run","already configured"]:
 		w.menu()
-		menu_item("Add GitPal to…").pressed.emit()
 		var codex = menu_item("Codex toolbar (current project)")
 		check(not codex.disabled,"Codex enabled")
 		codex.pressed.emit()
@@ -833,7 +831,7 @@ func shortcuts():
 	var custom = FileAccess.open(config.b.path_join(file),FileAccess.WRITE)
 	custom.store_string("[[actions]]\nname = 'GitPal'\ncommand = 'custom'\n")
 	custom.close()
-	w.install_menu()
+	w.menu()
 	menu_item("Codex toolbar (current project)").pressed.emit()
 	await loaded()
 	check(w.options.get_child(-2).text.contains("different command"),"show install conflict")

@@ -84,6 +84,7 @@ func _ready() -> void:
 	workspace = preload('res://workspace.gd').new()
 	workspace.snapshot = data
 	workspace.themes.restore("user://theme.json")
+	workspace.appearance.restore("user://")
 	add_child(workspace)
 	session.restore(workspace, "user://session-%s.cfg" % data.root.sha256_text())
 	await RenderingServer.frame_post_draw

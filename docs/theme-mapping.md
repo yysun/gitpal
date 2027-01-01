@@ -22,7 +22,11 @@ Related colors are approximations. For example, a theme may use a non-blue modif
 
 ## Choosing and restoring a theme
 
-Open **••• → Theme…** to browse installed VS Code themes. Search by theme name or extension ID. Each swatch shows the editor background, text, branch and worktree colors. Hover to preview the workspace, then click to save. Press **Escape** or **Cancel** to keep your previous theme.
+Open **•••** to access settings. **Workspace** groups repository actions, auto-fetch, reminders and shortcuts. The sidebar also lets you choose a **Background**, change the **File viewer font** and turn on **Reduced motion**. Font and auto-fetch preferences follow the launch folder. Background and motion choices apply to future launches across folders.
+
+In **Background**, choose Earth, Alpine, a solid theme color or a local PNG, JPEG or WebP. GitPal keeps a local copy of the selected picture in its application data. Choosing another background replaces that copy. Images can be up to 8 MiB, 16 megapixels and 8,192 pixels per side.
+
+Open **••• → Theme** to browse installed VS Code themes. Search by theme name or extension ID. Each swatch shows the editor background, text, branch and worktree colors. Hover to preview the workspace, then click to save. Press **Escape** or **Cancel** to keep your previous theme.
 
 GitPal checks standard VS Code installations in Windows user and system program folders and the macOS `/Applications` and `~/Applications` folders each time you open the menu. It also checks `.vscode/extensions` under your home folder, or the local folder specified by `VSCODE_EXTENSIONS` if set. GitPal reads local manifests and palettes without running VS Code or extension code. It ignores syntax highlighting rules.
 

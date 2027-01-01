@@ -32,7 +32,10 @@ func open_list():
 
 func pointer(index, click := false):
 	var list = w.theme_picker.list
-	var position = list.global_position+list.get_item_rect(index).get_center()
+	var local = list.global_position+list.get_item_rect(index).get_center()-Vector2(w.settings.size_2d_override)/2
+	var point = w.settings.plane.to_global(Vector3(local.x,-local.y,0)*w.settings.unit)
+	var view = w.orbit.camera.to_local(point)
+	var position = w.orbit.center()+Vector2(view.x,-view.y)*w.orbit.RADIUS*w.orbit.pose.y/-view.z
 	var motion := InputEventMouseMotion.new()
 	motion.position = position
 	motion.relative = Vector2.ONE
@@ -88,7 +91,7 @@ func run():
 	dialog.canceled.emit()
 	check(w.palette == original and w.dialog.visible,"Manual picker")
 	pointer(1)
-	w.options.get_child(-1).pressed.emit()
+	w.options.get_child(-1).get_child(-1).pressed.emit()
 	check(w.palette == original and not w.dialog.visible,"Cancel")
 	await open_list()
 	pointer(1)
@@ -108,7 +111,7 @@ func run():
 	w.themes.restore(saved)
 	check(w.themes.current == "FixtureDay" and w.palette.EDITOR_BACKGROUND == Color.WHITE,"Restore without extension")
 	w.theme_menu()
-	w.options.get_child(3).pressed.emit()
+	w.options.get_child(0).pressed.emit()
 	check(w.themes.current == "GitPal Original" and w.palette == original,"Reset")
 	while w.theme_scan.is_started():
 		await process_frame

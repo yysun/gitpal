@@ -39,7 +39,7 @@ func _init(palette: Dictionary):
 	add_child(list)
 
 func fit(height: float):
-	list.custom_minimum_size.y = clampf(height-210,110,284)
+	list.custom_minimum_size.y = clampf(height-180,60,305)
 	status.custom_minimum_size.y = list.custom_minimum_size.y if search.visible else 0
 
 func populate(result: Dictionary):

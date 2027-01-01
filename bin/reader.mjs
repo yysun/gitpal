@@ -1,5 +1,6 @@
 // One short-lived request per process. Watch notifications stay in the native helper.
-import { readFileSync } from 'node:fs'
+import { readFileSync, realpathSync } from 'node:fs'
+import { basename, dirname, isAbsolute } from 'node:path'
 import { inspect, detail, discover, repository, write } from './repo.mjs'
 import { preview } from './preview.mjs'
 
@@ -44,6 +45,16 @@ try {
   } else if (request.action === 'inspect' || request.action === 'refresh') respond(refresh(request, request.action === 'inspect'))
   else if (request.action === 'theme') respond((await import('./theme.mjs')).readTheme(request.path))
   else if (request.action === 'themes') respond((await import('./themes.mjs')).discoverThemes())
+  else if (request.action === 'background') {
+    const file = request.path
+    if (!isAbsolute(file) || /^[\\/]{2}/.test(file) || !/\.(png|jpe?g|webp)$/i.test(file)) {
+      throw Error('Choose a local PNG, JPEG or WebP image.')
+    }
+    // The picker may return an alias for a local parent (e.g. /var on macOS).
+    const folder = realpathSync.native(dirname(file))
+    if (/^[\\/]{2}/.test(folder)) throw Error('Choose a local image.')
+    respond(preview(basename(file), '', folder))
+  }
   else {
     const result = detail(request, request.git)
     if (request.action === 'file') result.markup = preview(request.path, result.text,

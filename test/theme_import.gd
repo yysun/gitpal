@@ -17,7 +17,7 @@ func check(ok, reason):
 		push_error(reason)
 
 func press(caption):
-	for option in w.options.get_children():
+	for option in w.options.find_children("*","Button",true,false):
 		if option is Button and caption in option.text:
 			option.pressed.emit()
 			return
@@ -55,7 +55,7 @@ func run():
 	check(w.themes.current == "GitPal Original","Retired preset")
 	w.theme_menu()
 	var choices := []
-	for option in w.options.get_children():
+	for option in w.options.find_children("*","Button",true,false):
 		if option is Button:
 			choices.append(option.text)
 	check(choices == ["✓  GitPal Original","Import VS Code theme…","Cancel"],"One built-in")
