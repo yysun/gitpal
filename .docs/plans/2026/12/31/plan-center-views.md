@@ -12,6 +12,8 @@ Base d45433f. Implements [the requirements](../../../../reqs/2026/12/31/req-cent
 - **Same content.** Opening what is already open keeps its position but always replaces its origin: the list for previous and next, and the one for Back. The comparison includes the commit. An open diff is not read again unless its read failed. A local file is, because writes can outrun the watcher.
 - **Text.** The editor is updated while hidden, so refresh can restore its position. Carriage returns are dropped on arrival, because TextEdit drops them and the texts would never compare equal.
 
+- **Text and Diff.** Added by the user after phase 2. Both reads go through the guarded reader. `diff.autoRefreshIndex` is off, because `git diff` otherwise rewrites the index in spite of `GIT_OPTIONAL_LOCKS=0`. A file that HEAD lacks is shown as all additions without calling Git.
+
 ## Phased Tasks
 
 ### 1. History and File share the center
@@ -22,7 +24,11 @@ Base d45433f. Implements [the requirements](../../../../reqs/2026/12/31/req-cent
 ### 2. Previous and next
 - [ ] `app/sample.gd`, `app/workspace.gd`, `app/panel.gd`: list, position, `[` and `]`, header buttons, Changes kept in step.
 
-### 3. Checks and docs
+### 3. Text and Diff
+- [ ] `bin/repo.mjs`, `bin/reader.mjs`: working tree diff, file at a commit, refresh of either side. `test/repository.test.mjs`: staged with unstaged, new, deleted, binary, large, unborn, index unchanged, filters and textconv not run.
+- [ ] `app/`: switch in the header and on `D`, places per side, colors only in a diff. Checks in `test/navigation.gd` and `test/live.gd`.
+
+### 4. Checks and docs
 - [ ] `test/navigation.gd`: keys from overview, focus, full width and a swapped order, with and without an open file. Scroll and selection kept. Back after several steps. Ends of the list, rapid header clicks, keys during a drag. Narrow header fits. Replace the checks of the old stack with the new Back.
 - [ ] `test/live.gd`: step through a commit after selecting another, same path in two commits, a new commit arriving before that step, hidden local file edited with CRLF endings and its scroll and selection kept, the open file and an earlier one leaving the working tree list together, the same local file opened from Files and then Changes and the reverse, failed read tried again, old content whole during a read, worktree switch closes the file.
 - [ ] README.md: panels, keys, Back, previous and next.

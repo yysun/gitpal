@@ -647,7 +647,7 @@ func centers():
 		click(at(1,diff.x,diff.y),true)
 		check(d.mode == "Diff" and editor.scroll_vertical == 20 and o.stable.panel == -1,"the current one does nothing")
 		click(at(1,text.x,text.y))
-		check(d.mode == "File" and editor.text.begins_with("#") and editor.syntax_highlighter == null and d.content.label == d.hash_for(2),"text")
+		check(d.mode == "File" and editor.text.begins_with("#") and editor.syntax_highlighter == null and range(editor.get_line_count()).all(func(i): return editor.get_line_background_color(i).a == 0) and d.content.label == d.hash_for(2),"text")
 		key(KEY_D)
 		check(d.mode == "Diff" and editor.scroll_vertical == 20 and editor.syntax_highlighter != null,"diff again, in place")
 	o.drop([0,1,2])

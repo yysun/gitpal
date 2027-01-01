@@ -618,9 +618,12 @@ func open(path, mode, listed := false):
 	var entry = data.entry(path,mode,listed)
 	var held: bool = data.holds(entry)
 	if held:
+		entry.merge(data.content)
 		data.content = entry
 		data.reading = true
 		refresh()
+	elif data.file == path and data.content.source == entry.source:
+		flip(entry)
 	# Writes can outrun the watcher, so read a local file again.
 	if not held or entry.source == "":
 		read(entry)
@@ -659,9 +662,14 @@ func toggle_kind():
 		return
 	var entry = data.content.duplicate()
 	entry.kind = "File" if data.mode == "Diff" else "Diff"
-	entry.spot = entry.get("other",TOP_LEFT)
-	entry.other = spotted()
+	flip(entry)
 	read(entry)
+
+# Remember the place on this side, and go to the one left on the other.
+func flip(entry):
+	if entry.kind != data.content.kind:
+		entry.spot = data.content.get("other",TOP_LEFT)
+		entry.other = spotted()
 
 # History and File share the center. Put the hidden one there, or face the one that shows.
 func show_center(content: bool):

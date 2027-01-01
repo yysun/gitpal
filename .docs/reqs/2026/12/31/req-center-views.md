@@ -19,13 +19,17 @@ The center becomes a place that shows one view at a time: History (the graph) or
 - [ ] A file opened from Changes shows its position, such as "2 of 7", with previous and next, also on `[` and `]`. They walk the Changes list it came from, even after another commit is selected, and stop at both ends. Changes highlights the file and keeps it in view while it lists the same commit. Files opened from Files or search have neither. The place a file was last opened from decides, even if it was already open.
 - [ ] While the next file is read, the previous one stays whole, header included. Nothing flashes unless the read is slow.
 - [ ] If the working tree changes while stepping, previous and next use the current list. When the open file has left it, its place is after the closest earlier file still listed, so files that stay or appear later are not skipped. There is then no count, and a direction with nothing left is disabled.
+- [ ] File switches between Text and Diff, in its header and with `D`. Files opened from Changes start as a diff, others as text. Text is the file as it was at the commit, or the local file. Diff of a local file shows staged and unstaged edits together and follows them, and an unchanged file has none. Each side keeps its place while the file stays open, and steps keep the side.
+- [ ] Reading never writes to the repository, its index included, or runs anything it configures.
 - [ ] Existing navigation stays as it is, including dragging, full width, refresh and zero idle redraws.
 
 ## Constraints and scope
 
-Read-only. No new dependency, setting, Git read or saved state. One center position, not a docking system.
+Read-only. No new dependency, setting or saved state. One center position, not a docking system.
 
-Not included: stacked panels, a file/diff toggle, the working tree diff, a file as it was at a commit, and back and forward through everything opened.
+The user added the Text and Diff switch during the work, on 2026-12-31. It needs two new reads: the working tree diff and a file at a commit.
+
+Not included: stacked panels, and back and forward through everything opened.
 
 **Intended change.** Back used to return to the previously opened file or diff. It now goes to History, as agreed. This replaces the stack of opened files.
 

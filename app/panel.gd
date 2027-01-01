@@ -95,6 +95,8 @@ func refresh():
 			# Only a diff gives a leading plus or minus a meaning.
 			var diff: bool = data.content.get("kind") == "Diff"
 			editor.syntax_highlighter = colors if diff else null
+			# New text keeps the background of the first line.
+			editor.set_line_background_color(0,Color.TRANSPARENT)
 			for i in editor.get_line_count() if diff else 0:
 				var prefix := editor.get_line(i).left(1)
 				var tint := {"+":"123838", "-":"392331", "@":"0c304c"}
@@ -359,7 +361,7 @@ func _draw():
 		if editor.visible:
 			label(20,73,"‹ Back",CYAN)
 			draw_kinds()
-			label(216,36,shorten(data.content.label,13,size.x-264),MUTED,13)
+			label(216,36,shorten(data.content.label if wide() or data.content.source != "" else "Local",13,size.x-264),MUTED,13)
 			var room := size.x-130
 			if data.content.listed:
 				room = step_area(-1).position.x-114

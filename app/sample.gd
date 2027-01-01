@@ -74,8 +74,12 @@ func update_repo(snapshot):
 	paths = snapshot.files
 	branch = snapshot.label
 	chooser = snapshot.get("chooser",false)
-	local = snapshot.working.map(func(pair): return pair[0])
-	working = local.size()
+	working = snapshot.working.size()
+	# Status lists a file twice when it left the index but not the folder. Changes shows it once.
+	var unique := {}
+	for pair in snapshot.working:
+		unique[pair[0]] = true
+	local = unique.keys()
 	# The last list that held the open file tells what comes next once it is gone.
 	if content.get("listed",false) and content.source == "" and file in local:
 		content.files = local

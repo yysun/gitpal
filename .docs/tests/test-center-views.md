@@ -8,3 +8,5 @@ Use a disposable repository with two commits that change the same file, several 
 4. Open a changed local file from Changes, scroll and select, press `2`, edit it on disk, press `4`. It shows the edit in the same place. Repeat with CRLF endings. Commit it and the change before it from a terminal. The count goes, and `]` opens the next remaining change without skipping one.
 5. Open a file from Files and from search. There is no count, and `]` does nothing. Open the same file from Changes: the count appears. Open it from Files again: it goes.
 6. Switch worktree by tab with a file open. History shows and `4` does nothing.
+7. Open a changed local file from Changes. It shows its diff. Scroll, press `D`, scroll the text, press `D` twice. Both places are kept. Edit the file on disk: the side on screen follows. Press `]`: the next file shows the same side. Open an unchanged file from Files: `D` does nothing.
+8. Open a diff from an old commit and press `D`. It shows the file as it was then, not as it is now.

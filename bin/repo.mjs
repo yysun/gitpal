@@ -31,7 +31,7 @@ function repository(cwd, git) {
   env.GIT_OPTIONAL_LOCKS = '0'
   env.GIT_NO_LAZY_FETCH = '1'
   const options = ['--no-pager', '--literal-pathspecs', '-C', resolve(cwd), '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=' + dirname(git),
-    '-c', 'color.ui=false', '-c', 'core.quotePath=false']
+    '-c', 'diff.autoRefreshIndex=false', '-c', 'color.ui=false', '-c', 'core.quotePath=false']
   function run(...args) {
     return execFileSync(git, [...options, ...args], {
       cwd: dirname(git), env, windowsHide: true, encoding: 'utf8', stdio: 'pipe',

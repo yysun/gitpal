@@ -6,7 +6,7 @@ import { execFile, execFileSync, spawn } from 'node:child_process'
 import { promisify } from 'node:util'
 import { once } from 'node:events'
 import { setTimeout as wait } from 'node:timers/promises'
-import { realpathSync, mkdtempSync, mkdirSync, rmSync, writeFileSync, symlinkSync, existsSync } from 'node:fs'
+import { realpathSync, mkdtempSync, mkdirSync, rmSync, writeFileSync, symlinkSync, existsSync, readFileSync, statSync, utimesSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { discover, initial, inspect, detail, findGit, watcherPath } from '../bin/repo.mjs'
@@ -53,6 +53,8 @@ test('literal paths, root changes, guarded previews and external diff isolation'
 test('text at a commit and diffs of the working tree', t => {
   const { root, other, git, path, run } = fixture(t)
   run('config', 'diff.external', 'touch sentinel')
+  // Nothing the repository configures may run.
+  for (const key of ['filter.x.clean', 'filter.x.smudge', 'diff.x.textconv']) run('config', key, 'touch sentinel')
   const save = message => run('-c', 'user.name=Tester', '-c', 'user.email=test@example.org', '-c', 'commit.gpgsign=false', 'commit', '-m', message)
   const first = inspect(root).commits[0].oid
   const text = (name, oid) => detail({ root, action: 'file', path: name, oid }, git).text
@@ -77,7 +79,17 @@ test('text at a commit and diffs of the working tree', t => {
   run('add', '.')
   save('Second')
   const second = inspect(root).commits[0].oid
+  // Reading never writes the index, even when only a file's time has changed.
+  const index = join(root, '.git', 'index')
+  utimesSync(join(root, path), 1, 1)
+  const before = [readFileSync(index), statSync(index).mtimeMs]
   assert.equal(diff(), 'No changes')
+  assert.deepEqual([readFileSync(index), statSync(index).mtimeMs], before)
+  writeFileSync(join(root, '.git', 'info', 'attributes'), '* filter=x diff=x\n')
+  writeFileSync(join(root, path), 'filtered\n')
+  assert.match(diff(), /\+filtered/)
+  assert.match(text(path, second), /later/)
+  assert.equal(existsSync(join(root, 'sentinel')), false)
   assert.match(text('raw', second), /^Binary/)
   assert.match(text('big', second), /limit/)
   rmSync(join(root, path))
