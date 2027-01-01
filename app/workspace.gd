@@ -13,6 +13,15 @@ var slow := 0 # when a read has taken long enough to say so
 const NONE := -2
 const TOP_LEFT := {"scroll":Vector2i.ZERO, "selection":[]}
 const HERE := -3
+const ZOOM_IN := 1.22
+const ZOOM_OUT := 0.82
+const MIN_ZOOM := 0.72
+const MAX_ZOOM := 2.4
+const ZOOM_KEYS := {
+	KEY_EQUAL:ZOOM_IN, KEY_PLUS:ZOOM_IN, KEY_KP_ADD:ZOOM_IN,
+	KEY_MINUS:ZOOM_OUT, KEY_UNDERSCORE:ZOOM_OUT, KEY_KP_SUBTRACT:ZOOM_OUT,
+}
+var zoom_keys_down := []
 var titled := NONE # what the second press of a double-click fills, -1 to leave fill or HERE for nothing
 var gesture := {}
 const WALK := {KEY_W:Vector2.UP, KEY_A:Vector2.LEFT, KEY_S:Vector2.DOWN, KEY_D:Vector2.RIGHT}
@@ -89,8 +98,8 @@ func _ready():
 	field.set_content_margin_all(4)
 	search_button.add_theme_stylebox_override("normal",field)
 	search_button.add_theme_color_override("font_color",Color("adc5da"))
-	button(top,"−",zoom.bind(0.82))
-	button(top,"+",zoom.bind(1.22))
+	button(top,"−",zoom.bind(ZOOM_OUT))
+	button(top,"+",zoom.bind(ZOOM_IN))
 	warning = button(top,"Not updating",show_trouble)
 	warning.add_theme_color_override("font_color",Color("ffd26d"))
 	warning.hide()
@@ -171,6 +180,8 @@ func reset():
 
 func _process(delta):
 	walk(PACE*minf(delta,0.034))
+	if not zoom_keys_down.is_empty():
+		hold_zoom(minf(delta,0.034))
 	if active_until and not orbit.moving and not orbit.settling and orbit.lean == orbit.lean_goal and Time.get_ticks_msec() >= active_until:
 		OS.low_processor_usage_mode = true
 		active_until = 0
@@ -962,6 +973,14 @@ func shrink():
 	var i: int = orbit.target.panel
 	orbit.go(restore if restore.panel in [-1,i] else orbit.view(i))
 
+func hold_zoom(delta: float):
+	if dialog.visible or source.message.has_focus() or source.blocked:
+		zoom_keys_down.clear()
+		return
+	var factor: float = ZOOM_KEYS[zoom_keys_down.back()]
+	if (factor > 1 and orbit.target.zoom < MAX_ZOOM) or (factor < 1 and orbit.target.zoom > MIN_ZOOM):
+		zoom(pow(factor,4.0*delta))
+
 func zoom(factor: float, point := Vector2(-1,-1)):
 	var state = orbit.target
 	var i: int = state.panel
@@ -976,7 +995,7 @@ func zoom(factor: float, point := Vector2(-1,-1)):
 	elif factor > 1 and i < 0:
 		i = 1
 		amount = 1
-	amount = clampf(amount*factor,0.72,2.4)
+	amount = clampf(amount*factor,MIN_ZOOM,MAX_ZOOM)
 	var next = orbit.view(i,amount,anchor,state.fill)
 	if hit < 0 or i == state.panel:
 		next.turn = state.turn
@@ -1004,6 +1023,7 @@ func cancel_pointer():
 		orbit.moving = true
 	gesture.clear()
 	walking.clear()
+	zoom_keys_down.clear()
 	walked = false
 	orbit.held = false
 
@@ -1122,6 +1142,10 @@ func key(event):
 			KEY_1, KEY_2, KEY_3: press(event.keycode-KEY_1)
 			KEY_SPACE: toggle_kind()
 			KEY_R: reset()
+			var code when code in ZOOM_KEYS:
+				zoom_keys_down.erase(code)
+				zoom_keys_down.append(code)
+				zoom(ZOOM_KEYS[code])
 			KEY_W, KEY_A, KEY_S, KEY_D:
 				if event.keycode not in walking:
 					walking.append(event.keycode)
@@ -1155,6 +1179,7 @@ func _input(event):
 	# A key can come up while a dialog or a read has the input.
 	if event is InputEventKey and not event.pressed:
 		walking.erase(event.keycode)
+		zoom_keys_down.erase(event.keycode)
 	if source.blocked or worker.is_started() and not passes(event):
 		get_viewport().set_input_as_handled()
 		return

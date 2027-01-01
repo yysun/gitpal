@@ -1165,6 +1165,37 @@ func run():
 	key(KEY_0)
 	key(KEY_1)
 	framed(0)
+	for pair in [[KEY_EQUAL,KEY_MINUS],[KEY_PLUS,KEY_UNDERSCORE],[KEY_KP_ADD,KEY_KP_SUBTRACT]]:
+		var before = o.stable.zoom
+		key(pair[0])
+		release(pair[0])
+		var enlarged = o.stable.zoom
+		check(enlarged > before and o.stable.panel == 0,"keyboard zoom in")
+		key(pair[1])
+		release(pair[1])
+		check(o.stable.zoom < enlarged and o.stable.panel == 0,"keyboard zoom out")
+	key(KEY_PLUS)
+	var tapped = o.target.zoom
+	frames(1)
+	check(o.target.zoom > tapped,"plus continues zooming on the first frame")
+	tapped = o.target.zoom
+	frames(29)
+	check(o.target.zoom > tapped,"hold plus to keep zooming in")
+	release(KEY_PLUS)
+	var stopped = o.target.zoom
+	frames(20)
+	check(o.target.zoom == stopped,"release plus stops zooming")
+	key(KEY_MINUS)
+	tapped = o.target.zoom
+	frames(1)
+	check(o.target.zoom < tapped,"minus continues zooming on the first frame")
+	tapped = o.target.zoom
+	frames(29)
+	check(o.target.zoom < tapped,"hold minus to keep zooming out")
+	release(KEY_MINUS)
+	stopped = o.target.zoom
+	frames(20)
+	check(o.target.zoom == stopped,"release minus stops zooming")
 	key(KEY_0)
 	var bg = sky()
 	mouse(bg,4)
