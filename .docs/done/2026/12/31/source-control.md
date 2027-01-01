@@ -2,7 +2,7 @@
 
 ## Summary
 
-Press 4 to review uncommitted work, stage it and commit it, as in the Git view of VS Code. Merge Changes, Staged Changes and Changes are listed with a message box and a diff. Files, Viewer and Changes are as they were. The view is in `app/commit.gd`, and the Git writes are in `write()` in `bin/repo.mjs`. Branch `source-control`, commits from 961f614 on.
+Press 5 to review uncommitted work, stage it and commit it, as in the Git view of VS Code. Merge Changes, Staged Changes and Changes are listed with a message box and a diff. Files, Viewer and Changes are as they were. The view is in `app/commit.gd`, and the Git writes are in `write()` in `bin/repo.mjs`. Branch `source-control`, commits from 961f614 on.
 
 ## Verification
 

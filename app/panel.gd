@@ -8,12 +8,13 @@ const CYAN = Color("61edff")
 const GREEN = Color("69edb4")
 const GOLD = Color("ffd26d")
 const VIOLET = Color("bda4ff")
-const LANES = [CYAN, GREEN, GOLD, VIOLET, Color("ff938e"), Color("7fb2ff"), Color("f59fe0"), Color("9aa9b8")]
+const BLUE = Color("7fb2ff")
+const LANES = [CYAN, GREEN, GOLD, VIOLET, Color("ff938e"), BLUE, Color("f59fe0"), Color("9aa9b8")]
 const CODE = preload("res://code.tres")
 const ROW = 24
 const TOP = 92
 var index: int
-var returns := false # Changes fills the window, so it offers a way back to the graph
+var returns := false # Changes fills the window, so it offers a way back to History
 var data
 var rows := []
 var folders := {}
@@ -21,7 +22,9 @@ var expanded := ["src"]
 var offset := 0.0
 var wanted := 0.0
 var hover := -1
+var over := -1 # the worktree tab under the pointer
 var editor := TextEdit.new()
+var colors := CodeHighlighter.new() # for diffs
 var font := ThemeDB.fallback_font
 
 func _ready():
@@ -31,7 +34,6 @@ func _ready():
 		add_child(editor)
 		editor.position = Vector2(12,TOP)
 		editor.editable = false
-		var colors := CodeHighlighter.new()
 		# These default to black, which hides them on the dark background.
 		colors.number_color = INK
 		colors.symbol_color = INK
@@ -40,7 +42,6 @@ func _ready():
 		colors.add_color_region("@@", "", CYAN)
 		colors.add_color_region("+", "", GREEN)
 		colors.add_color_region("-", "", Color("ff938e"))
-		editor.syntax_highlighter = colors
 		editor.context_menu_enabled = false
 		editor.add_theme_color_override("font_readonly_color", INK)
 		editor.add_theme_color_override("background_color",Color("061629"))
@@ -52,13 +53,19 @@ func _ready():
 	refresh()
 	resize(size)
 
+# The row to keep in view: the selected commit, or the open file in the list it came from.
+func marked() -> int:
+	return rows.find(data.revision) if index == 1 else rows.find(data.file) if index == 2 and data.follows() else -1
+
+func sees(row: int) -> bool:
+	return row >= 0 and row*ROW >= offset and TOP+(row+1)*ROW-offset <= size.y-12
+
 # A faced graph that gets shorter keeps its selected commit in view if it was.
+# Changes does so at any place, because opening a file from it can make it shorter.
 func resize(dim: Vector2, faced := false):
 	var hidden := 0.0
-	if index == 1 and faced:
-		var bottom: float = TOP+(rows.find(data.revision)+1)*ROW-offset
-		if bottom > TOP and bottom <= size.y-12:
-			hidden = maxf(0,bottom-dim.y+12)
+	if (faced or index == 2) and sees(marked()):
+		hidden = maxf(0,TOP+(marked()+1)*ROW-offset-dim.y+12)
 	size = dim
 	if index == 1:
 		editor.size = size - Vector2(24,TOP+12)
@@ -82,9 +89,15 @@ func refresh():
 	elif index == 1:
 		editor.visible = data.mode != "Graph"
 		get_viewport().render_target_update_mode = SubViewport.UPDATE_ALWAYS if editor.visible else SubViewport.UPDATE_ONCE
-		if editor.visible and editor.text != data.lines:
+		# A hidden file follows its changes too, so its place can be kept.
+		if editor.text != data.lines:
 			editor.text = data.lines
-			for i in editor.get_line_count():
+			# Only a diff gives a leading plus or minus a meaning.
+			var diff: bool = data.content.get("kind") == "Diff"
+			editor.syntax_highlighter = colors if diff else null
+			# New text keeps the background of the first line.
+			editor.set_line_background_color(0,Color.TRANSPARENT)
+			for i in editor.get_line_count() if diff else 0:
 				var prefix := editor.get_line(i).left(1)
 				var tint := {"+":"123838", "-":"392331", "@":"0c304c"}
 				if tint.has(prefix):
@@ -104,6 +117,12 @@ func scroll(amount: float):
 	wanted = offset
 	set_process(false)
 	redraw()
+
+# Scroll only as far as needed to show a row.
+func seek(row: int):
+	var y := row*ROW
+	if row >= 0:
+		scroll(minf(0,y-offset)+maxf(0,y+ROW-offset-(size.y-TOP-12)))
 
 # Wheel steps are coarse, so ease to where they lead.
 func glide(amount: float):
@@ -140,27 +159,130 @@ func box(rect: Rect2, color: Color, radius := 7, outline := Color.TRANSPARENT):
 func sized(px: int) -> int:
 	return px if wide() else roundi(px*0.88)
 
-func label(x: float,y: float,s: String,c := INK,px := 14,width := -1,face: Font = font):
-	draw_string(face,Vector2(x,y),s,HORIZONTAL_ALIGNMENT_LEFT,width,sized(px),c)
+func label(x: float,y: float,s: String,c := INK,px := 14,width := -1,face: Font = font,align := HORIZONTAL_ALIGNMENT_LEFT):
+	draw_string(face,Vector2(x,y),s,align,width,sized(px),c)
 
 # Crowded graphs squeeze their lanes. Sharing one would join unrelated branches.
 func lane_x(lane: int) -> float:
 	return 24.0 + lane*minf(14,(98.0 if wide() else 48.0)/maxi(1,data.graph.lanes-1))
 
+# Gold means something is waiting to be committed.
+func waiting() -> Color:
+	return GOLD if data.working else MUTED
+
 func link(from: Vector2, to: Vector2, lane: int, pending := false):
 	if pending:
-		draw_dashed_line(from,to,GOLD,2,5,true,true)
+		draw_dashed_line(from,to,waiting(),2,5,true,true)
 	else:
 		draw_line(from,to,LANES[lane%LANES.size()],2,true)
 
-func chip(x: float,y: float,s: String,c: Color,widest := 130.0) -> float:
-	# Similar branches often differ only at the end, so shorten the middle.
+func width_of(s: String,px: int) -> float:
+	return font.get_string_size(s,HORIZONTAL_ALIGNMENT_LEFT,-1,sized(px)).x
+
+# Similar names often differ only at the end, so shorten the middle.
+func shorten(s: String,px: int,widest: float) -> String:
 	var text := s
 	var kept := s.length()
-	while kept > 2 and font.get_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,-1,sized(12)).x > widest-14:
+	while kept > 2 and width_of(text,px) > widest:
 		kept -= 1
 		text = s.left(kept/2)+"…"+s.right(kept-kept/2)
-	var width := font.get_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,-1,sized(12)).x+14
+	return text
+
+# One tab per worktree, in Git's order so they stay put when another is opened.
+# The open one always shows. A last tab counts those that do not fit.
+func tabs() -> Array:
+	if index != 1 or not data.live or data.mode != "Graph" or data.trees.size() < 2:
+		return []
+	var texts: Array = data.trees.map(func(tree): return shorten(data.tree_title(tree),13,150 if wide() else 80))
+	var widths: Array = texts.map(func(text): return width_of(text,13)+26)
+	var room := size.x-28
+	if widths.reduce(func(sum,width): return sum+width+4,0.0) > room:
+		room -= 50
+	var order := range(texts.size())
+	order.sort_custom(func(a,b): return data.trees[a].current and not data.trees[b].current or data.trees[a].current == data.trees[b].current and a < b)
+	var shown := []
+	for i in order:
+		room -= widths[i]+4
+		if room < 0:
+			break
+		shown.append(i)
+	shown.sort()
+	var result := []
+	var x := 14.0
+	for i in shown:
+		result.append({"tree":i, "text":texts[i], "rect":Rect2(x,55,widths[i],TOP-63)})
+		x += widths[i]+4
+	if shown.size() < texts.size():
+		result.append({"tree":texts.size(), "text":"+%d" % (texts.size()-shown.size()), "rect":Rect2(x,55,46,TOP-63)})
+	return result
+
+# A worktree's position, their number for the last tab, or -1 outside the tabs.
+func tab_at(p: Vector2) -> int:
+	for tab in tabs():
+		if tab.rect.has_point(p):
+			return tab.tree
+	return -1
+
+func kind_area(kind: String) -> Rect2:
+	return Rect2(110 if kind == "Text" else 158,14,46,32)
+
+# Text or Diff under the pointer, or nothing.
+func kind_at(p: Vector2) -> String:
+	if index == 1 and data.mode != "Graph":
+		for kind in ["Text","Diff"]:
+			if kind_area(kind).has_point(p):
+				return kind
+	return ""
+
+func draw_kinds():
+	for kind in ["Text","Diff"]:
+		var area := kind_area(kind)
+		var current: bool = (kind == "Diff") == (data.mode == "Diff")
+		if current:
+			box(area.grow_individual(0,-4,0,-4),Color("1b5c7d"),6)
+		label(area.position.x,36,kind,INK if current else CYAN if data.has_other() else Color(MUTED,0.4),14,int(area.size.x),font,HORIZONTAL_ALIGNMENT_CENTER)
+
+# Previous and next sit at the right of the File header, around the position.
+func step_area(way: int) -> Rect2:
+	var width := 166.0 if wide() else 126.0
+	return Rect2(size.x-46 if way > 0 else size.x-width,52,36,TOP-52)
+
+# -1 on previous, 1 on next, 0 elsewhere. Includes the ends, where they do nothing.
+func step_at(p: Vector2) -> int:
+	if index == 1 and data.mode != "Graph" and data.content.listed:
+		for way in [-1,1]:
+			if step_area(way).has_point(p):
+				return way
+	return 0
+
+func draw_steps():
+	for way in [-1,1]:
+		var area := step_area(way)
+		label(area.position.x,73,"‹" if way < 0 else "›",CYAN if data.beside(way) != "" else Color(MUTED,0.4),18,int(area.size.x),font,HORIZONTAL_ALIGNMENT_CENTER)
+	var list: Array = data.listing()
+	var spot := list.find(data.file)+1
+	if spot:
+		var left := step_area(-1).end.x
+		label(left,73,("%d of %d" if wide() else "%d/%d") % [spot,list.size()],MUTED,13,int(step_area(1).position.x-left),font,HORIZONTAL_ALIGNMENT_CENTER)
+
+# Worktrees are blue here and on commits. The working tree row below is gold.
+func draw_tabs():
+	var base := TOP-7.0
+	draw_line(Vector2(5,base),Vector2(size.x-5,base),Color(BLUE,0.55),1)
+	for tab in tabs():
+		var current: bool = tab.tree < data.trees.size() and data.trees[tab.tree].current
+		var style := StyleBoxFlat.new()
+		style.bg_color = Color("2c4f8c" if current else "1b3a66" if tab.tree == over else "112a4a")
+		style.corner_radius_top_left = 7
+		style.corner_radius_top_right = 7
+		draw_style_box(style,tab.rect)
+		label(tab.rect.position.x+13,75,tab.text,INK if current or tab.tree == over else BLUE,13)
+		if current:
+			draw_rect(Rect2(tab.rect.position.x,base-2,tab.rect.size.x,3),BLUE)
+
+func chip(x: float,y: float,s: String,c: Color,widest := 130.0) -> float:
+	var text := shorten(s,12,widest-14)
+	var width := width_of(text,12)+14
 	box(Rect2(x,y+3,width,18),Color(c,0.2),5)
 	label(x+7,y+16,text,c,12)
 	return x+width+6
@@ -172,9 +294,8 @@ func graph(id: int,y: float):
 		if data.head >= 0:
 			link(Vector2(lane_x(0),middle),Vector2(lane_x(0),y+ROW),0,true)
 		draw_circle(Vector2(lane_x(0),middle),5,Color("092644"))
-		draw_circle(Vector2(lane_x(0),middle),5,GOLD,false,2,true)
-		label(x,y+17,"Working tree")
-		chip(x+92,y,data.subject(id),GOLD if data.working else MUTED)
+		draw_circle(Vector2(lane_x(0),middle),5,waiting(),false,2,true)
+		label(x,y+17,data.subject(id),waiting())
 		return
 	var row: Dictionary = data.lane_row(id)
 	var dot := Vector2(lane_x(row.lane),middle)
@@ -186,25 +307,60 @@ func graph(id: int,y: float):
 		link(dot,Vector2(lane_x(k),y+ROW),k)
 	draw_circle(dot,5,LANES[row.lane%LANES.size()],true,-1,true)
 	draw_circle(dot,3,Color("092644"))
-	if id == data.head:
-		x = chip(x,y,"HEAD",CYAN)
-	var refs: Array = data.labels(id)
+	var badges: Array = data.badges(id)
 	# Extra width goes to labels and subjects. Author and hash stay at the right.
 	var end := size.x-385 if wide() else 175.0
-	var widest := 130+maxf(0,size.x-720)/4
-	for i in refs.size():
-		# Keep room for the subject. Search shows every label in full.
-		var room := end-x-(0 if i == refs.size()-1 else 38)
-		if room < 50:
-			x = chip(x,y,"+%d" % (refs.size()-i),MUTED)
+	var widest := 160+maxf(0,size.x-720)/4
+	for i in badges.size():
+		# Keep room for the subject, but always show the first label, which can be the open branch.
+		# Search shows every label in full.
+		var room := end-x-(0 if i == badges.size()-1 else 38)
+		if i == 0:
+			room = maxf(room,60)
+		if room < 60:
+			x = chip(x,y,"+%d" % (badges.size()-i),MUTED)
 			break
-		var title: String = data.KINDS[refs[i].kind]+refs[i].name
-		x = chip(x,y,title,{"branch":GREEN,"remote":VIOLET,"tag":GOLD}[refs[i].kind],minf(room,widest))
-	label(x,y+17,data.subject(id),INK,14,int(size.x-(188 if wide() else 18)-x))
+		x = badge(x,y,badges[i],LANES[row.lane%LANES.size()],minf(room,widest))
+	# Commits outside the open branch step back, unless one is selected.
+	var fade := 1.0 if data.in_head(id) or id == data.revision else 0.55
+	label(x,y+17,data.subject(id),Color(INK,fade),14,int(size.x-(188 if wide() else 18)-x))
 	if not wide():
 		return
-	label(size.x-176,y+17,data.commits[id].author if data.live else data.AUTHORS[posmod(id,4)],MUTED,13,84)
-	label(size.x-88,y+17,data.hash_for(id),CYAN,12,-1,CODE)
+	label(size.x-176,y+17,data.commits[id].author if data.live else data.AUTHORS[posmod(id,4)],Color(MUTED,fade),13,84)
+	label(size.x-88,y+17,data.hash_for(id),Color(CYAN,fade),12,-1,CODE)
+
+# A label has the color of its line. The icon tells a folder (open in a worktree), a branch
+# and a tag apart. Only the open branch is filled.
+func badge(x: float,y: float,ref: Dictionary,tint: Color,widest: float) -> float:
+	var remotes := ", ".join(ref.remotes)
+	var more := width_of(remotes,12)+12 if remotes != "" else 0.0
+	# A short name matters more than the remote.
+	if more and widest-28-more < minf(60,width_of(ref.name,12)):
+		more = 0
+	var text := shorten(ref.name,12,widest-28-more)
+	var split := x+27+width_of(text,12)
+	var width := split+1+more-x
+	box(Rect2(x,y+3,width,18),tint if ref.current else Color(tint,0.13),5,Color.TRANSPARENT if ref.current else Color(tint,0.45))
+	var ink := Color("06182c") if ref.current else tint
+	icon(Vector2(x+12,y+12),"folder" if ref.tree else "tag" if ref.kind == "tag" else "branch",ink)
+	label(x+21,y+16,text,ink,12)
+	if more:
+		draw_line(Vector2(split,y+5),Vector2(split,y+19),Color(ink,0.5),1)
+		label(split+5,y+16,remotes,Color(ink,0.8),12)
+	return x+width+6
+
+func icon(c: Vector2,kind: String,ink: Color):
+	match kind:
+		"folder":
+			draw_rect(Rect2(c+Vector2(-5,-4),Vector2(4,2)),ink)
+			draw_rect(Rect2(c+Vector2(-5,-2.5),Vector2(10,6.5)),ink)
+		"tag":
+			draw_colored_polygon(PackedVector2Array([c+Vector2(-5,0),c+Vector2(-1,-4),c+Vector2(5,-4),c+Vector2(5,4),c+Vector2(-1,4)]),ink)
+		"branch":
+			draw_line(c+Vector2(-2,-3),c+Vector2(-2,4),ink,1.3,true)
+			draw_line(c+Vector2(-2,2),c+Vector2(3,-2),ink,1.3,true)
+			for spot in [Vector2(-2,-4),Vector2(-2,4),Vector2(3,-3)]:
+				draw_circle(c+spot,1.9,ink,true,-1,true)
 
 func _draw():
 	var bounds := Rect2(Vector2(2,2),size-Vector2(4,4))
@@ -213,9 +369,10 @@ func _draw():
 		for r in range(floori(offset/ROW),mini(rows.size(),ceili((offset+size.y-TOP)/ROW))):
 			var y := TOP+r*ROW-offset
 			var value = rows[r]
-			var selected: bool = value == data.revision if index == 1 else value == data.file
+			var selected: bool = value == data.revision if index == 1 else value == data.file and (index == 0 or data.follows())
 			if selected or r == hover:
-				box(Rect2(10,y+1,size.x-24,ROW-2),Color("164665" if selected else "103451"))
+				var gold: bool = index == 1 and data.live and value == -1
+				box(Rect2(10,y+1,size.x-24,ROW-2),Color(waiting(),0.2 if selected else 0.1) if gold else Color("164665" if selected else "103451"))
 			match index:
 				0:
 					if folders.has(value):
@@ -235,16 +392,25 @@ func _draw():
 			box(Rect2(size.x-13,TOP+offset/limit()*(track-thumb),6,thumb),Color("47829d"),3)
 	box(Rect2(5,5,size.x-10,TOP-5),Color("09233c"),12)
 	draw_line(Vector2(5,TOP-1),Vector2(size.x-5,TOP-1),Color("22516a"),1)
-	label(20,36,["Files","Viewer","Changes"][index],INK,18)
-	label(size.x-42,36,"[ %d ]" % (index+1),CYAN,13)
+	var reading: bool = index == 1 and editor.visible
+	label(20,36,"File" if reading else ["Files","History","Changes"][index],INK,18)
+	label(size.x-42,36,"[ %d ]" % (4 if reading else index+1),CYAN,13)
 	if index == 1:
 		if editor.visible:
 			label(20,73,"‹ Back",CYAN)
-			label(110,73,data.mode+"    /    "+data.file,CYAN,14,int(size.x-130))
+			draw_kinds()
+			label(216,36,shorten(data.content.label if wide() or data.content.source != "" else "Local",13,size.x-264),MUTED,13)
+			var room := size.x-130
+			if data.content.listed:
+				room = step_area(-1).position.x-114
+				draw_steps()
+			label(110,73,shorten(data.file,14,room),CYAN)
 		else:
-			label(20,73,"Graph",CYAN)
-			label(110,73,"History   /   %d commits" % (data.commits.size() if data.live else rows.size()),MUTED)
-			draw_line(Vector2(18,89),Vector2(62,89),CYAN,3)
+			# Worktree tabs take the second line, so the count moves up beside the title.
+			var tabbed := not tabs().is_empty()
+			label(110 if tabbed else 20,36 if tabbed else 73,"%d commits" % (data.commits.size() if data.live else rows.size()),MUTED)
+			if tabbed:
+				draw_tabs()
 	elif index == 2:
 		if returns:
 			label(20,73,"‹ Back",CYAN)

@@ -1,5 +1,7 @@
 # GitPal 3D navigation
 
+The Viewer is superseded by [center-views](req-center-views.md): History and File share its place.
+
 Superseded in part: [graph-deck](req-graph-deck.md) changes the panel proportions.
 
 Superseded on 2026-12-31 by the user: panels can be swapped by dragging a header and take the size and direction of their new position, clicking a side panel's title brings it to the middle, opening content brings the Viewer there, a turned view stays where it is left instead of facing the nearest panel, and moves glide to rest instead of ending within 250 ms.
@@ -21,6 +23,8 @@ In the Godot workspace, keep Files on the left, Viewer in the center and Changes
 - [x] Left-dragging the background or right-dragging across the workspace turns the camera. Dragging right reveals Files and dragging left reveals Changes. On release, temporary vertical tilt levels out and the nearest panel faces the user. Movement stops at the outside panels and never exposes their backs.
 - [x] Left and right arrows focus adjacent panels, starting from Viewer in overview and stopping at the ends. Visible controls provide panel focus, zoom and overview without requiring a mouse wheel or drag.
 - [x] Background wheel, Alt+wheel over workspace content and trackpad pinch zoom smoothly in or out. Zooming in over an angled panel brings it squarely into view and keeps the targeted content visible. Zoom limits prevent losing the workspace. All content remains reachable by scrolling or zooming out.
+- [x] Cmd+drag on macOS, Ctrl+drag on Windows or middle-drag pans a zoomed panel up to its edges, keeping zoom, rotation and fill. It does nothing where the panel already fits. Escape during the drag restores the framing.
+- [x] Holding `W`, `A`, `S` or `D` moves the view over a zoomed panel within the same edges, and a tap moves it a small step. It stops on release, Escape, a dialog or loss of focus. `R` straightens and recenters the faced panel at its usual size, keeping full width, or resets the overview.
 - [x] `F` fills the available workspace with the focused panel, defaulting to Viewer in overview. A second press restores the prior framing and zoom. `0` restores the fitted overview directly from any camera view.
 - [x] After 100 cycles through Files, Viewer, Changes and overview at a fixed window size, the panel edges return to their original screen positions within one pixel.
 

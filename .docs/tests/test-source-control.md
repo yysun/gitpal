@@ -2,7 +2,7 @@
 
 Use disposable Git repositories. `test/source.gd` covers these headless where possible.
 
-1. Edit a tracked file, stage it, edit it again, add a new file and delete another. Press 4. The first file is in both groups. Each half shows its own diff, and the new file its text. Leave with Escape: the panels are where they were and Changes lists files as before.
+1. Edit a tracked file, stage it, edit it again, add a new file and delete another. Press 5. The first file is in both groups. Each half shows its own diff, and the new file its text. Leave with Escape: the panels are where they were and Changes lists files as before.
 2. Press + on a file, − on it, then + on the Changes heading. Git status agrees after each. Double-click a +: only that file moves.
 3. Select an unstaged file and edit it from outside. The diff follows and keeps its position. Stage it: the diff says there are no unstaged changes.
 4. Type several lines including one that starts with `#` and the letters and digits that are viewer shortcuts, while a file is saved from outside. Press + on a file and Cmd/Ctrl+Enter at once. The commit has that message and that file, and HEAD moves in the graph.

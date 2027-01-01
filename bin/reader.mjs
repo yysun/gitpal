@@ -6,10 +6,10 @@ const explain = error => error.code === 'ENOENT' ? 'Missing file or folder' : er
 const attempt = read => { try { return read().text } catch (error) { return explain(error) } }
 
 // The Viewer may follow a file (path) while Source Control follows a diff (patch).
-function refresh({ root, git, path, patch }, opening = false) {
+function refresh({ root, git, path, kind, patch }, opening = false) {
   const result = inspect(root, git, opening)
   if (result.root !== root) return result
-  if (path) result.preview = attempt(() => detail({ root, action: 'file', path }))
+  if (path) result.preview = attempt(() => detail({ root, action: kind, path }, git))
   if (patch) result.patch = attempt(() => detail({ root, action: patch.side === 'file' ? 'file' : 'diff', ...patch }, git))
   return result
 }

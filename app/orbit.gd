@@ -181,8 +181,8 @@ func lift(i: int, from: Vector2, to: Vector2, order: Array):
 	if reduced:
 		surfaces[i].transform = carry
 
-# Trade places with the Viewer in the usual order, so clicks never scramble the sides.
-# Bringing the Viewer itself restores that order.
+# Trade places with the center panel in the usual order, so clicks never scramble the sides.
+# Bringing that panel itself restores that order.
 func bring(i: int):
 	if i != 1 and place[i] == 1:
 		return
@@ -231,9 +231,25 @@ func resolve(state: Dictionary) -> Vector4:
 	if i == OVERVIEW:
 		return Vector4(0, base(state)*state.zoom, 0, 0)
 	var scale_factor: float = base(state) * state.zoom
-	var overflow: Vector2 = (extent(i,state) - space()/scale_factor).max(Vector2.ZERO)
-	var shift: Vector2 = overflow * (state.anchor - Vector2(0.5,0.5))
+	var shift: Vector2 = overflow(state) * (state.anchor - Vector2(0.5,0.5))
 	return Vector4((1-seat(i,state))*ANGLE, scale_factor, shift.x, shift.y)
+
+# How much of the faced panel does not fit in the window.
+func overflow(state: Dictionary) -> Vector2:
+	return (extent(state.panel,state) - space()/(base(state)*state.zoom)).max(Vector2.ZERO)
+
+# Move a zoomed panel with the pointer, no further than its edges.
+func pan(state: Dictionary, from: Vector2, delta: Vector2) -> Dictionary:
+	var next := state.duplicate()
+	if state.panel == OVERVIEW:
+		return next
+	var hidden := overflow(state)
+	var anchor := from
+	for axis in 2:
+		if hidden[axis] > 0:
+			anchor[axis] = clampf(from[axis]-delta[axis]/(base(state)*state.zoom*hidden[axis]),0,1)
+	next.anchor = anchor
+	return next
 
 # A turn swings the camera around the point it faces, keeping its distance.
 func apply(p: Vector4, swing := Vector2.ZERO):

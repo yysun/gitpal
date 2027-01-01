@@ -278,6 +278,7 @@ func follow(request: Dictionary, text: String):
 		show_patch(text)
 
 func show_patch(text: String):
+	text = w.data.clean(text)
 	if patch.text == text:
 		return
 	var place := Vector2(patch.scroll_horizontal,patch.scroll_vertical)
@@ -287,7 +288,7 @@ func show_patch(text: String):
 		patch.syntax_highlighter = null
 	else:
 		if patch.syntax_highlighter == null:
-			patch.syntax_highlighter = w.panels[1].editor.syntax_highlighter.duplicate()
+			patch.syntax_highlighter = w.panels[1].colors.duplicate()
 		for i in patch.get_line_count():
 			var prefix := patch.get_line(i).left(1)
 			var tint := {"+":"123838", "-":"392331", "@":"0c304c"}
@@ -499,9 +500,10 @@ func take(event) -> bool:
 			else:
 				hide()
 			return true
-		if not command and not event.alt_pressed and not message.has_focus() and event.keycode >= KEY_0 and event.keycode <= KEY_4:
-			if event.keycode != KEY_4:
-				w.focus(event.keycode-KEY_1)
+		if not command and not event.alt_pressed and not message.has_focus() and event.keycode >= KEY_0 and event.keycode <= KEY_5:
+			if event.keycode != KEY_5:
+				hide()
+				w.key(event)
 			return true
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		# Before the list sees it, so pressing + does not take focus from the message.

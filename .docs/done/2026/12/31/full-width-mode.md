@@ -1,5 +1,7 @@
 # Full-width mode
 
+Back between opened files is superseded by [center-views](center-views.md). Viewer is now History or File.
+
 ## Summary
 
 A panel can take the full width of the window, mainly to read code and diffs. Built step by step with the user on 2026-12-31.

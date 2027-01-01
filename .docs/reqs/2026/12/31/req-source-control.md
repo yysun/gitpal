@@ -11,7 +11,7 @@ Decided by the user on 2026-12-31: grouped changes, diffs, stage, unstage and co
 ## Acceptance criteria
 
 View
-- [x] **4** or a header button opens Source Control over the window below the header. 0–3, the other view buttons, or Escape leave it with the panels as they were. Files, Viewer and Changes look and behave exactly as before. It is unavailable without an open repository.
+- [x] **5** or a header button opens Source Control over the window below the header. 0–4, the other view buttons, or Escape leave it with the panels as they were. Files, Viewer and Changes look and behave exactly as before. It is unavailable without an open repository.
 - [x] On the left are a message box, a Commit button with the branch it commits to always visible, and Merge Changes, Staged Changes and Changes with counts. Empty groups are absent, groups fold, and a file with staged and unstaged edits is in both. A row shows name, dimmed folder, + or −, and a status letter (M, A, D, T, U for untracked, ! for a conflict).
 - [x] Selecting a row by mouse or arrow keys shows its diff at the right: staged against HEAD, or unstaged against the index. A new file shows its text. The diff follows changes made anywhere and keeps its reading position.
 
@@ -40,3 +40,5 @@ Not included: discard, amend, push, pull, single hunks, stashes and branch opera
 Check after a week of use (2027-01-07): if commits are still made elsewhere, remove the write actions and keep the diffs.
 
 Supersedes "No Git writes" in [live-repositories](req-live-repositories.md) and [graph-deck](req-graph-deck.md). Changes README.md. No blocking questions.
+
+The key was 4 until the merge with [center-views](req-center-views.md), which uses 4 for the open file. The user moved Source Control to 5 on 2026-12-31.

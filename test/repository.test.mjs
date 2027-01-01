@@ -2,10 +2,11 @@
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { execFileSync, spawn } from 'node:child_process'
+import { execFile, execFileSync, spawn } from 'node:child_process'
+import { promisify } from 'node:util'
 import { once } from 'node:events'
 import { setTimeout as wait } from 'node:timers/promises'
-import { realpathSync, mkdtempSync, mkdirSync, rmSync, writeFileSync, symlinkSync, existsSync } from 'node:fs'
+import { realpathSync, mkdtempSync, mkdirSync, rmSync, writeFileSync, symlinkSync, existsSync, readFileSync, statSync, utimesSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { discover, initial, inspect, detail, findGit, watcherPath } from '../bin/repo.mjs'
@@ -33,7 +34,7 @@ test('literal paths, root changes, guarded previews and external diff isolation'
   const { root, other, git, path, run } = fixture(t)
   run('config', 'diff.external', 'touch sentinel')
   const snapshot = inspect(root)
-  const read = (action, name = path) => detail({ root, action, path: name, oid: snapshot.commits[0].oid }, git)
+  const read = (action, name = path) => detail({ root, action, path: name, oid: action === 'file' ? '' : snapshot.commits[0].oid }, git)
   assert.deepEqual(snapshot.working, [[path, '.M']])
   assert.deepEqual(read('changes').changes, [[path, 'A']])
   assert.match(read('diff').text, /\+original/)
@@ -47,6 +48,55 @@ test('literal paths, root changes, guarded previews and external diff isolation'
   writeFileSync(join(root, path), Buffer.alloc(8))
   assert.match(read('file').text, /Binary/)
   assert.throws(() => detail({ root, action: 'changes', oid: '--help' }, git))
+})
+
+test('text at a commit and diffs of the working tree', t => {
+  const { root, other, git, path, run } = fixture(t)
+  run('config', 'diff.external', 'touch sentinel')
+  // Nothing the repository configures may run.
+  for (const key of ['filter.x.clean', 'filter.x.smudge', 'diff.x.textconv']) run('config', key, 'touch sentinel')
+  const save = message => run('-c', 'user.name=Tester', '-c', 'user.email=test@example.org', '-c', 'commit.gpgsign=false', 'commit', '-m', message)
+  const first = inspect(root).commits[0].oid
+  const text = (name, oid) => detail({ root, action: 'file', path: name, oid }, git).text
+  const diff = (name = path) => detail({ root, action: 'diff', path: name, oid: '' }, git).text
+  assert.equal(text(path, first), 'original')
+  assert.equal(text('absent', first), 'This commit has no such file')
+  // Staged and unstaged edits show together.
+  writeFileSync(join(root, path), 'original\nstaged\n')
+  run('add', '.')
+  writeFileSync(join(root, path), 'original\nstaged\nlater\n')
+  assert.match(diff(), /\+staged\n\+later/)
+  assert.equal(existsSync(join(root, 'sentinel')), false)
+  // New files, tracked or not, are all additions.
+  for (const name of ['-new', 'added']) writeFileSync(join(root, name), 'one\ntwo\n')
+  run('add', 'added')
+  for (const name of ['-new', 'added']) assert.equal(diff(name), 'new file\n@@ -0,0 +1,2 @@\n+one\n+two')
+  writeFileSync(join(root, 'raw'), Buffer.alloc(8))
+  assert.match(diff('raw'), /^Binary/)
+  assert.throws(() => diff('../B/new.txt'))
+  writeFileSync(join(root, 'big'), 'x'.repeat(600 * 1024))
+  assert.match(diff('big'), /limit/)
+  run('add', '.')
+  save('Second')
+  const second = inspect(root).commits[0].oid
+  // Reading never writes the index, even when only a file's time has changed.
+  const index = join(root, '.git', 'index')
+  utimesSync(join(root, path), 1, 1)
+  const before = [readFileSync(index), statSync(index).mtimeMs]
+  assert.equal(diff(), 'No changes')
+  assert.deepEqual([readFileSync(index), statSync(index).mtimeMs], before)
+  writeFileSync(join(root, '.git', 'info', 'attributes'), '* filter=x diff=x\n')
+  writeFileSync(join(root, path), 'filtered\n')
+  assert.match(diff(), /\+filtered/)
+  assert.match(text(path, second), /later/)
+  assert.equal(existsSync(join(root, 'sentinel')), false)
+  assert.match(text('raw', second), /^Binary/)
+  assert.match(text('big', second), /limit/)
+  rmSync(join(root, path))
+  assert.match(diff(), /-original/)
+  assert.match(text(path, second), /later/)
+  // Before the first commit everything is new.
+  assert.equal(detail({ root: other, action: 'diff', path: 'new.txt' }, git).text, 'new file\n@@ -0,0 +1,1 @@\n+new')
 })
 
 test('history relates local branches and always includes HEAD', t => {
@@ -96,6 +146,32 @@ test('history relates local branches and always includes HEAD', t => {
   view = read()
   assert.equal(view.head, '')
   assert.equal(view.ids[0], tip, 'an orphan checkout keeps the other branches')
+})
+
+test('history labels other worktrees and lists detached ones', t => {
+  const { base, root, git, run } = fixture(t)
+  const initialCommit = String(run('rev-parse', 'HEAD')).trim()
+  const user = ['-c', 'user.name=T', '-c', 'user.email=t@example.org', '-c', 'commit.gpgsign=false']
+  const [feature, one, two, gone] = ['feature é', '1/A', '2/A', 'gone'].map(name => join(base, name))
+  run('worktree', 'add', '-q', '-b', 'feature', feature)
+  for (const dir of [one, two, gone]) run('worktree', 'add', '-q', '--detach', dir)
+  execFileSync(git, ['-C', one, ...user, 'commit', '-q', '--allow-empty', '-m', 'Detached work'], { windowsHide: true })
+  rmSync(gone, { recursive: true })
+  const names = (dir, subject) => inspect(dir, git).commits.find(c => c.subject === subject).refs
+    .filter(ref => ref.kind === 'worktree').map(ref => ref.name).sort()
+  assert.deepEqual(names(root, 'Detached work'), ['1/A'])
+  assert.deepEqual(names(root, 'Initial'), ['2/A', 'feature é'])
+  assert.deepEqual(names(feature, 'Initial'), ['2/A', root.split(/[\\/]/).slice(-2).join('/')].sort())
+  assert.equal(inspect(one, git).commits.find(c => c.subject === 'Detached work').refs.length, 0, 'the open worktree is HEAD')
+  const { head, trees } = inspect(root, git)
+  assert.equal(head, initialCommit)
+  const main = root.split(/[\\/]/).slice(-2).join('/')
+  const listed = trees => trees.map(tree => [tree.name, tree.detached, tree.current])
+  assert.deepEqual(listed(trees)[0], [main, false, true])
+  assert.deepEqual(trees.map(tree => [tree.name, tree.branch]).sort(), [['1/A', ''], ['2/A', ''], [main, 'main'], ['feature é', 'feature']].sort())
+  assert.deepEqual(listed(trees).sort(), [['1/A', true, false], ['2/A', true, false], [main, false, true], ['feature é', false, false]].sort())
+  assert.deepEqual(inspect(one, git).trees.map(tree => tree.name), trees.map(tree => tree.name), 'the order does not depend on the open one')
+  assert.deepEqual(inspect(one, git).trees.filter(tree => tree.current).map(tree => tree.name), ['1/A'])
 })
 
 test('empty repositories and shallow clones', t => {
@@ -156,14 +232,18 @@ if (process.env.GITPAL_TEST_ENGINE) test('Godot lane layout', () => {
     { encoding: 'utf8', timeout: 30000, windowsHide: true }), /PASS lanes/)
 })
 
-if (process.env.GITPAL_TEST_ENGINE) test('Godot live repositories', t => {
-  const { base, root, other, path, git } = fixture(t)
-  const config = join(base, 'launch.json')
-  const snapshot = { ...initial(base, git), git, watcher: watcherPath(), version: 'test', node: process.execPath,
-    helper: fileURLToPath(new URL('../bin/reader.mjs', import.meta.url)) }
-  writeFileSync(config, JSON.stringify({ snapshot, a: root, b: other, base, path }))
-  const output = execFileSync(process.env.GITPAL_TEST_ENGINE,
-    ['--headless', '--path', 'app', '--script', '../test/live.gd', '--', config],
-    { encoding: 'utf8', timeout: 60000, windowsHide: true })
-  assert.match(output, /PASS live repositories/)
+// Both mostly wait for file notifications, so they run side by side on their own repositories.
+if (process.env.GITPAL_TEST_ENGINE) test('Godot live repositories', { concurrency: true }, async t => {
+  const live = part => t.test(part, async t => {
+    const { base, root, other, path, git } = fixture(t)
+    const config = join(base, 'launch.json')
+    const snapshot = { ...initial(base, git), git, watcher: watcherPath(), version: 'test', node: process.execPath,
+      helper: fileURLToPath(new URL('../bin/reader.mjs', import.meta.url)) }
+    writeFileSync(config, JSON.stringify({ snapshot, a: root, b: other, base, path }))
+    const { stdout } = await promisify(execFile)(process.env.GITPAL_TEST_ENGINE,
+      ['--headless', '--path', 'app', '--script', '../test/live.gd', '--', config, part],
+      { encoding: 'utf8', timeout: 60000, windowsHide: true })
+    assert.match(stdout, /PASS live repositories/)
+  })
+  await Promise.all(['refresh', 'steps'].map(live))
 })

@@ -33,8 +33,7 @@ function repository(cwd, git) {
   env.GIT_OPTIONAL_LOCKS = '0'
   env.GIT_NO_LAZY_FETCH = '1'
   const options = ['--no-pager', '--literal-pathspecs', '-C', resolve(cwd), '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=' + dirname(git),
-    '-c', 'diff.autoRefreshIndex=false',
-    '-c', 'color.ui=false', '-c', 'core.quotePath=false']
+    '-c', 'diff.autoRefreshIndex=false', '-c', 'color.ui=false', '-c', 'core.quotePath=false']
   function run(...args) {
     return execFileSync(git, [...options, ...args], {
       cwd: dirname(git), env, windowsHide: true, encoding: 'utf8', stdio: 'pipe',
@@ -80,11 +79,32 @@ function childrenFirst(commits) {
   return [...placed]
 }
 
-// Recent commits of every local branch, always including HEAD's newest 100.
+// The worktrees of this repository in Git's order. Skip those whose folder was deleted.
+function worktrees(root, run) {
+  const trees = run('worktree', 'list', '--porcelain').split(/\n\n/).map(block => {
+    const lines = block.split('\n')
+    const value = key => lines.find(line => line.startsWith(key + ' '))?.slice(key.length + 1) ?? ''
+    return { path: value('worktree'), head: value('HEAD'), branch: value('branch').replace(/^refs\/heads\//, ''), detached: lines.includes('detached'), current: false,
+      gone: lines.some(line => /^prunable( |$)/.test(line)) }
+  })
+  const real = path => { try { return realpathSync.native(path) } catch { return path } }
+  // A submodule's main worktree is listed by its Git directory, so it can match no path.
+  const open = trees[Math.max(0, trees.findIndex(tree => real(tree.path) === root))]
+  Object.assign(open, { path: root, current: true })
+  // Tools often give every worktree the same folder name. Add the parent to those.
+  const name = (tree, parts = 1) => tree.path.split(/[\\/]/).slice(-parts).join('/')
+  const listed = trees.filter(tree => tree.current || (!tree.gone && tree.head))
+  return listed.map(({ gone, ...tree }) => ({ ...tree,
+    name: name(tree, listed.filter(t => name(t) === name(tree)).length > 1 ? 2 : 1) }))
+}
+
+// Recent commits of every local branch and worktree, always including HEAD's newest 100.
 // Before the first commit on a branch there is no HEAD to add.
-function recent(run, head) {
+function recent(run, head, trees) {
   const found = new Map()
-  for (const range of head ? [['-200', '--branches', head], ['-100', head]] : [['-200', '--branches']]) {
+  const tips = [...new Set(trees.filter(tree => tree.detached && !tree.current).map(tree => tree.head))]
+  const all = ['-200', '--ignore-missing', '--branches', ...tips]
+  for (const range of head ? [[...all, head], ['-100', head]] : [all]) {
     const log = run('log', ...range, '-z', '--no-show-signature', '--no-notes', '--decorate=full',
       '--no-patch', '--format=%H%x00%cs%x00%s%x00%an%x00%P%x00%D', '--').split('\0')
     for (let i = 0; i + 5 < log.length; i += 6) {
@@ -94,7 +114,8 @@ function recent(run, head) {
       // Git hides the parents where a shallow clone stops. Name one that is
       // never listed, so the commit does not look like the first.
       if (!known.length && refs.split(', ').includes('grafted')) known.push('shallow')
-      found.set(oid, { oid, date, subject, author, parents: known, refs: labels(refs) })
+      found.set(oid, { oid, date, subject, author, parents: known, refs: [...labels(refs),
+        ...trees.filter(tree => tree.head === oid && !tree.current).map(tree => ({ name: tree.name, kind: 'worktree' }))] })
     }
   }
   return childrenFirst([...found.values()])
@@ -119,13 +140,14 @@ export function inspect(cwd, git = findGit(undefined, cwd), opening = true) {
   const unborn = header.startsWith('## No commits yet on ') || header.startsWith('## Initial commit on ')
   const branch = header.replace(/^## (No commits yet on |Initial commit on )?/, '').split('...')[0]
   const head = unborn ? '' : run('rev-parse', '--verify', 'HEAD^{commit}')
-  const commits = recent(run, head)
+  const trees = worktrees(root, run)
+  const commits = recent(run, head, trees)
   const label = unborn ? branch + ' · unborn' :
     (branch === 'HEAD (no branch)' ? 'Detached HEAD' : branch) + ' · ' + head.slice(0, 10)
   const history = commits.map(c => c.oid.slice(0, 8) + '   ' + c.date + '   ' + c.subject + '   ·   ' + c.author).join('\n')
   const status = working.map(([path, code]) => code + '  ' + path).join('\n')
   const files = [...new Set(run('ls-files', '-z', '--cached', '--others', '--exclude-standard').split('\0').filter(Boolean))].sort()
-  const result = { root, label, head, ...progress(run), history, status, commits, working, files }
+  const result = { root, label, head, ...progress(run), history, status, commits, trees, working, files }
   if (opening) result.watchDirs = watchRoots(root, run)
   return result
 }
@@ -155,34 +177,67 @@ function watchRoots(root, run) {
 }
 
 const limit = 512 * 1024
+const tooLarge = 'File exceeds 512 KiB preview limit'
 
-function localText(root, path) {
+// Local text, or a note about why there is none.
+function local(root, path) {
   if (realpathSync.native(root) !== root) throw Error('Repository location changed. Reopen the repository.')
   let file = root
   for (const part of path.split('/')) {
     if (!part || part === '.' || part === '..' || /^\.git$/i.test(part) ||
         (process.platform === 'win32' && /[\\:]/.test(part))) throw Error('Invalid file path')
     file = join(file, part)
-    if (lstatSync(file).isSymbolicLink()) return 'Symbolic link · preview disabled'
+    if (lstatSync(file).isSymbolicLink()) return { note: 'Symbolic link · preview disabled' }
   }
   const stat = lstatSync(file)
-  if (!stat.isFile()) return 'Not a regular file'
-  if (stat.size > limit) return 'File exceeds 512 KiB preview limit'
+  if (!stat.isFile()) return { note: 'Not a regular file' }
+  if (stat.size > limit) return { note: tooLarge }
   const bytes = readFileSync(file)
-  return bytes.includes(0) ? 'Binary file' : bytes.toString('utf8')
+  return bytes.includes(0) ? { note: 'Binary file' } : { text: bytes.toString('utf8') }
 }
 
+const quiet = ['--no-ext-diff', '--no-textconv', '--no-renames', '--ignore-submodules=all']
+
+// Staged and unstaged edits together, against HEAD. A file that HEAD lacks is all additions.
+function localDiff(root, path, git) {
+  const { run } = repository(root, git)
+  let known = ''
+  try { known = run('ls-tree', '--name-only', 'HEAD', '--', path) } catch { /* no commits yet */ }
+  if (known) return run('diff', ...quiet, 'HEAD', '--', path) || 'No changes'
+  const { text, note } = local(root, path)
+  if (note) return note
+  const lines = text.split('\n')
+  if (lines.at(-1) === '') lines.pop()
+  return ['new file', `@@ -0,0 +1,${lines.length} @@`, ...lines.map(line => '+' + line)].join('\n')
+}
+
+function committedText(run, oid, path) {
+  const blob = oid + ':' + path
+  let size
+  try { size = Number(run('cat-file', '-s', blob)) } catch { return 'This commit has no such file' }
+  if (size > limit) return tooLarge
+  const text = run('cat-file', 'blob', blob)
+  return text.includes('\0') ? 'Binary file' : text
+}
+
+const shortPatch = text => text.length > limit ? 'Patch exceeds preview limit' : text
+
+// Without a commit, read the working tree.
 export function detail({ root, action, path, oid, side }, git) {
-  if (action === 'file') return { text: localText(root, path) }
+  // Source Control compares one half: HEAD to the index, or the index to the file.
   if (action === 'diff' && side) {
-    const text = repository(root, git).run('diff', ...(side === 'staged' ? ['--cached'] : []), '--no-ext-diff', '--no-textconv',
-      '--no-renames', '--ignore-submodules=all', '--', path)
-    return { text: text.length > limit ? 'Patch exceeds preview limit' : text || 'No ' + side + ' changes' }
+    const half = side === 'staged' ? ['--cached'] : []
+    return { text: shortPatch(repository(root, git).run('diff', ...half, ...quiet, '--', path)) || 'No ' + side + ' changes' }
   }
+  if (!oid && action === 'file') {
+    const { text, note } = local(root, path)
+    return { text: note ?? text }
+  }
+  if (!oid && action === 'diff') return { text: shortPatch(localDiff(root, path, git)) }
   if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(oid)) throw Error('Invalid revision')
   const { run } = repository(root, git)
-  const args = ['show', '--format=', '--no-show-signature', '--no-notes', '--no-ext-diff', '--no-textconv',
-    '--diff-merges=first-parent', '--root', '--no-renames', '--ignore-submodules=all']
+  if (action === 'file') return { text: committedText(run, oid, path) }
+  const args = ['show', '--format=', '--no-show-signature', '--no-notes', '--diff-merges=first-parent', '--root', ...quiet]
   if (action === 'changes') {
     const fields = run(...args, '--name-status', '-z', oid, '--').split('\0')
     const changes = []
@@ -190,8 +245,7 @@ export function detail({ root, action, path, oid, side }, git) {
     return { changes }
   }
   if (action !== 'diff') throw Error('Unknown action')
-  const text = run(...args, '--patch', oid, '--', path)
-  return { text: text.length > limit ? 'Patch exceeds preview limit' : text || 'No patch available' }
+  return { text: shortPatch(run(...args, '--patch', oid, '--', path)) || 'No patch available' }
 }
 
 export function initial(cwd, git) {
@@ -199,7 +253,7 @@ export function initial(cwd, git) {
   catch (error) {
     if (!/^fatal: not a git repository \(or /.test(error.cause?.stderr)) throw error
     return { root: realpathSync.native(cwd), chooser: true, label: 'Open a repository',
-      working: [], commits: [], files: [], history: '', status: '' }
+      working: [], commits: [], trees: [], files: [], history: '', status: '' }
   }
 }
 

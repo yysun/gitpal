@@ -106,7 +106,7 @@ func groups():
 
 # The list has no rows to press before it is drawn once.
 func show_view():
-	key(KEY_4,false,52)
+	key(KEY_5,false,53)
 	for i in 3:
 		await process_frame
 
@@ -149,7 +149,7 @@ func view():
 	await idle()
 	var before = [w.orbit.target.duplicate(),w.orbit.place.duplicate(),w.data.mode,w.data.codes.duplicate(),w.panels[2].rows.duplicate()]
 	await show_view()
-	check(s.visible and not w.source_button.flat and w.views.get_child(2).flat,"4 opens the view")
+	check(s.visible and w.source_button.text == "5  Source Control" and not w.source_button.flat and w.views.get_child(2).flat,"5 opens the view")
 	check(groups() == [[],["b.txt"],["b.txt","dir/new é [1].txt","gone.txt"]],"groups "+str(groups()))
 	check(item("conflicts") == null and item("staged").get_text(0) == "Staged Changes   1" and item("unstaged").get_text(0) == "Changes   3","headings")
 	check(["M","U","D"] == ["b.txt","dir/new é [1].txt","gone.txt"].map(func(p): return item("unstaged",p).get_text(3)),"letters")
@@ -184,16 +184,19 @@ func view():
 	check(not s.visible,"Escape leaves")
 	check([w.orbit.target,w.orbit.place,w.data.mode] == before.slice(0,3),"panels where they were")
 	check(w.panels[2].rows == w.data.changes() and w.data.codes["b.txt"] == "MM" and w.panels[2].rows is Array and "b.txt" in w.panels[2].rows,"Changes as before")
-	for i in 4:
-		key(KEY_4,false,52)
+	for i in 5:
+		key(KEY_5,false,53)
 		key(KEY_0+i,false,48+i)
-		check(not s.visible and w.orbit.target.panel == i-1,"digit leaves")
+		w.orbit.finish()
+		check(not s.visible and (w.data.mode == ("Graph" if i == 2 else "File") if i in [2,4] else w.orbit.target.panel == i-1),"digit leaves "+str(i))
 	for control in w.views.get_children():
-		key(KEY_4,false,52)
+		key(KEY_5,false,53)
 		press(control)
 		check(not s.visible,"header button leaves "+control.text)
+	# Opening the view lets go of a key that was moving a panel.
+	w.walking.append(KEY_W)
 	press(w.source_button)
-	check(s.visible,"header button opens")
+	check(s.visible and w.walking.is_empty(),"header button opens")
 	key(KEY_K,true)
 	check(w.dialog.visible,"search")
 	w.find_matches("gone")
@@ -300,6 +303,11 @@ func commit():
 	check(s.message.get_selected_text() == s.message.text,"select all")
 	s.message.deselect()
 	var head = w.snapshot.head
+	# The center can show a diff against HEAD, which a commit empties.
+	w.open("b.txt","Diff")
+	await until(func(): return w.data.lines.contains("+2") and not w.worker.is_started(),"diff in the center")
+	await show_view()
+	press(s.message)
 	# Commit right after +, from the list, with no wait in between.
 	key(KEY_ESCAPE)
 	check(s.visible and not s.message.has_focus(),"Escape leaves the box first")
@@ -311,6 +319,7 @@ func commit():
 	check(said() == "" and not s.blocked,"done "+said())
 	check(git(["log","-1","--format=%B"]) == "Titles! 012 f\n\n# kept" and git(["show","--name-only","--format="]) == "b.txt","commit")
 	check(s.message.text == "" and s.message.has_focus() and groups() == [[],[],["c","d","e"]],"cleared "+str(groups()))
+	await until(func(): return w.data.lines == "No changes","the center follows the commit "+w.data.lines)
 	check(w.snapshot.head != head and w.data.commits[w.data.head].subject == "Titles! 012 f","HEAD in the graph")
 	# A failing hook keeps the message.
 	hook("pre-commit","echo no luck today; exit 1")
@@ -488,9 +497,17 @@ func slow():
 	await choose("Close")
 	# Another repository opens after the write, and presses then act on it.
 	sign_of("unstaged","c.slow")
-	w.read_repo("inspect",config.b)
+	key(KEY_ESCAPE)
+	key(KEY_ESCAPE)
+	key(KEY_1)
+	w.zoom(1.22)
+	w.orbit.finish()
+	var framing = w.orbit.target.duplicate()
+	# As a worktree tab does, which keeps the framing.
+	w.read_tree(config.b)
 	check(w.snapshot.root == config.a and not w.dialog.visible,"waits")
 	await until(func(): return w.snapshot.root == config.b,"then opens")
+	check(w.orbit.target == framing,"same framing")
 	check("c.slow" in git(["diff","--cached","--name-only"]),"stage finished")
 	await show_view()
 	sign_of("unstaged","new.txt")
@@ -511,7 +528,7 @@ func slow():
 	sign_of("unstaged","d.slow")
 	key(KEY_ESCAPE)
 	key(KEY_1)
-	w.pending = {"action":"file"}
+	w.pending = {"action":"file", "ticket":w.data.request(w.data.entry("b.txt","File"))}
 	w.worker.start(func():
 		OS.delay_msec(2500)
 		return {"text":"read"})
@@ -525,7 +542,7 @@ func many():
 	await idle()
 	check(w.data.working == 20000,"listed")
 	var start = Time.get_ticks_usec()
-	key(KEY_4)
+	key(KEY_5)
 	var opening = (Time.get_ticks_usec()-start)/1000
 	press(s.message)
 	s.list.scroll_to_item(item("unstaged","file10000"))
@@ -550,7 +567,7 @@ func run():
 	w.snapshot = config.snapshot
 	root.add_child(w)
 	await process_frame
-	key(KEY_4)
+	key(KEY_5)
 	check(not s.visible and w.source_button.disabled,"no repository yet")
 	w.read_repo("inspect",config.a)
 	await idle()

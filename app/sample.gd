@@ -10,16 +10,24 @@ const SUBJECTS = ["Keep the selected commit in view", "Polish the worktree switc
 	"Refresh the alpine theme", "Group files by folder", "Handle empty branches", "Update documentation"]
 const AUTHORS = ["A. Chen", "S. Park", "M. Rivera", "Y. Sun"]
 const Lanes = preload("res://lanes.gd")
-const KINDS := {"branch":"", "remote":"", "tag":"tag: "}
+const KINDS := {"branch":"", "remote":"", "tag":"tag: ", "worktree":"worktree: "}
 var live := false
 var chooser := false
 var working := 0
 var graph := {"rows":[], "lanes":1}
+var ours := {} # the listed commits that HEAD contains, by id
 var commits := []
+var trees := []
 var paths := []
 var codes := {}
 var branch := ""
 var pinned_oid := ""
+var local := [] # the paths that differ in the working tree, whichever commit is selected
+# The open file or diff. It stays open while the graph shows, and remembers its own
+# commit and the list it came from, because the selection can move on.
+var content := {}
+var reading := false
+var wanted := {} # what the last request asked for
 
 func _init():
 	relayout()
@@ -27,6 +35,18 @@ func _init():
 func relayout():
 	if live:
 		graph = Lanes.layout(commits,commits[head].oid if head >= 0 else "")
+		ours.clear()
+		var at := {}
+		for i in commits.size():
+			at[commits[i].oid] = i
+		var next := [head] if head >= 0 else []
+		while not next.is_empty():
+			var i: int = next.pop_back()
+			if not ours.has(i):
+				ours[i] = true
+				for parent in commits[i].parents:
+					if at.has(parent):
+						next.append(at[parent])
 		return
 	# Every twelfth sample row merges a one-commit branch.
 	var listed := []
@@ -49,6 +69,50 @@ func oid(id: int) -> String:
 func labels(id: int) -> Array:
 	return commits[id].refs if live and id >= 0 else []
 
+# Without a HEAD there is nothing to tell apart.
+func in_head(id: int) -> bool:
+	return not live or head < 0 or ours.has(id)
+
+# A worktree goes by its branch, which is also what the graph calls it.
+func tree_title(tree: Dictionary) -> String:
+	var held: String = tree.get("branch","")
+	return held if held != "" else tree.name
+
+# What a commit is labeled with. One branch gets one label, which also tells whether it is
+# open here or in another worktree and which remotes have it at this commit.
+func badges(id: int) -> Array:
+	var refs := labels(id)
+	var locals := refs.filter(func(ref): return ref.kind == "branch").map(func(ref): return ref.name)
+	var here := []
+	var result := []
+	# Branches come before tags, whatever order Git names them in.
+	for ref in KINDS.keys().reduce(func(found,kind): return found+refs.filter(func(r): return r.kind == kind),[]):
+		var badge := {"name":ref.name, "kind":ref.kind, "current":false, "tree":ref.kind == "worktree", "remotes":[]}
+		match ref.kind:
+			"branch":
+				# Git can be forced to open a branch in two worktrees.
+				var holders := trees.filter(func(t): return t.get("branch","") == ref.name)
+				badge.tree = not holders.is_empty()
+				badge.current = holders.any(func(t): return t.current)
+				badge.remotes = refs.filter(func(r): return r.kind == "remote" and after_remote(r.name) == ref.name).map(func(r): return r.name.get_slice("/",0))
+			"remote":
+				if after_remote(ref.name) in locals:
+					continue
+			"worktree":
+				# The branch label already stands for a worktree that has one.
+				if not trees.any(func(t): return t.name == ref.name and t.get("branch","") == ""):
+					continue
+		if badge.current:
+			here.append(badge)
+		else:
+			result.append(badge)
+	if id == head and here.is_empty():
+		here.append({"name":"HEAD", "kind":"branch", "current":true, "tree":true, "remotes":[]})
+	return here+result
+
+func after_remote(ref: String) -> String:
+	return ref.substr(ref.find("/")+1)
+
 func search_text(id: int) -> String:
 	var names := labels(id).map(func(ref): return KINDS[ref.kind]+ref.name)
 	if live and id >= 0 and id == head:
@@ -57,15 +121,25 @@ func search_text(id: int) -> String:
 
 func attach(snapshot):
 	live = true
+	close()
 	select(-1)
 	update_repo(snapshot)
 
 func update_repo(snapshot):
 	commits = snapshot.commits
+	trees = snapshot.get("trees",[])
 	paths = snapshot.files
 	branch = snapshot.label
 	chooser = snapshot.get("chooser",false)
-	working = snapshot.working.size()
+	# Status lists a file twice when it left the index but not the folder. Changes shows it once.
+	var unique := {}
+	for pair in snapshot.working:
+		unique[pair[0]] = true
+	local = unique.keys()
+	working = local.size()
+	# The last list that held the open file tells what comes next once it is gone.
+	if content.get("listed",false) and content.source == "" and file in local:
+		content.files = local
 	head = commits.find_custom(func(c): return c.oid == snapshot.get("head",""))
 	relayout()
 	if pinned_oid.is_empty():
@@ -87,8 +161,10 @@ func end_id():
 var tree := 0
 var head := 0
 var revision := 0
-var file := ""
-var mode := "Graph"
+var file: String:
+	get: return content.get("file","")
+var mode: String:
+	get: return content.kind if reading else "Graph"
 var missing := ""
 var generation := 0
 var lines := ""
@@ -96,7 +172,7 @@ var lines := ""
 func subject(id: int) -> String:
 	if live:
 		if id < 0:
-			return "%d changed" % working if working else "Clean"
+			return "%d uncommitted file%s" % [working,"" if working == 1 else "s"] if working else "No uncommitted changes"
 		return commits[id].subject
 	if id < 0:
 		return "Refresh workspace #%d" % -id
@@ -131,9 +207,7 @@ func switch_tree():
 	head = 0
 	revision = 0
 	missing = ""
-	file = ""
-	mode = "Graph"
-	lines = ""
+	close()
 	relayout()
 
 func select(id: int):
@@ -141,19 +215,71 @@ func select(id: int):
 	if live and id < commits.size():
 		pinned_oid = "" if id < 0 else commits[id].oid
 	revision = id
-	mode = "Graph"
-	file = ""
+	reading = false
 
-func request(path: String, tab: String) -> int:
+func close():
 	generation += 1
-	file = path
-	mode = tab
-	lines = "Loading…"
+	content = {}
+	reading = false
+	lines = ""
+
+# The selected commit, empty for the working tree. Rows shift, so never keep one.
+func selected() -> String:
+	return pinned_oid if live else str(revision)
+
+func entry(path: String, kind: String, listed := false) -> Dictionary:
+	# From Files it is the local file. From Changes it belongs to the commit listed there.
+	var pinned := listed or kind == "Diff"
+	return {"file":path, "kind":kind, "source":selected() if pinned else "", "label":hash_for(revision) if pinned else "Working tree",
+		"listed":listed, "files":changes() if listed else [], "failed":false}
+
+func request(item: Dictionary) -> int:
+	generation += 1
+	wanted = item
 	return generation
 
-func receive(ticket: int, body: String):
+# Name and text change together, so an old diff never shows under a new name.
+func receive(ticket: int, body: String, failed := false):
 	if ticket == generation:
-		lines = body
+		content = wanted
+		content.failed = failed and content.source != ""
+		reading = true
+		lines = clean(body)
+
+# The editor drops carriage returns. Drop them first, or its text never equals this one.
+func clean(body: String) -> String:
+	return body.replace("\r","")
+
+func holds(item: Dictionary) -> bool:
+	return not content.is_empty() and not content.failed and ["file","kind","source"].all(func(k): return content[k] == item[k])
+
+# What previous and next walk: a commit's files as opened, or the working tree's as they are now.
+func listing() -> Array:
+	return local if live and content.source == "" else content.files
+
+# The closest file before or after the open one that is still listed.
+func beside(way: int) -> String:
+	if not content.get("listed",false):
+		return ""
+	var now := listing()
+	var i := now.find(file)
+	if i >= 0:
+		i += way
+	else:
+		# It has left the list. Its place is after the closest file before it that is still there.
+		var earlier: Array = content.files.slice(0,content.files.find(file)).filter(func(path): return path in now)
+		i = now.find(earlier.back()) if not earlier.is_empty() else -1
+		if way > 0:
+			i += 1
+	return now[i] if i >= 0 and i < now.size() else ""
+
+# The same file as full text or as a diff. An unchanged local file has no diff.
+func has_other() -> bool:
+	return content.kind == "Diff" or content.source != "" or file in local
+
+# Changes lists the same commit that the open file was picked from.
+func follows() -> bool:
+	return content.get("listed",false) and content.source == selected()
 
 func remove_local():
 	if mode == "File":
@@ -162,17 +288,17 @@ func remove_local():
 		lines = "Missing file · " + file
 
 func sample() -> String:
-	if mode == "File" and file == missing:
-		return "Missing file · " + file
+	if wanted.kind == "File" and wanted.file == missing:
+		return "Missing file · " + missing
 	var body := PackedStringArray()
 	for i in 24:
-		if mode == "Diff":
-			body.append("@@ -%d,3 +%d,3 @@  %s   %s" % [i*3+1, i*3+1, file, hash_for(revision)])
+		if wanted.kind == "Diff":
+			body.append("@@ -%d,3 +%d,3 @@  %s   %s" % [i*3+1, i*3+1, wanted.file, wanted.label])
 			body.append("  func show_row_%d():" % i)
 			body.append("-     scroll_to(0)")
 			body.append("+     scroll_to(selected_row + %d)" % i)
 		else:
-			body.append("# %s  /  section %d" % [file, i+1])
+			body.append("# %s  /  section %d" % [wanted.file, i+1])
 			body.append("func show_row_%d():" % i)
 			body.append("    scroll_to(selected_row + %d)" % i)
 		body.append("")
