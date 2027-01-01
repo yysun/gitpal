@@ -352,8 +352,7 @@ func commit():
 		await choose("Close")
 		await until(func(): return not file in s.found.staged,"the list catches up")
 	DirAccess.remove_absolute(config.a.path_join(".git/hooks/post-commit"))
-	press(s.message)
-	key(KEY_A,true)
+	s.message.text = ""
 	# Nothing staged: decline, then accept, then accept too late.
 	press(s.message)
 	type("All")
