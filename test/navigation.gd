@@ -830,18 +830,16 @@ func swaps():
 	click(at(1,140,26),true)
 	check(o.stable.panel==-1,"double click again goes back")
 
-# A press with Cmd on macOS or Ctrl elsewhere.
-func command(pos, down := true):
+# Send either modifier independently of the test platform.
+func command(pos, down := true, meta := false):
 	var e = InputEventMouseButton.new()
 	e.position = pos
 	e.global_position = pos
 	e.button_index = 1
 	e.pressed = down
 	e.button_mask = 1 if down else 0
-	if OS.get_name() == "macOS":
-		e.meta_pressed = true
-	else:
-		e.ctrl_pressed = true
+	e.meta_pressed = meta
+	e.ctrl_pressed = not meta
 	root.push_input(e,true)
 
 # Runs with and without animation. Panning moves a zoomed panel and nothing else.
@@ -850,6 +848,21 @@ func pans():
 	for content in [false,true]:
 		if content:
 			w.open("README.md","File")
+		w.focus(1)
+		rest()
+		w.zoom(2.0,o.center())
+		rest()
+		var mode = "File" if content else "Graph"
+		var point = o.shown(1)/2
+		var selection = [d.revision,d.file,w.panels[1].offset,w.panels[1].editor.scroll_vertical]
+		for step in [[KEY_A,Vector2.LEFT],[KEY_W,Vector2.UP],[KEY_S,Vector2.DOWN],[KEY_D,Vector2.RIGHT]]:
+			var start = o.screen(1,point)
+			key(step[0])
+			release(step[0])
+			frames(90)
+			var movement = start-o.screen(1,point)
+			check(movement.distance_to(step[1]*w.STEP) < 0.1,mode+" pan "+OS.get_keycode_string(step[0])+" "+str(movement))
+			check(o.stable.panel == 1 and o.stable.zoom == 2 and d.mode == mode and selection == [d.revision,d.file,w.panels[1].offset,w.panels[1].editor.scroll_vertical],"zoom, content and scroll stay in "+mode)
 		for state in [o.view(1,2),o.view(1,2,Vector2(0.5,0.5),true),o.view(0,2.4)]:
 			for swing in [Vector2.ZERO,Vector2(0.15,0.05)]:
 				for button in [1,3]:
@@ -858,7 +871,7 @@ func pans():
 					rest()
 					var spot = o.pixel(state.panel,middle)
 					var chosen = [d.revision,d.mode,d.file,o.place.duplicate()]
-					# Files is narrow enough to fit across, so it only moves up and down.
+					# Files fits across, so horizontal movement uses the scene offset.
 					var across = 1.0 if state.panel == 1 else 0.0
 					var end = Vector2(0.5-across/2,0)
 					check((o.overflow(state).x > 0) == (across > 0) and o.overflow(state).y > 0,"what is hidden")
@@ -870,7 +883,7 @@ func pans():
 						mouse(middle,button)
 					move(middle+by,mask)
 					rest()
-					check(at(state.panel,spot.x,spot.y).distance_to(middle+by*Vector2(across,1)) < (1.0 if swing == Vector2.ZERO else 12.0),"the panel follows the pointer")
+					check(at(state.panel,spot.x,spot.y).distance_to(middle+by) < (1.0 if swing == Vector2.ZERO else 12.0),"the panel follows the pointer")
 					# The key no longer matters once the drag has begun. The edge stops it.
 					move(middle+Vector2(5000,5000),mask)
 					rest()
@@ -903,17 +916,30 @@ func pans():
 		w.focus(1)
 		rest()
 		framed(1)
-		# What already fits does not move.
-		for i in [1,-1]:
+		# Dragging left and down matches D then W, even without zoom.
+		for i in [1,2,-1]:
 			w.focus(i)
 			rest()
-			var still = o.pose
-			mouse(middle,3)
-			move(middle+Vector2(200,100),4)
+			if i == 2:
+				key(KEY_F)
+				rest()
+			var by = Vector2(-w.STEP,w.STEP)
+			for code in [KEY_D,KEY_W]:
+				key(code)
+				release(code)
+			frames(90)
+			var keyboard = o.pose
+			for meta in [false,true]:
+				key(KEY_R)
+				rest()
+				command(middle,true,meta)
+				move(middle+by/2)
+				move(middle+by)
+				command(middle+by,false,meta)
+				rest()
+				check(o.pose.is_equal_approx(keyboard) and o.turn == Vector2.ZERO,("Cmd" if meta else "Ctrl")+" drag matches keyboard pan "+str(i))
+			key(KEY_R)
 			rest()
-			mouse(middle+Vector2(200,100),3,false)
-			rest()
-			check(o.pose == still,"nothing to pan")
 		# Without a drag, the key changes nothing about a click.
 		var chosen = d.revision
 		command(row(1,200,5))
@@ -1054,6 +1080,18 @@ func walks():
 		key(KEY_R)
 		rest()
 		check(o.stable == o.view(i),"R recenters "+str(i+1))
+	# F opens the center from overview or expands the selected panel.
+	for i in [1,0]:
+		if i == 0:
+			key(KEY_1)
+		key(KEY_F)
+		for step in [[KEY_A,-1],[KEY_D,0],[KEY_D,1]]:
+			key(step[0])
+			release(step[0])
+			frames(90)
+			check(o.stable.fill and o.stable.panel == i and is_equal_approx(o.pose.z*o.pose.y,step[1]*w.STEP),"full-width pan on panel "+str(i+1)+" to step "+str(step[1]))
+		key(KEY_F)
+		rest()
 	o.go(o.view(-1,0.8))
 	rest()
 	key(KEY_R)

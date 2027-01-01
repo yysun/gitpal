@@ -133,7 +133,7 @@ func button(parent, title, action) -> Button:
 	parent.add_child(b)
 	return b
 
-# Move the view over a zoomed panel while W, A, S or D is down.
+# Move the view while W, A, S or D is down.
 func walk(distance: float, way := Vector2.ZERO):
 	if dialog.visible:
 		walking.clear()
@@ -150,8 +150,8 @@ func walk(distance: float, way := Vector2.ZERO):
 	if way == Vector2.ZERO:
 		for code in walking:
 			way += WALK[code]
-	var next := orbit.pan(orbit.target,orbit.target.anchor,-way.normalized()*distance)
-	if next.anchor != orbit.target.anchor:
+	var next := orbit.pan(orbit.target,way.normalized()*distance)
+	if next != orbit.target:
 		walked = true
 		orbit.held = true
 		orbit.steer(next)
@@ -1166,7 +1166,7 @@ func _input(event):
 			expand(facing)
 		return
 	var kind := "turn"
-	if button_id == MOUSE_BUTTON_MIDDLE or button_id == MOUSE_BUTTON_LEFT and event.is_command_or_control_pressed():
+	if button_id == MOUSE_BUTTON_MIDDLE or button_id == MOUSE_BUTTON_LEFT and (event.ctrl_pressed or event.meta_pressed):
 		kind = "pan"
 	elif button_id == MOUSE_BUTTON_LEFT and i >= 0:
 		if editing:
@@ -1179,7 +1179,7 @@ func _input(event):
 		else:
 			kind = "click"
 	gesture = {"kind":kind,"origin":pos,"panel":i,"local":p,"last":p,"button":button_id,
-		"turn":orbit.target.turn,"anchor":orbit.target.anchor,"double":event.double_click,"moved":false,"interrupted":kind not in ["turn","pan"] and orbit.travelling()}
+		"turn":orbit.target.turn,"view":orbit.target,"double":event.double_click,"moved":false,"interrupted":kind not in ["turn","pan"] and orbit.travelling()}
 	if gesture.interrupted:
 		orbit.moving = false
 
@@ -1207,7 +1207,7 @@ func drag(event):
 		elif g.kind == "pan" and g.moved:
 			Input.set_default_cursor_shape(Input.CURSOR_MOVE)
 			orbit.held = true
-			orbit.steer(orbit.pan(orbit.target,g.anchor,delta))
+			orbit.steer(orbit.pan(g.view,-delta))
 		elif g.kind == "swap":
 			orbit.lift(i,g.origin,event.position,g.order)
 		elif g.kind == "scroll":

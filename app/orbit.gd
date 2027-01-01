@@ -41,7 +41,7 @@ var moving := false
 var reduced := false
 
 func view(panel: int, zoom := 1.0, anchor := Vector2(0.5,0.5), fill := false) -> Dictionary:
-	return {"panel":panel, "zoom":zoom, "anchor":anchor, "fill":fill, "turn":Vector2.ZERO}
+	return {"panel":panel, "zoom":zoom, "anchor":anchor, "fill":fill, "turn":Vector2.ZERO, "offset":Vector2.ZERO}
 
 func _ready():
 	add_child(camera)
@@ -228,27 +228,28 @@ func base(state: Dictionary) -> float:
 # Pose components are panel angle in steps, pixels per unit and local offset.
 func resolve(state: Dictionary) -> Vector4:
 	var i: int = state.panel
-	if i == OVERVIEW:
-		return Vector4(0, base(state)*state.zoom, 0, 0)
 	var scale_factor: float = base(state) * state.zoom
-	var shift: Vector2 = overflow(state) * (state.anchor - Vector2(0.5,0.5))
-	return Vector4((1-seat(i,state))*ANGLE, scale_factor, shift.x, shift.y)
+	var angle := 0.0 if i == OVERVIEW else (1-seat(i,state))*ANGLE
+	var shift: Vector2 = overflow(state) * (state.anchor - Vector2(0.5,0.5)) + state.offset/scale_factor
+	return Vector4(angle, scale_factor, shift.x, shift.y)
 
 # How much of the faced panel does not fit in the window.
 func overflow(state: Dictionary) -> Vector2:
+	if state.panel == OVERVIEW:
+		return Vector2.ZERO
 	return (extent(state.panel,state) - space()/(base(state)*state.zoom)).max(Vector2.ZERO)
 
-# Move a zoomed panel with the pointer, no further than its edges.
-func pan(state: Dictionary, from: Vector2, delta: Vector2) -> Dictionary:
+# Move the camera by a distance in screen pixels.
+func pan(state: Dictionary, delta: Vector2) -> Dictionary:
 	var next := state.duplicate()
-	if state.panel == OVERVIEW:
-		return next
 	var hidden := overflow(state)
-	var anchor := from
 	for axis in 2:
 		if hidden[axis] > 0:
-			anchor[axis] = clampf(from[axis]-delta[axis]/(base(state)*state.zoom*hidden[axis]),0,1)
-	next.anchor = anchor
+			next.anchor[axis] = clampf(state.anchor[axis]+delta[axis]/(base(state)*state.zoom*hidden[axis]),0,1)
+		else:
+			# On a fitted axis keep the scene center within the window.
+			var limit := space()[axis]/2
+			next.offset[axis] = clampf(state.offset[axis]+delta[axis],-limit,limit)
 	return next
 
 # A turn swings the camera around the point it faces, keeping its distance.

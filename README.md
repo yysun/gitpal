@@ -54,8 +54,8 @@ Everywhere else GitPal skips submodule changes, disables clean filters (so some 
 - Press [ and ] for the previous and next file of the list in Changes that the open one came from. They stop at the ends.
 - Double-click a header or press F to give that panel the full width of the window, and again to go back. Rotate the view to see the other two. Opening a file, a diff or a search result keeps the full width. Selecting a commit there opens its changes, and Back returns list by list. Press the number of another panel or an arrow key to face it with its neighbors beside it, and 0 for overview.
 - Scroll inside a panel. Use Alt+wheel, pinch, the background wheel or the zoom buttons to change framing.
-- When a zoomed panel is larger than the window, hold Cmd (Ctrl on Windows) and drag, or drag with the middle button, to pan it. It stops at the edges of the panel. Zoom and rotation stay, and a rotation turns around the spot you panned to. Escape during the drag puts it back.
-- Hold W, A, S or D to move the view up, left, down or right over a zoomed panel, or tap for a small step. You can rotate with the mouse at the same time. Press R to straighten the panel you are facing and return it to its usual size, or to reset the overview.
+- Ctrl-drag, Cmd-drag, or middle-drag to pan in the overview or on any panel. Drag left to look right, just like pressing D. Zoom and rotation stay. Press Escape during a drag to undo it.
+- Hold W, A, S or D to pan up, left, down or right in the overview or on any panel, even before zooming. Tap for a small step. You can rotate with the mouse at the same time. Press R to recenter and straighten the view at its usual size.
 - Select a commit, then a changed file for its diff. Back or Alt+Left returns to History. Ctrl+K (Cmd+K on Mac) searches commits and files. Escape dismisses a dialog, cancels movement, leaves fill or returns to overview, one step at a time.
 - Use **•••** for reduced motion and the text snapshot of history and status.
 
