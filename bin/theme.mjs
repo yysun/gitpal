@@ -44,35 +44,41 @@ function object(value) {
   return value && typeof value === 'object' && !Array.isArray(value)
 }
 
-export function readTheme(path) {
+// Both manifests and palettes have a per-file limit and can share a scan budget.
+export function readJson(file, budget, limit = 2 * 1024 * 1024) {
+  if (!lstatSync(file).isFile()) throw Error('Choose regular theme files without links.')
+  const fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+  try {
+    const stat = fstatSync(fd)
+    if (!stat.isFile() || stat.size > limit || stat.size > budget.remaining) {
+      throw Error('Choose theme files totaling at most 2 MiB.')
+    }
+    budget.remaining -= stat.size
+    const bytes = Buffer.alloc(stat.size)
+    let offset = 0
+    while (offset < bytes.length) {
+      const count = readSync(fd, bytes, offset, bytes.length-offset)
+      if (!count) throw Error('Theme changed while reading. Try again.')
+      offset += count
+    }
+    try { return parseTheme(bytes) }
+    catch { throw Error('Invalid UTF-8 JSON or JSONC in ' + basename(file)) }
+  } finally { closeSync(fd) }
+}
+
+export function readTheme(path, budget = { remaining: 2 * 1024 * 1024 }) {
   if (typeof path !== 'string' || !isAbsolute(path) || /^[\\/]{2}/.test(path) ||
       (process.platform === 'win32' && !/^[a-z]:[\\/][^:]*$/i.test(path))) {
     throw Error('Choose a local theme file.')
   }
   const seen = new Set()
-  let remaining = 2 * 1024 * 1024
+  const initial = budget.remaining
   function load(file) {
     if (!/\.jsonc?$/i.test(file)) throw Error('Choose a .json or .jsonc theme.')
     if (seen.has(file)) throw Error('Circular theme include.')
     if (seen.size >= 8) throw Error('A theme can include at most 8 files in total.')
     seen.add(file)
-    if (!lstatSync(file).isFile()) throw Error('Choose regular theme files without links.')
-    const fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
-    let theme
-    try {
-      const stat = fstatSync(fd)
-      if (!stat.isFile() || stat.size > remaining) throw Error('Choose theme files totaling at most 2 MiB.')
-      remaining -= stat.size
-      const bytes = Buffer.alloc(stat.size)
-      let offset = 0
-      while (offset < bytes.length) {
-        const count = readSync(fd, bytes, offset, bytes.length-offset)
-        if (!count) throw Error('Theme changed while reading. Try again.')
-        offset += count
-      }
-      try { theme = parseTheme(bytes) }
-      catch { throw Error('Invalid UTF-8 JSON or JSONC in ' + basename(file)) }
-    } finally { closeSync(fd) }
+    const theme = readJson(file, budget, 2 * 1024 * 1024 - (initial - budget.remaining))
     if (!object(theme) || ('colors' in theme && !object(theme.colors))) {
       throw Error('Choose a VS Code theme with a colors object.')
     }
