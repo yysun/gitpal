@@ -353,6 +353,7 @@ func remote_actions():
 	# A branch without a commit in its log counts as new, not finished.
 	git(["branch","done"])
 	git(["update-ref","-m","commit: Work","refs/heads/done","HEAD~1"])
+	git(["push","-u","origin","done"])
 	git(["worktree","add",linked,"done"])
 	await until(func(): return not w.reminders.is_empty(),"merged worktree appears")
 	check(w.quick_actions.get_child(0).text == "Remove finished","worktree shortcut")
@@ -372,8 +373,12 @@ func remote_actions():
 	w.options.get_child(-1).get_child(0).pressed.emit()
 	check(DirAccess.dir_exists_absolute(linked),"cancel keeps worktree")
 	w.quick_actions.get_child(0).pressed.emit()
+	var also = w.options.get_child(-2)
+	check(also is CheckBox and not also.button_pressed and also.text == "Also delete done on origin","remote branch stays by default")
+	also.button_pressed = true
 	w.options.get_child(-1).get_child(-1).pressed.emit()
 	await until(func(): return not w.source.busy(),"cleanup completes")
+	check(OS.execute(config.snapshot.git,["-C",remote,"rev-parse","--verify","--quiet","refs/heads/done"]) != 0,"remote branch deleted")
 	check(not w.dialog.visible and w.reminders.is_empty() and not w.snapshot.branches.has("done"),"cleanup refresh")
 	git(["branch","incoming"])
 	git(["switch","incoming"])

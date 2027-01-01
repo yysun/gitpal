@@ -71,6 +71,17 @@ export function reminders(repo, run, branch, tips, base, prunable, edited) {
     try { return /^(commit|cherry-pick|revert|am)\b/m.test(run('reflog', 'show', '--format=%gs', 'refs/heads/' + name, '--')) }
     catch { return false }
   }
+  // The branch's own copy on a remote, if the remote's base already has all of it.
+  // A new branch often tracks the base itself, so the names must match.
+  const copy = (name, tip) => {
+    if (tip.gone || !tip.upstream.startsWith('refs/remotes/') || tip.ref !== 'refs/heads/' + name) return null
+    const landed = trunk.remote === tip.remote && trunk.upstream ? trunk.upstream : 'refs/remotes/' + tip.remote + '/' + base
+    if (landed === tip.upstream) return null
+    try {
+      run('merge-base', '--is-ancestor', tip.upstream, landed)
+      return { name: tip.remote, ref: tip.ref, oid: run('rev-parse', '--verify', tip.upstream) }
+    } catch { return null }
+  }
   // Git detaches a worktree during a rebase, but its branch is still in use.
   const holders = new Map(trees.map(tree => [tree.branch || tree.rebasing, tree]))
   for (const tree of trees) {
@@ -86,7 +97,7 @@ export function reminders(repo, run, branch, tips, base, prunable, edited) {
     if (tree?.linked && !tree.current && !tree.locked && !tree.detached && name !== base && merged.has(name) && tip.oid !== trunk.oid &&
         worked(name) && !edited(tree.path)) {
       items.push({ kind: 'mergedTree', title: name + ' is merged into ' + base, detail: tree.path,
-        action: 'Remove', path: tree.path, head: tip.oid, branch: name, base })
+        action: 'Remove', path: tree.path, head: tip.oid, branch: name, base, remote: copy(name, tip) })
     } else if (tip.gone) {
       if (name !== base && merged.has(name)) review('gone', name + ' is merged and its upstream is gone',
         tree ? 'A worktree still has this branch checked out.' : 'The local branch is safe to delete.')

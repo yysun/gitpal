@@ -460,8 +460,16 @@ func act_on_reminder(item):
 		"History": head()
 		"Open": read_tree(item.path)
 		"Remove":
-			source.ask("%s\n\nThis also deletes local branch %s. GitPal will check that the worktree is clean and the branch is still merged into %s. Remote branches are unaffected." % [item.path,item.branch,item.base],
-				source.remove_worktree.bind(item),"Remove","Remove this worktree?")
+			var text := "%s\n\nThis also deletes local branch %s. GitPal will check that the worktree is clean and the branch is still merged into %s." % [item.path,item.branch,item.base]
+			var choice := {"alsoRemote":false}
+			var also: CheckBox = null
+			if item.get("remote") == null:
+				text += " Remote branches are unaffected."
+			else:
+				also = CheckBox.new()
+				also.text = "Also delete %s on %s" % [item.branch,item.remote.name]
+				also.toggled.connect(func(on): choice.alsoRemote = on)
+			source.ask(text,func(): source.remove_worktree(item.merged(choice)),"Remove","Remove this worktree?",also)
 		"Push","Pull","Sync…":
 			if data.remote_action == item.action:
 				remote_action()
