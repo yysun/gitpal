@@ -411,11 +411,21 @@ func draw_steps():
 func draw_picker(which: int, text: String, color: Color, counts := ""):
 	var rect := picker_rect(which)
 	var x := rect.position.x
-	box(rect,Color(color,0.23 if over == which else 0.10))
+	var field := StyleBoxFlat.new()
+	field.shadow_color = Color("020e1e99")
+	field.shadow_size = 2
+	field.shadow_offset = Vector2(0,1)
+	field.bg_color = Color("13364d" if over == which else "071b30")
+	field.set_corner_radius_all(7)
+	field.set_border_width_all(1)
+	field.border_color = Color(color,0.75) if over == which else Color("31516a")
+	draw_style_box(field,rect)
 	icon(Vector2(x+15,68),"branch" if which == 0 else "folder",color)
-	var room := rect.size.x-50
-	var caption := shorten(text,13,room-width_of(counts,13))+counts
-	label(x+29,73,caption,color,13,int(room))
+	var room := rect.size.x-55
+	var extra := width_of(counts,13)
+	label(x+28,73,shorten(text,13,room-extra),INK,13,maxi(0,int(room-extra)))
+	if counts != "":
+		label(x+28,73,counts.strip_edges(),color,13,int(room),font,HORIZONTAL_ALIGNMENT_RIGHT)
 	var tip := rect.end.x-14
 	draw_polyline(PackedVector2Array([Vector2(tip-4,66),Vector2(tip,70),Vector2(tip+4,66)]),color,1.5,true)
 

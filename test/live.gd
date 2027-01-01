@@ -227,15 +227,15 @@ func graph_rows():
 	check(graph.offset == 9,"working tree row anchor")
 	var picker = func(which):
 		w.activate(1,graph.picker_rect(which).get_center(),false)
-		return w.options.get_child(-1)
-	check(picker.call(1).item_count == 1,"one worktree")
-	w.dialog.hide()
+		return w.history_menu.list.get_root()
+	check(picker.call(1).get_child_count() == 1,"one worktree")
+	w.escape()
 	git(["worktree","add","-b","linked",config.base.path_join("linked tree")])
 	await until(func(): return w.data.trees.size() == 2,"worktree appears")
 	check(graph.offset == 9 and graph.rows[0] == -1,"pickers keep the view")
 	var menu = picker.call(1)
-	check(menu.item_count == 2 and menu.get_item_text(1).contains("linked"),"two worktrees")
-	menu.item_activated.emit(0)
+	check(menu.get_child_count() == 2 and menu.get_child(1).get_text(2) == "linked","two worktrees")
+	w.history_menu.list.item_activated.emit()
 	check(not w.worker.is_started(),"current worktree does nothing")
 	var label = func(name): return w.data.commits.find_custom(func(c): return c.refs.any(func(ref): return ref.name == name))
 	var at_main = w.data.badges(label.call("main"))
@@ -245,16 +245,31 @@ func graph_rows():
 	w.focus(1)
 	var pose = w.orbit.target.duplicate()
 	w.activate(1,graph.picker_rect(1).get_center(),true)
-	check(not w.dialog.visible,"second press of a double-click")
-	picker.call(1).item_clicked.emit(1,Vector2.ZERO,MOUSE_BUTTON_LEFT)
+	check(not w.history_menu,"second press of a double-click")
+	var entries = picker.call(1)
+	await process_frame
+	await process_frame
+	var popup = w.history_menu
+	var row_rect = popup.list.get_item_area_rect(entries.get_child(1))
+	var local = popup.list.global_position+Vector2(60,row_rect.get_center().y)
+	var diff = local-popup.plane.mesh.size/2
+	var world = popup.plane.to_global(Vector3(diff.x,-diff.y,0))
+	var seen = w.orbit.camera.basis.inverse()*(world-w.orbit.camera.position)
+	var mouse = InputEventMouseButton.new()
+	mouse.button_index = MOUSE_BUTTON_LEFT
+	mouse.pressed = true
+	mouse.position = w.orbit.center()+Vector2(seen.x,-seen.y)*w.orbit.RADIUS*w.orbit.pose.y/-seen.z
+	w._input(mouse)
+	check(not w.history_menu,"click projected onto worktree menu")
 	await loaded()
 	check(w.snapshot.root.ends_with("linked tree") and w.data.working == 0 and w.data.trees[1].current,"picker opens worktree")
 	check(w.orbit.target == pose,"picker keeps the framing")
 	var choose_branch = func(branch):
 		var list = picker.call(0)
-		for i in range(1,list.item_count):
-			if list.get_item_metadata(i) == branch:
-				list.item_activated.emit(i)
+		for row in list.get_children():
+			if row.get_metadata(0) == branch:
+				row.select(0)
+				w.history_menu.list.item_activated.emit()
 				return
 		check(false,"missing "+branch)
 	choose_branch.call("main")
@@ -269,8 +284,11 @@ func graph_rows():
 	check(w.snapshot.root == config.a and w.data.files().has("nudge"),"switch preserves local edits")
 	var trees = w.data.trees
 	w.data.trees = range(30).map(func(i): return {"name":"worktree number %d" % i,"path":trees[mini(i,1)].path,"current":i == 29})
-	check(picker.call(1).item_count == 30,"all worktrees")
-	w.dialog.hide()
+	check(picker.call(1).get_child_count() == 30,"all worktrees")
+	await process_frame
+	await process_frame
+	check(w.history_menu.list.get_scroll().y > 0,"active worktree scrolled into view")
+	w.escape()
 	w.data.trees = trees
 
 func remote_actions():
@@ -359,10 +377,15 @@ func fetch_counts():
 	check(w.snapshot.tracking.behind == 0 and w.snapshot.tracking.ahead == 1,"fresh counts")
 	check(w.snapshot.head == before and w.data.codes[config.path] == ".M","fetch keeps HEAD and edits")
 	w.activate(1,graph.picker_rect(0).get_center(),false)
-	var branches = w.options.get_child(-1)
-	check(branches.get_item_text(0) == "main   0↓ 1↑","active branch counts")
-	check(branches.get_item_text(1) == "topic   1↓ 0↑","other branch counts")
-	branches.item_activated.emit(1)
+	var branches = w.history_menu.list.get_root()
+	check(branches.get_child(0).get_text(1) == "main" and branches.get_child(0).get_text(3) == "0↓ 1↑","active branch counts")
+	check(branches.get_child(1).get_text(1) == "topic" and branches.get_child(1).get_text(3) == "1↓ 0↑","other branch counts")
+	var key := InputEventKey.new()
+	key.pressed = true
+	key.keycode = KEY_DOWN
+	w._input(key)
+	key.keycode = KEY_ENTER
+	w._input(key)
 	await until(func(): return not w.source.busy(),"switch after fetch")
 	await loaded()
 	check(w.data.branch.begins_with("topic · "),"switched to topic")

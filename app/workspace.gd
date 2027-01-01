@@ -29,6 +29,8 @@ const PACE := 900.0 # window pixels per second while a key is held
 const STEP := 40.0 # and at once, so a tap also shows
 var walking := [] # the keys held down to move the view
 var walked := false
+const HistoryMenu = preload("res://history_menu.gd")
+var history_menu: HistoryMenu
 var dialog := PanelContainer.new()
 var options := VBoxContainer.new()
 var query := LineEdit.new()
@@ -200,6 +202,7 @@ func _process(delta):
 		panels[2].redraw()
 
 func refit():
+	close_history_menu()
 	cancel()
 	orbit.sharpen()
 	top.get_parent().position = Vector2(16,10)
@@ -212,6 +215,7 @@ func center_dialog():
 	dialog.position = (size-dialog.size)/2
 
 func prompt():
+	close_history_menu()
 	titled = NONE
 	noticed = false
 	# Keys must not reach a control behind the dialog.
@@ -472,7 +476,7 @@ func watch_repo(delta,minimized):
 			dirty = true
 	if backup <= 0:
 		dirty = true
-	if worker.is_started() or source.busy() or dialog.visible or not gesture.is_empty():
+	if worker.is_started() or source.busy() or dialog.visible or history_menu or not gesture.is_empty():
 		return
 	if background.is_started():
 		if background.is_alive():
@@ -1049,7 +1053,9 @@ func zoom(factor: float, point := Vector2(-1,-1)):
 	orbit.go(next)
 
 func escape():
-	if dialog.visible:
+	if history_menu:
+		close_history_menu()
+	elif dialog.visible:
 		dialog.hide()
 	elif not gesture.is_empty() or orbit.moving:
 		cancel()
@@ -1090,55 +1096,79 @@ func _notification(what):
 	if what == NOTIFICATION_WM_CLOSE_REQUEST and source.leave():
 		get_tree().quit()
 
+func close_history_menu():
+	if history_menu:
+		history_menu.plane.hide()
+		history_menu.queue_free()
+		history_menu = null
+		panels[1].over = -1
+		panels[1].redraw()
+		Input.set_default_cursor_shape(Input.CURSOR_ARROW)
+
 func history_picker(which: int):
-	prompt()
-	var heading := Label.new()
-	heading.text = "Local branches" if which == 0 else "Worktrees"
-	options.add_child(heading)
-	var list := ItemList.new()
-	var current := -1
+	close_history_menu()
+	cancel_pointer()
+	titled = NONE
+	source.release()
+	get_viewport().gui_release_focus()
+	history_menu = HistoryMenu.new()
+	add_child(history_menu)
+	history_menu.setup(panels[1],which)
 	var holders := {}
+	var active := ""
 	for i in data.trees.size():
 		var tree = data.trees[i]
+		var branch: String = tree.get("branch","")
 		if tree.current:
-			current = i
-		if tree.get("branch","") != "":
-			holders[tree.branch] = i
+			active = branch
+		if branch != "":
+			holders[branch] = i
 		if which == 1:
-			var row := list.add_item(tree.name+"   ·   "+data.tree_title(tree))
-			list.set_item_tooltip(row,tree.path)
+			history_menu.add_row(tree.name,branch if branch != "" else "Detached HEAD","",i,tree.current,tree.path)
 	if which == 0:
-		var active: String = data.trees[current].get("branch","")
-		list.add_item(active+data.branch_counts(active) if active != "" else "Detached HEAD")
+		var title := active if active != "" else "Detached HEAD"
+		history_menu.add_row(title,"",data.branch_counts(active),null,true,title)
 		for branch in snapshot.branches:
 			if branch == active:
 				continue
 			var holder: int = holders.get(branch,-1)
-			var suffix: String = "   ·   Open "+data.trees[holder].name if holder >= 0 else ""
-			list.set_item_metadata(list.add_item(branch+data.branch_counts(branch)+suffix),branch)
-	list.select(current if which == 1 else 0)
-	list.custom_minimum_size.y = minf(260,12+list.item_count*26)
-	var choose_item := func(i):
-		dialog.hide()
+			var detail: String = "Open "+data.trees[holder].name if holder >= 0 else ""
+			history_menu.add_row(branch,detail,data.branch_counts(branch),branch,false,branch)
+	history_menu.chosen.connect(func(value):
+		close_history_menu()
 		if which == 1:
-			open_tree(i)
-		elif i > 0:
-			var branch = list.get_item_metadata(i)
-			if holders.has(branch):
-				open_tree(holders[branch])
+			open_tree(value)
+		elif value != null:
+			if holders.has(value):
+				open_tree(holders[value])
 			else:
-				source.switch_branch(branch)
-	list.item_clicked.connect(func(i,_at,mouse):
-		if mouse == MOUSE_BUTTON_LEFT:
-			choose_item.call(i))
-	list.item_activated.connect(choose_item)
-	options.add_child(list)
-	var rect: Rect2 = panels[1].picker_rect(which)
-	var anchor := orbit.screen(1,Vector2(rect.position.x,rect.end.y))
-	dialog.size = Vector2(minf(360,size.x-32),0)
-	dialog.position = anchor.clamp(Vector2(8,8),size-dialog.size-Vector2(8,8))
-	list.grab_focus()
-	list.ensure_current_is_visible.call_deferred()
+				source.switch_branch(value))
+	history_menu.show_on(orbit)
+	panels[1].over = which
+	panels[1].redraw()
+
+func history_input(event):
+	if event is InputEventKey:
+		if event.pressed and event.keycode == KEY_ESCAPE:
+			close_history_menu()
+		else:
+			history_menu.push_input(event.duplicate(),true)
+	elif event is InputEventMouse or event is InputEventPanGesture:
+		var plane = history_menu.plane
+		var point := orbit.project_pixel(plane.global_transform,plane.mesh.size,event.position)
+		var inside := history_menu.card.get_rect().has_point(point)
+		if not inside and event is InputEventMouseButton and event.pressed:
+			var which: int = panels[1].picker_at(orbit.pixel(1,event.position))
+			var previous := history_menu.which
+			close_history_menu()
+			if event.button_index == MOUSE_BUTTON_LEFT and which in [0,1] and which != previous:
+				history_picker(which)
+			return
+		var copy = event.duplicate()
+		copy.position = point
+		if copy is InputEventMouse:
+			copy.global_position = point
+		history_menu.push_input(copy,true)
 
 # Opening a worktree keeps the framing, unlike opening another repository.
 func open_tree(i):
@@ -1280,6 +1310,10 @@ func _input(event):
 		walking.erase(event.keycode)
 		zoom_keys_down.erase(event.keycode)
 	if source.blocked or worker.is_started() and not passes(event):
+		get_viewport().set_input_as_handled()
+		return
+	if history_menu:
+		history_input(event)
 		get_viewport().set_input_as_handled()
 		return
 	if dialog.visible:
