@@ -2,6 +2,8 @@
 
 Story `source-control` · 2026-12-31 · Requirements
 
+> **Where the view is has changed.** Since the same day it is **Commit**, in the last panel with Changes, and its diffs open in the center. [commit-panel](../../../../done/2026/12/31/commit-panel.md) replaces the first and third criteria under View, the full-window layout and key 5. Staging, Committing and Safety below still hold.
+
 ## Problem and outcome
 
 Someone checking a repository in GitPal, often beside coding agents that change it, sees which files changed but not what changed in them, and has to leave for VS Code or a terminal to keep the work. They should be able to review uncommitted work, choose what belongs together and commit it here.

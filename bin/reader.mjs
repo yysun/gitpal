@@ -5,12 +5,11 @@ import { inspect, detail, discover, write } from './repo.mjs'
 const explain = error => error.code === 'ENOENT' ? 'Missing file or folder' : error.message.slice(0, 320)
 const attempt = read => { try { return read().text } catch (error) { return explain(error) } }
 
-// The Viewer may follow a file (path) while Source Control follows a diff (patch).
-function refresh({ root, git, path, kind, patch }, opening = false) {
+// The window may follow an open file (path), or one half of its changes (side).
+function refresh({ root, git, path, kind, side }, opening = false) {
   const result = inspect(root, git, opening)
   if (result.root !== root) return result
-  if (path) result.preview = attempt(() => detail({ root, action: kind, path }, git))
-  if (patch) result.patch = attempt(() => detail({ root, action: patch.side === 'file' ? 'file' : 'diff', ...patch }, git))
+  if (path) result.preview = attempt(() => detail({ root, action: kind, path, side }, git))
   return result
 }
 

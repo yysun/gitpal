@@ -203,7 +203,11 @@ function localDiff(root, path, git) {
   const { run } = repository(root, git)
   let known = ''
   try { known = run('ls-tree', '--name-only', 'HEAD', '--', path) } catch { /* no commits yet */ }
-  if (known) return run('diff', ...quiet, 'HEAD', '--', path) || 'No changes'
+  return known ? run('diff', ...quiet, 'HEAD', '--', path) || 'No changes' : additions(root, path)
+}
+
+// A file that Git does not know yet.
+function additions(root, path) {
   const { text, note } = local(root, path)
   if (note) return note
   const lines = text.split('\n')
@@ -214,7 +218,7 @@ function localDiff(root, path, git) {
 function committedText(run, oid, path) {
   const blob = oid + ':' + path
   let size
-  try { size = Number(run('cat-file', '-s', blob)) } catch { return 'This commit has no such file' }
+  try { size = Number(run('cat-file', '-s', blob)) } catch { return oid === ':0' ? 'This file is not staged' : 'This commit has no such file' }
   if (size > limit) return tooLarge
   const text = run('cat-file', 'blob', blob)
   return text.includes('\0') ? 'Binary file' : text
@@ -224,10 +228,15 @@ const shortPatch = text => text.length > limit ? 'Patch exceeds preview limit' :
 
 // Without a commit, read the working tree.
 export function detail({ root, action, path, oid, side }, git) {
-  // Source Control compares one half: HEAD to the index, or the index to the file.
-  if (action === 'diff' && side) {
-    const half = side === 'staged' ? ['--cached'] : []
-    return { text: shortPatch(repository(root, git).run('diff', ...half, ...quiet, '--', path)) || 'No ' + side + ' changes' }
+  // Commit compares one half: HEAD to the index, or the index to the file.
+  if (side) {
+    const { run } = repository(root, git)
+    const staged = side === 'staged'
+    if (action === 'file' && staged) return { text: committedText(run, ':0', path) }
+    if (action === 'diff') {
+      if (!staged && !run('ls-files', '--', path)) return { text: shortPatch(additions(root, path)) }
+      return { text: shortPatch(run('diff', ...staged ? ['--cached'] : [], ...quiet, '--', path)) || `No ${staged ? 'staged' : 'unstaged'} changes` }
+    }
   }
   if (!oid && action === 'file') {
     const { text, note } = local(root, path)

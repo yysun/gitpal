@@ -2,6 +2,8 @@
 
 Story `center-views` · 2026-12-31 · Requirements
 
+> Key 4 is gone. The second and third criteria below, on keys, are superseded by [commit-panel](../../../../done/2026/12/31/commit-panel.md): 2 faces the center, and pressed again switches between History and File.
+
 ## Problem and outcome
 
 Someone reviewing what an agent changed opens a diff, and the history they came from is gone. Returning to it closes the diff and loses their place. Reading a commit's files one after another needs a trip to the Changes list for each.

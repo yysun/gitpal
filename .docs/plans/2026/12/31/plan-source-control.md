@@ -2,6 +2,8 @@
 
 Base 2b31cb8, branch `source-control`. Implements [the requirements](../../../../reqs/2026/12/31/req-source-control.md). No migrations, dependencies or one-way changes. An untested draft of the helper existed when this plan was written and is reviewed as part of the story.
 
+> The flat view, its own diff and its input rules under Decisions are superseded by [commit-panel](../../../../done/2026/12/31/commit-panel.md). The Git writes are as described here.
+
 ## Decisions
 
 View

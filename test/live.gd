@@ -433,6 +433,8 @@ func steps():
 		write("t%02d" % i,"x")
 	await until(func(): return w.data.codes.has("t59"),"a long list")
 	w.working_tree()
+	check(w.source.visible,"uncommitted work opens Commit")
+	w.source.switch(false)
 	w.focus(-1)
 	await create_timer(0.8).timeout
 	var list = w.panels[2]

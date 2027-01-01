@@ -24,6 +24,7 @@ var wanted := 0.0
 var hover := -1
 var over := -1 # the worktree tab under the pointer
 var editor := TextEdit.new()
+var form # Commit, which shares the last panel with Changes
 var colors := CodeHighlighter.new() # for diffs
 var font := ThemeDB.fallback_font
 
@@ -50,6 +51,9 @@ func _ready():
 		editor.add_theme_font_size_override("font_size",13)
 	else:
 		editor.free()
+	if form:
+		add_child(form)
+		form.position = Vector2(12,TOP+6)
 	refresh()
 	resize(size)
 
@@ -69,6 +73,8 @@ func resize(dim: Vector2, faced := false):
 	size = dim
 	if index == 1:
 		editor.size = size - Vector2(24,TOP+12)
+	elif form:
+		form.size = size - Vector2(24,TOP+18)
 	scroll(hidden)
 
 # A side position has no room for authors and hashes.
@@ -107,6 +113,8 @@ func refresh():
 		rows = range(data.first(),data.end_id())
 	else:
 		rows = data.changes()
+		get_viewport().render_target_update_mode = SubViewport.UPDATE_ALWAYS if form.visible else SubViewport.UPDATE_ONCE
+		form.mark()
 	scroll(0)
 
 func limit() -> float:
@@ -140,8 +148,12 @@ func redraw():
 	if get_viewport().render_target_update_mode != SubViewport.UPDATE_ALWAYS:
 		get_viewport().render_target_update_mode = SubViewport.UPDATE_ONCE
 
+# Whether the controls of the open file or of Commit are at this point.
+func native(p: Vector2) -> bool:
+	return p.y >= TOP and (index == 1 and data.mode != "Graph" or index == 2 and form.visible)
+
 func row_at(p: Vector2) -> int:
-	if p.y < TOP or p.y >= size.y-12 or p.x < 0 or p.x >= size.x-14:
+	if native(p) or p.y < TOP or p.y >= size.y-12 or p.x < 0 or p.x >= size.x-14:
 		return -1
 	var r := floori((p.y-TOP+offset)/ROW)
 	return r if r < rows.size() else -1
@@ -241,6 +253,29 @@ func draw_kinds():
 		if current:
 			box(area.grow_individual(0,-4,0,-4),Color("1b5c7d"),6)
 		label(area.position.x,36,kind,INK if current else CYAN if data.has_other() else Color(MUTED,0.4),14,int(area.size.x),font,HORIZONTAL_ALIGNMENT_CENTER)
+
+# What the panel shows, and what it can show instead.
+func title() -> String:
+	return names()[0]
+
+func other() -> String:
+	return names()[1]
+
+func names() -> Array:
+	var pair: Array = [["Files",""],["History","File"],["Changes","Commit"]][index]
+	if index == 1 and data.mode != "Graph" or index == 2 and form.visible:
+		pair.reverse()
+	return pair
+
+func switchable() -> bool:
+	return index == 1 and not data.content.is_empty() or index == 2 and data.live and not data.chooser
+
+# The name of the other view, at the right of the header. File has Back in its place.
+func switch_area() -> Rect2:
+	return Rect2(size.x-128,14,70,32)
+
+func switch_at(p: Vector2) -> bool:
+	return switchable() and title() != "File" and switch_area().has_point(p)
 
 # Previous and next sit at the right of the File header, around the position.
 func step_area(way: int) -> Rect2:
@@ -365,7 +400,7 @@ func icon(c: Vector2,kind: String,ink: Color):
 func _draw():
 	var bounds := Rect2(Vector2(2,2),size-Vector2(4,4))
 	box(bounds,Color("05192dfa"),17,CYAN)
-	if index != 1 or not editor.visible:
+	if not native(Vector2(0,TOP)):
 		for r in range(floori(offset/ROW),mini(rows.size(),ceili((offset+size.y-TOP)/ROW))):
 			var y := TOP+r*ROW-offset
 			var value = rows[r]
@@ -393,13 +428,15 @@ func _draw():
 	box(Rect2(5,5,size.x-10,TOP-5),Color("09233c"),12)
 	draw_line(Vector2(5,TOP-1),Vector2(size.x-5,TOP-1),Color("22516a"),1)
 	var reading: bool = index == 1 and editor.visible
-	label(20,36,"File" if reading else ["Files","History","Changes"][index],INK,18)
-	label(size.x-42,36,"[ %d ]" % (4 if reading else index+1),CYAN,13)
+	label(20,36,title(),INK,18)
+	label(size.x-42,36,"[ %d ]" % (index+1),CYAN,13)
+	if switchable() and not reading:
+		label(switch_area().position.x,36,other()+" ›",CYAN,13,int(switch_area().size.x),font,HORIZONTAL_ALIGNMENT_RIGHT)
 	if index == 1:
 		if editor.visible:
 			label(20,73,"‹ Back",CYAN)
 			draw_kinds()
-			label(216,36,shorten(data.content.label if wide() or data.content.source != "" else "Local",13,size.x-264),MUTED,13)
+			label(216,36,shorten(data.content.label if wide() or data.content.source != "" or data.content.side != "" else "Local",13,size.x-264),MUTED,13)
 			var room := size.x-130
 			if data.content.listed:
 				room = step_area(-1).position.x-114
@@ -414,6 +451,7 @@ func _draw():
 	elif index == 2:
 		if returns:
 			label(20,73,"‹ Back",CYAN)
-		label(110 if returns else 20,73,data.hash_for(data.revision)+"    /    %d files" % rows.size(),CYAN)
+		var place: String = "%d staged    /    %d not staged" % [data.found.staged.size(),data.found.unstaged.size()+data.found.conflicts.size()] if form.visible else data.hash_for(data.revision)+"    /    %d files" % rows.size()
+		label(110 if returns else 20,73,place,CYAN)
 	else:
 		label(20,73,data.branch if data.live else ("preview" if data.tree else "main"),GREEN,14,size.x-34)

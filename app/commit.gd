@@ -1,8 +1,8 @@
-# Source Control: review, stage and commit working tree changes the way VS Code does.
-# Ordinary controls in window space, so typing, selection and input methods need no help.
+# Commit: review, stage and commit working tree changes the way VS Code does. It shares the
+# last panel with Changes, and its diffs open in the center like any other file.
 # Writes run one at a time on their own thread. Each answer brings a fresh snapshot, and
 # only then does the next press act, so nothing is decided on an outdated list.
-extends PanelContainer
+extends VBoxContainer
 
 const INK = Color("eefaff")
 const MUTED = Color("a6bfd5")
@@ -10,7 +10,6 @@ const CYAN = Color("61edff")
 const GREEN = Color("69edb4")
 const GOLD = Color("ffd26d")
 const RED = Color("ff938e")
-const CODE = preload("res://code.tres")
 const TITLES = {"conflicts":"Merge Changes", "staged":"Staged Changes", "unstaged":"Changes"}
 const SIGN = 2 # the column with + or −
 
@@ -19,17 +18,17 @@ var message := TextEdit.new()
 var submit := Button.new()
 var target := Label.new()
 var list := Tree.new()
-var caption := Label.new()
-var patch := TextEdit.new()
-var side := VBoxContainer.new()
 
 var root_path := ""
 var drafts := {} # unsent messages by repository
 var given := {} # the last message Git prepared, by repository
-var found := {"conflicts":[], "staged":[], "unstaged":[]}
-var letters := {"conflicts":{}, "staged":{}, "unstaged":{}} # status by group and path
+var found: Dictionary:
+	get: return w.data.found
+var letters: Dictionary:
+	get: return w.data.letters
+var drawn := {} # the letters that the list shows
+var items := {} # its rows by [group, path]
 var folded := {}
-var selected := [] # [group, path]
 var filling := false
 
 func _init(workspace):
@@ -37,24 +36,21 @@ func _init(workspace):
 	hide()
 
 func _ready():
-	var style: StyleBoxFlat = w.skin()
-	style.set_content_margin_all(12)
-	add_theme_stylebox_override("panel",style)
-	var halves := HBoxContainer.new()
-	halves.add_theme_constant_override("separation",12)
-	add_child(halves)
-	halves.add_child(side)
-	side.add_theme_constant_override("separation",8)
-	var title := Label.new()
-	title.text = "Source Control"
-	title.add_theme_font_size_override("font_size",18)
-	side.add_child(title)
+	# A panel has its own viewport, where the theme of the window does not reach.
+	theme = w.theme
+	add_theme_constant_override("separation",8)
 	message.custom_minimum_size.y = 76
 	message.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
-	paint(message)
-	side.add_child(message)
+	# Menus and dragged text would appear as if the panel were flat.
+	message.context_menu_enabled = false
+	message.drag_and_drop_selection_enabled = false
+	message.add_theme_stylebox_override("normal",field())
+	message.add_theme_color_override("font_color",INK)
+	# The engine places the window of an input method for a flat panel too. Correct it after that.
+	message.draw.connect(place_input)
+	add_child(message)
 	var row := HBoxContainer.new()
-	side.add_child(row)
+	add_child(row)
 	submit.text = "✓  Commit"
 	submit.focus_mode = FOCUS_NONE
 	submit.pressed.connect(commit)
@@ -83,21 +79,11 @@ func _ready():
 	list.set_column_custom_minimum_width(3,26)
 	list.add_theme_stylebox_override("panel",field())
 	list.add_theme_stylebox_override("focus",StyleBoxEmpty.new())
+	list.allow_reselect = true
+	list.auto_tooltip = false
 	list.item_selected.connect(pick)
 	list.item_collapsed.connect(func(item): if not filling: folded[item.get_metadata(0)[0]] = item.collapsed)
-	side.add_child(list)
-	var reading_side := VBoxContainer.new()
-	reading_side.size_flags_horizontal = SIZE_EXPAND_FILL
-	halves.add_child(reading_side)
-	caption.add_theme_color_override("font_color",CYAN)
-	caption.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	reading_side.add_child(caption)
-	patch.size_flags_vertical = SIZE_EXPAND_FILL
-	patch.editable = false
-	patch.add_theme_font_override("font",CODE)
-	patch.add_theme_constant_override("line_spacing",3)
-	paint(patch)
-	reading_side.add_child(patch)
+	add_child(list)
 
 func field() -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
@@ -108,54 +94,21 @@ func field() -> StyleBoxFlat:
 	style.set_content_margin_all(6)
 	return style
 
-func paint(editor: TextEdit):
-	for part in ["normal","read_only"]:
-		editor.add_theme_stylebox_override(part,field())
-	editor.add_theme_color_override("font_color",INK)
-	editor.add_theme_color_override("font_readonly_color",INK)
+func place_input():
+	if message.has_focus() and DisplayServer.has_feature(DisplayServer.FEATURE_IME):
+		var caret: Vector2 = w.orbit.screen(2,message.global_position+message.get_caret_draw_pos())
+		DisplayServer.window_set_ime_position(Vector2i(get_window().get_screen_transform()*caret))
 
-func fit(window: Vector2):
-	position = Vector2(16,62)
-	size = window-Vector2(32,72)
-	side.custom_minimum_size.x = clampf(size.x*0.34,210,460)
-	# A narrow list needs its width for names. The tooltip has the folder.
-	list.set_column_expand(1,side.custom_minimum_size.x > 300)
+# Show this or Changes.
+func switch(on: bool):
+	if visible != on:
+		visible = on
+		w.panels[2].refresh()
 
-func open():
-	if not w.data.live or w.data.chooser:
-		return
-	# A pan or turn that is still going on ends where it is.
-	var held: bool = w.orbit.held
-	w.cancel_pointer()
-	if held:
-		w.orbit.go(w.orbit.target)
-	show()
-	update()
-	read()
+func release():
+	get_viewport().gui_release_focus()
 
 # --- What is listed
-
-# Sort status codes (index, then worktree) into groups. Partly staged files are in two.
-func sort():
-	letters = {"conflicts":{}, "staged":{}, "unstaged":{}}
-	for pair in w.snapshot.working:
-		var code: String = pair[1]
-		# Git lists a nested repository as a folder and would stage it as a bare link.
-		if pair[0].ends_with("/"):
-			continue
-		if "U" in code or code in ["AA","DD"]:
-			letters.conflicts[pair[0]] = "!"
-			continue
-		# A file staged as deleted and then created again has two entries, D. and ??.
-		if code[0] not in ".?":
-			letters.staged[pair[0]] = code[0]
-		if code[1] != ".":
-			letters.unstaged[pair[0]] = "U" if code == "??" else code[1]
-	# Git lists untracked files last. VS Code sorts all of them by path.
-	found = {}
-	for group in letters:
-		found[group] = letters[group].keys()
-		found[group].sort()
 
 # Follow the snapshot. Nothing here may disturb what is being typed.
 func update():
@@ -164,33 +117,27 @@ func update():
 		root_path = w.snapshot.root
 		message.text = drafts.get(root_path,"")
 		folded.clear()
-		selected = []
-		show_patch("")
 	var prepared: String = w.snapshot.get("message","")
 	var before: String = given.get(root_path,"")
 	if prepared != before:
 		given[root_path] = prepared
 		if message.text.strip_edges().is_empty() or message.text == before:
 			message.text = prepared
-	var old := letters
-	sort()
-	if old != letters or list.get_root() == null:
+	if drawn != letters or list.get_root() == null:
 		fill()
 	var branch := branch_name()
 	target.text = "to "+branch
-	target.tooltip_text = branch
 	var enter := "⌘Enter" if OS.get_name() == "macOS" else "Ctrl+Enter"
 	message.placeholder_text = 'Message (%s to commit on "%s")' % [enter,branch]
-	describe()
-	# Staging a new file turns its text into a diff.
-	if visible and wanted() != asked:
-		read()
 
 func branch_name() -> String:
 	return w.snapshot.label.left(w.snapshot.label.rfind(" · ")) if " · " in w.snapshot.label else w.snapshot.label
 
 func fill():
 	filling = true
+	drawn = letters
+	items.clear()
+	var open := shown()
 	var bar: VScrollBar
 	for child in list.get_children(true):
 		if child is VScrollBar:
@@ -207,22 +154,21 @@ func fill():
 		heading.set_custom_color(0,GOLD if group == "conflicts" else CYAN)
 		for i in 4:
 			heading.set_selectable(i,false)
-		sign_cell(heading,group,"All ")
+		sign_cell(heading,group)
 		for path in found[group]:
 			var item := list.create_item(heading)
 			var code: String = letters[group][path]
 			item.set_metadata(0,[group,path])
 			item.set_text(0,path.get_file())
-			item.set_tooltip_text(0,path)
 			item.set_custom_color(0,INK)
 			item.set_text(1,path.get_base_dir())
-			item.set_tooltip_text(1,path)
 			item.set_custom_color(1,MUTED)
 			item.set_custom_font_size(1,12)
-			sign_cell(item,group,"")
+			sign_cell(item,group)
 			item.set_text(3,code)
 			item.set_custom_color(3,GREEN if code in ["A","U"] else RED if code in ["D","!"] else GOLD)
-			if selected == [group,path]:
+			items[[group,path]] = item
+			if open == [group,path]:
 				item.select(0)
 		heading.collapsed = folded.get(group,false)
 	filling = false
@@ -230,80 +176,51 @@ func fill():
 		await get_tree().process_frame
 		bar.value = place
 
-func sign_cell(item: TreeItem, group: String, all: String):
+func sign_cell(item: TreeItem, group: String):
 	item.set_text(SIGN,"−" if group == "staged" else "+")
 	item.set_text_alignment(SIGN,HORIZONTAL_ALIGNMENT_CENTER)
 	item.set_custom_color(SIGN,CYAN)
 	item.set_custom_font_size(SIGN,17)
-	item.set_tooltip_text(SIGN,("Unstage " if group == "staged" else "Stage ")+all+"Changes")
 
 # --- The diff of the selected row
 
 var reader := Thread.new()
-var asked := {}
-var overtaken := false # newer text arrived while the reader was still at work
+var overtaken := false # something newer arrived while the reader was still at work
+var ticket := 0 # the last request
 
+# The row of the open file, or of the one being read.
+func shown() -> Array:
+	var open: Dictionary = w.data.wanted if reader.is_started() and ticket == w.data.generation else w.data.content
+	return [open.side,open.file] if open.get("side","") != "" else []
+
+# Files also change with previous and next, and in the other panels.
+func mark():
+	var item: TreeItem = items.get(shown())
+	if item == list.get_selected():
+		return
+	filling = true
+	list.deselect_all()
+	if item:
+		item.select(0)
+		list.scroll_to_item(item)
+	filling = false
+
+# Opening can turn the view, so the list finishes with the press first.
 func pick():
-	if filling:
-		return
-	var value = list.get_selected().get_metadata(0)
-	if value == selected:
-		return
-	selected = value
-	show_patch("Loading…")
-	describe()
-	read()
+	if not filling:
+		var value = list.get_selected().get_metadata(0)
+		w.open.call_deferred(value[1],"Diff",true,value[0])
 
-func describe():
-	if selected.is_empty():
-		caption.text = "Select a file to see its changes"
+# These reads never hold up the keyboard or the presses on signs.
+func read(asked: int):
+	ticket = asked
+	if reader.is_started():
+		overtaken = true
 		return
-	var kind: String = {"staged":"Staged diff","unstaged":"Unstaged diff","file":"New file"}[wanted().side]
-	caption.text = kind+"    /    "+selected[1]
-
-# What a refresh has to read again. An untracked file has nothing to compare with.
-func wanted() -> Dictionary:
-	if selected.is_empty():
-		return {}
-	var half: String = "staged" if selected[0] == "staged" else "file" if letters.unstaged.get(selected[1]) == "U" else "unstaged"
-	return {"path":selected[1], "side":half, "root":w.snapshot.root}
-
-func read():
-	if selected.is_empty() or reader.is_started():
-		return
-	asked = wanted()
 	overtaken = false
-	var request := asked.merged({"action":"file" if asked.side == "file" else "diff", "git":w.snapshot.git})
-	reader.start(w.execute.bind(w.snapshot.node,w.snapshot.helper,request))
-
-func follow(request: Dictionary, text: String):
-	if request == wanted():
-		# A read still running belongs to what was asked before.
-		if reader.is_started():
-			overtaken = true
-		else:
-			asked = request
-		show_patch(text)
-
-func show_patch(text: String):
-	text = w.data.clean(text)
-	if patch.text == text:
-		return
-	var place := Vector2(patch.scroll_horizontal,patch.scroll_vertical)
-	patch.text = text
-	var plain: bool = selected.is_empty() or wanted().side == "file"
-	if plain:
-		patch.syntax_highlighter = null
-	else:
-		if patch.syntax_highlighter == null:
-			patch.syntax_highlighter = w.panels[1].colors.duplicate()
-		for i in patch.get_line_count():
-			var prefix := patch.get_line(i).left(1)
-			var tint := {"+":"123838", "-":"392331", "@":"0c304c"}
-			if tint.has(prefix):
-				patch.set_line_background_color(i,Color(tint[prefix]))
-	patch.scroll_horizontal = place.x
-	patch.scroll_vertical = place.y
+	var open: Dictionary = w.data.wanted
+	reader.start(w.execute.bind(w.snapshot.node,w.snapshot.helper,{"action":open.kind.to_lower(), "git":w.snapshot.git,
+		"root":w.snapshot.root, "path":open.file, "side":open.side}))
 
 # --- Writing
 
@@ -321,11 +238,13 @@ func busy() -> bool:
 func poll():
 	if reader.is_started() and not reader.is_alive():
 		var result = reader.wait_to_finish()
-		if asked == wanted() and not overtaken:
-			show_patch(result.get("text",result.get("error","")))
-		else:
-			read()
-	# The Viewer may be reading behind its own dialog. Let it finish first.
+		# Nothing to do if something else is open by now.
+		if ticket == w.data.generation:
+			if overtaken:
+				read(ticket)
+			else:
+				w.arrived(ticket,result.get("text",result.get("error","")),result.has("error"))
+	# The window may be reading behind its own dialog. Let it finish first.
 	if writer.is_started() and not writer.is_alive() and not w.worker.is_started():
 		written(writer.wait_to_finish())
 
@@ -396,10 +315,9 @@ func next():
 		return
 	# A refresh that started earlier describes the repository before this write.
 	w.obsolete = true
-	running.patch = wanted()
-	var request := running.merged({"root":w.snapshot.root, "git":w.snapshot.git})
-	if running.patch.is_empty():
-		request.erase("patch")
+	running.open = w.data.followed()
+	var request := running.merged({"root":w.snapshot.root, "git":w.snapshot.git}).merged(running.open)
+	request.erase("open")
 	if writer.start(w.execute.bind(w.snapshot.node,w.snapshot.helper,request)) != OK:
 		var action: String = running.action
 		running = {}
@@ -453,7 +371,7 @@ func written(result: Dictionary):
 	running = {}
 	var fresh = result.get("fresh",{})
 	if fresh.get("root") == w.snapshot.root:
-		w.merge_repo(fresh,step.patch)
+		w.merge_repo(fresh,step.open)
 	else:
 		behind = true
 		w.dirty = true
@@ -515,44 +433,43 @@ func ask(text: String, yes: Callable):
 	w.button(w.options,"Cancel",w.dialog.hide)
 	w.center_dialog()
 
-# --- Input that the controls should not get. Everything else reaches them as usual.
+# --- Input that the controls should not get, or get only while they have the focus.
 
-func take(event) -> bool:
-	if event is InputEventKey and event.pressed:
-		var command: bool = event.is_command_or_control_pressed()
-		if command and event.keycode in [KEY_ENTER,KEY_KP_ENTER]:
-			if not event.echo:
-				commit()
-			return true
-		if command and event.keycode == KEY_K:
-			w.search()
-			return true
-		if event.keycode == KEY_ESCAPE:
-			if message.has_focus():
-				message.release_focus()
-			else:
-				hide()
-			return true
-		if not command and not event.alt_pressed and not message.has_focus() and event.keycode >= KEY_0 and event.keycode <= KEY_5:
-			if event.keycode != KEY_5:
-				hide()
-				w.key(event)
-			return true
-	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		# Before the list sees it, so pressing + does not take focus from the message.
-		var at: Vector2 = event.position-list.global_position
-		if not Rect2(Vector2.ZERO,list.size).has_point(at):
+func take(event: InputEventKey) -> bool:
+	if not visible:
+		return false
+	var command: bool = event.is_command_or_control_pressed()
+	# Another panel that fills the window hides what would be committed.
+	if event.pressed and command and event.keycode in [KEY_ENTER,KEY_KP_ENTER] and (not w.orbit.target.fill or w.filled(2)):
+		if not event.echo:
+			commit()
+		return true
+	if message.has_focus():
+		if event.pressed and command and event.keycode == KEY_K:
 			return false
-		var item := list.get_item_at_position(at)
-		if item == null:
-			return false
-		var value = item.get_metadata(0)
-		if list.get_column_at_position(at) == SIGN:
-			# The second press of a double-click can meet another file under the pointer.
-			if not event.double_click:
-				toggle(value)
+		if event.pressed and event.keycode == KEY_ESCAPE:
+			release()
 			return true
-		if value[1] == "":
-			item.collapsed = not item.collapsed
-			return true
+	elif not list.has_focus() or event.keycode not in [KEY_UP,KEY_DOWN,KEY_PAGEUP,KEY_PAGEDOWN,KEY_HOME,KEY_END]:
+		return false
+	get_viewport().push_input(event,true)
+	return true
+
+# A press in panel coordinates. Before the list sees it, so pressing + does not take focus from the message.
+func press(event: InputEventMouseButton, p: Vector2) -> bool:
+	var at: Vector2 = p-list.global_position
+	if not Rect2(Vector2.ZERO,list.size).has_point(at):
+		return false
+	var item := list.get_item_at_position(at)
+	if item == null:
+		return false
+	var value = item.get_metadata(0)
+	if list.get_column_at_position(at) == SIGN:
+		# The second press of a double-click can meet another file under the pointer.
+		if not event.double_click:
+			toggle(value)
+		return true
+	if value[1] == "":
+		item.collapsed = not item.collapsed
+		return true
 	return false

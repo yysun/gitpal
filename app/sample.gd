@@ -10,6 +10,7 @@ const SUBJECTS = ["Keep the selected commit in view", "Polish the worktree switc
 	"Refresh the alpine theme", "Group files by folder", "Handle empty branches", "Update documentation"]
 const AUTHORS = ["A. Chen", "S. Park", "M. Rivera", "Y. Sun"]
 const Lanes = preload("res://lanes.gd")
+const SIDES := {"conflicts":"Conflict", "staged":"Staged", "unstaged":"Unstaged"}
 const KINDS := {"branch":"", "remote":"", "tag":"tag: ", "worktree":"worktree: "}
 var live := false
 var chooser := false
@@ -23,6 +24,9 @@ var codes := {}
 var branch := ""
 var pinned_oid := ""
 var local := [] # the paths that differ in the working tree, whichever commit is selected
+# The same paths as Commit lists them, and the status letter of each.
+var found := {"conflicts":[], "staged":[], "unstaged":[]}
+var letters := {"conflicts":{}, "staged":{}, "unstaged":{}}
 # The open file or diff. It stays open while the graph shows, and remembers its own
 # commit and the list it came from, because the selection can move on.
 var content := {}
@@ -137,9 +141,10 @@ func update_repo(snapshot):
 		unique[pair[0]] = true
 	local = unique.keys()
 	working = local.size()
+	sort(snapshot.working)
 	# The last list that held the open file tells what comes next once it is gone.
-	if content.get("listed",false) and content.source == "" and file in local:
-		content.files = local
+	if content.get("listed",false) and content.source == "" and file in listing():
+		content.files = listing()
 	head = commits.find_custom(func(c): return c.oid == snapshot.get("head",""))
 	relayout()
 	if pinned_oid.is_empty():
@@ -149,6 +154,28 @@ func update_repo(snapshot):
 		revision = commits.find_custom(func(c): return c.oid == pinned_oid)
 		if revision < 0:
 			revision = commits.size()
+
+# Sort status codes (index, then worktree) into groups. Partly staged files are in two.
+func sort(entries):
+	letters = {"conflicts":{}, "staged":{}, "unstaged":{}}
+	for pair in entries:
+		var code: String = pair[1]
+		# Git lists a nested repository as a folder and would stage it as a bare link.
+		if pair[0].ends_with("/"):
+			continue
+		if "U" in code or code in ["AA","DD"]:
+			letters.conflicts[pair[0]] = "!"
+			continue
+		# A file staged as deleted and then created again has two entries, D. and ??.
+		if code[0] not in ".?":
+			letters.staged[pair[0]] = code[0]
+		if code[1] != ".":
+			letters.unstaged[pair[0]] = "U" if code == "??" else code[1]
+	# Git lists untracked files last. VS Code sorts all of them by path.
+	found = {}
+	for group in letters:
+		found[group] = letters[group].keys()
+		found[group].sort()
 
 func set_changes(entries):
 	codes.clear()
@@ -217,6 +244,11 @@ func select(id: int):
 	revision = id
 	reading = false
 
+# Show the graph. A file that is still being read no longer comes up.
+func rest():
+	generation += 1
+	reading = false
+
 func close():
 	generation += 1
 	content = {}
@@ -227,11 +259,13 @@ func close():
 func selected() -> String:
 	return pinned_oid if live else str(revision)
 
-func entry(path: String, kind: String, listed := false) -> Dictionary:
+func entry(path: String, kind: String, listed := false, side := "") -> Dictionary:
 	# From Files it is the local file. From Changes it belongs to the commit listed there.
-	var pinned := listed or kind == "Diff"
-	return {"file":path, "kind":kind, "source":selected() if pinned else "", "label":hash_for(revision) if pinned else "Working tree",
-		"listed":listed, "files":changes() if listed else [], "failed":false}
+	# From Commit it is one half of the local changes, whichever commit is selected.
+	var pinned := side == "" and (listed or kind == "Diff")
+	return {"file":path, "kind":kind, "source":selected() if pinned else "", "side":side,
+		"label":SIDES[side] if side != "" else hash_for(revision) if pinned else "Working tree",
+		"listed":listed, "files":[] if not listed else changes() if side == "" else found[side], "failed":false}
 
 func request(item: Dictionary) -> int:
 	generation += 1
@@ -251,11 +285,15 @@ func clean(body: String) -> String:
 	return body.replace("\r","")
 
 func holds(item: Dictionary) -> bool:
-	return not content.is_empty() and not content.failed and ["file","kind","source"].all(func(k): return content[k] == item[k])
+	return not content.is_empty() and not content.failed and ["file","kind","source","side"].all(func(k): return content[k] == item[k])
 
 # What previous and next walk: a commit's files as opened, or the working tree's as they are now.
 func listing() -> Array:
-	return local if live and content.source == "" else content.files
+	return content.files if not live or content.source != "" else found[content.side] if content.side != "" else local
+
+# What a refresh has to read again: the open file, unless it belongs to a commit.
+func followed() -> Dictionary:
+	return {"path":file, "kind":content.kind.to_lower(), "side":content.side} if content.get("source") == "" else {}
 
 # The closest file before or after the open one that is still listed.
 func beside(way: int) -> String:

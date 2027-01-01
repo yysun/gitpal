@@ -30,7 +30,6 @@ var tree_button: Button
 var search_button: Button
 var jump: Button
 var source := preload("res://commit.gd").new(self)
-var source_button: Button
 var warning: Button # shows while the repository cannot be read
 var previous_hover := -1
 var active_until := 0
@@ -63,6 +62,7 @@ func _ready():
 		var panel = preload("res://panel.gd").new()
 		panel.data = data
 		panel.index = i
+		panel.form = source if i == 2 else null
 		panels.append(panel)
 		orbit.mount(i,panel)
 	bar(top)
@@ -87,8 +87,8 @@ func _ready():
 	top.add_child(views)
 	button(views,"−",zoom.bind(0.82))
 	button(views,"",focus.bind(-1))
-	for action in [focus.bind(0),show_center.bind(false),focus.bind(2),show_center.bind(true)]:
-		button(views,"",action)
+	for i in 3:
+		button(views,"",press.bind(i))
 	button(views,"",fill)
 	button(views,"+",zoom.bind(1.22))
 	# Only the current view is not flat, so only it shows this.
@@ -98,15 +98,11 @@ func _ready():
 	current.set_content_margin_all(4)
 	for view in views.get_children():
 		view.add_theme_stylebox_override("normal",current)
-	source_button = button(top,"",source.open)
-	source_button.add_theme_stylebox_override("normal",current)
-	source_button.disabled = true
 	warning = button(top,"",show_trouble)
 	warning.add_theme_color_override("font_color",Color("ffd26d"))
 	warning.hide()
 	jump = button(top,"Jump to HEAD",head)
 	button(top,"•••",menu)
-	add_child(source)
 	add_child(dialog)
 	dialog.add_theme_stylebox_override("panel",skin())
 	dialog.add_child(options)
@@ -192,15 +188,13 @@ func _process(delta):
 		notice()
 	if data.live and not snapshot.get("chooser",false):
 		watch_repo(delta,has_display and get_window().mode == Window.MODE_MINIMIZED)
-	var current: int = NONE if source.visible else 4 if orbit.target.panel == 1 and data.mode != "Graph" else orbit.target.panel+1
-	if source_button.flat == source.visible:
-		source_button.flat = not source.visible
-	for i in 5:
+	var current: int = orbit.target.panel+1
+	for i in 4:
 		var control = views.get_child(i+1)
 		if control.flat == (i == current):
 			control.flat = i != current
-	views.get_child(5).disabled = data.content.is_empty()
-	views.get_child(6).flat = not orbit.target.fill or source.visible
+	views.get_child(5).flat = not orbit.target.fill
+	title_views()
 	if panels[2].returns != filled(2):
 		panels[2].returns = filled(2)
 		panels[2].redraw()
@@ -209,21 +203,34 @@ func refit():
 	cancel()
 	orbit.sharpen()
 	# A narrow header keeps only the shortcut keys.
-	var brief := size.x < 1000
-	for i in 6:
-		views.get_child(i+1).text = ["0","1","2","3","4","F"][i] if brief else ["Overview","1  Files","2  History","3  Changes","4  File","Fill  F"][i]
-		views.get_child(i+1).tooltip_text = ["Overview","Files","History","Changes","File","Fill"][i] if brief else ""
+	var brief := size.x < 900
+	views.get_child(1).text = "0" if brief else "Overview"
+	views.get_child(1).tooltip_text = "Overview" if brief else ""
+	views.get_child(5).text = "F" if brief else "Fill  F"
+	views.get_child(5).tooltip_text = "Fill" if brief else ""
+	title_views()
 	views.add_theme_constant_override("separation",0 if brief else 4)
-	source_button.text = "5" if brief else "5  Source Control"
-	source_button.tooltip_text = "Source Control" if brief else ""
 	warning.text = "!" if brief else "Not updating"
 	warning.tooltip_text = "Not updating" if brief else ""
-	source.fit(size)
 	tree_button.custom_minimum_size.x = 90 if brief else 150
 	top.get_parent().position = Vector2(16,10)
 	top.get_parent().size = Vector2(size.x-32,44)
 	if dialog.visible:
 		center_dialog()
+
+# The buttons name what their panels show now.
+func title_views():
+	var brief := size.x < 900
+	for i in 3:
+		var control = views.get_child(i+2)
+		var title: String = panels[i].title()
+		var text := str(i+1) if brief else "%d  %s" % [i+1,title]
+		if control.text != text or control.tooltip_text != (title if brief else ""):
+			control.text = text
+			control.tooltip_text = title if brief else ""
+			# Room for either name, so switching moves no button.
+			var names := [] if brief else ["%d  %s" % [i+1,title],"%d  %s" % [i+1,panels[i].other()]]
+			control.custom_minimum_size.x = names.map(func(s): return panels[i].font.get_string_size(s,HORIZONTAL_ALIGNMENT_LEFT,-1,13).x+8).reduce(maxf,0.0)
 
 func center_dialog():
 	dialog.size = Vector2(minf(510,size.x-32),0)
@@ -233,6 +240,7 @@ func prompt():
 	titled = NONE
 	# Keys must not reach a control behind the dialog.
 	get_viewport().gui_release_focus()
+	source.release()
 	Input.set_default_cursor_shape(Input.CURSOR_ARROW)
 	if not gesture.is_empty():
 		cancel()
@@ -352,9 +360,10 @@ func apply_repo(info, keep := false):
 	tree_button.text = "Open repository…" if snapshot.get("chooser",false) else snapshot.root.replace("\\","/").get_file()+"  ▾"
 	tree_button.tooltip_text = snapshot.root
 	reset_view(keep)
-	source.hide()
-	source_button.disabled = snapshot.get("chooser",false)
-	if not source_button.disabled:
+	# Another worktree keeps the view, as it keeps the framing.
+	if not keep:
+		source.switch(false)
+	if not snapshot.get("chooser",false):
 		source.update()
 	if snapshot.get("chooser",false):
 		chooser()
@@ -381,7 +390,7 @@ var retry_delay := 2.0
 var misses := 0 # refreshes that failed in a row
 var trouble := "" # why the last one did
 var read_at := "" # when the repository was last read
-var followed := {} # the diff that the background read brings back for Source Control
+var followed := {} # the open file that the background read brings back
 
 func confirmed():
 	misses = 0
@@ -456,22 +465,18 @@ func watch_repo(delta,minimized):
 			backup = BACKUP_INTERVAL
 			merge_repo(result,followed)
 	if dirty and cooldown <= 0:
-		# Only what comes from the working tree can change.
-		var path = data.file if data.content.get("source") == "" else ""
-		var request = {"action":"refresh","git":snapshot.git,"root":snapshot.root,"path":path,"kind":data.content.get("kind","").to_lower()}
-		followed = source.wanted() if source.visible else {}
-		if not followed.is_empty():
-			request.patch = followed
+		followed = data.followed()
+		var request = {"action":"refresh","git":snapshot.git,"root":snapshot.root}.merged(followed)
 		obsolete = false
 		dirty = background.start(execute.bind(snapshot.node,snapshot.helper,request)) != OK
 		cooldown = 2.0
 
+# Takes the file that was asked for along with the rest. Another one can be open by now.
 func merge_repo(info, asked = {}):
 	confirmed()
-	if info.has("patch"):
-		source.follow(asked,info.patch)
-		info.erase("patch")
-	var lines = data.clean(info.get("preview",data.lines)) if data.content.get("source") == "" else data.lines
+	# A diff that is still being read may be older than this.
+	source.overtaken = true
+	var lines = data.clean(info.get("preview",data.lines)) if asked == data.followed() else data.lines
 	info.erase("preview")
 	if lines == data.lines and info.keys().all(func(k): return info[k] == snapshot[k]):
 		return
@@ -652,6 +657,8 @@ func complete(result):
 		"changes":
 			data.select(pending.id)
 			data.set_changes(result.changes)
+			# What is selected in History decides: a commit has changes, uncommitted work a Commit.
+			source.switch(false)
 			panels[2].offset = 0
 			refresh()
 			follow()
@@ -674,10 +681,10 @@ func follow():
 		panels[2].seek(panels[2].rows.find(data.file))
 
 func working_tree():
-	source.hide()
 	dialog.hide()
 	data.select(-1)
 	data.set_changes(snapshot.working)
+	source.switch(true)
 	panels[2].offset = 0
 	refresh()
 	follow()
@@ -742,28 +749,30 @@ func reveal(id):
 	panel.offset = 0 if row < fits else (row-2)*panel.ROW
 
 # Opening again what is already open keeps the place in it, but not where it came from.
-func open(path, mode, listed := false):
+func open(path, mode, listed := false, side := ""):
 	if worker.is_started():
 		return
-	source.hide()
 	remember()
-	var entry = data.entry(path,mode,listed)
+	var entry = data.entry(path,mode,listed,side)
 	var held: bool = data.holds(entry)
 	if held:
 		entry.merge(data.content)
 		data.content = entry
 		data.reading = true
 		refresh()
-	elif data.file == path and data.content.source == entry.source:
+	elif data.file == path and data.content.source == entry.source and data.content.side == side:
 		flip(entry)
 	# Writes can outrun the watcher, so read a local file again.
 	if not held or entry.source == "":
 		read(entry)
-	face_viewer()
+	# In the overview, Commit stays in reach beside its diff.
+	face_viewer(side != "" and orbit.target.panel < 0)
 
 func read(entry):
 	var ticket = data.request(entry)
-	if data.live:
+	if entry.side != "":
+		source.read(ticket)
+	elif data.live:
 		read_repo(entry.kind.to_lower(),snapshot.root,-1,entry.file)
 	else:
 		arrived(ticket,data.sample())
@@ -803,29 +812,41 @@ func flip(entry):
 		entry.spot = data.content.get("other",TOP_LEFT)
 		entry.other = spotted()
 
-# History and File share the center. Put the hidden one there, or face the one that shows.
+# A number faces its panel. Pressed again there, it switches what the panel shows.
+func press(i):
+	if orbit.target.panel == i and panels[i].switchable():
+		switch_view(i)
+	else:
+		focus(i)
+
+func switch_view(i):
+	if i == 1:
+		show_center(data.mode == "Graph")
+	else:
+		cancel_pointer()
+		titled = HERE
+		source.switch(not source.visible)
+
+# History and File share the center. Put the hidden one there without changing the framing.
 func show_center(content: bool):
 	if content and data.content.is_empty():
 		return
-	source.hide()
-	# At full width only the filled panel is in sight.
-	if content == (data.mode != "Graph") and (filled(1) or not orbit.target.fill):
-		focus(1)
-		return
 	if content:
 		remember()
-	data.reading = content
+		data.reading = true
+	else:
+		data.rest()
 	panels[1].hover = -1
 	refresh()
 	face_viewer(orbit.target.panel < 0)
 
 func previous():
 	if filled(2):
-		data.reading = false
+		data.rest()
 		refresh()
 		arrive(1)
 	elif data.mode != "Graph":
-		data.reading = false
+		data.rest()
 		refresh()
 		if orbit.target.fill and origin >= 0:
 			arrive(origin)
@@ -855,7 +876,6 @@ func arrive(i):
 
 # Full width is a mode: moving on to another panel's content keeps it.
 func face(i):
-	source.hide()
 	cancel_pointer()
 	orbit.go(orbit.view(i,1,Vector2(0.5,0.5),orbit.target.fill))
 
@@ -867,12 +887,10 @@ func leave():
 	led = false
 
 func focus(i):
-	source.hide()
 	leave()
 	orbit.go(orbit.view(i))
 
 func fill():
-	source.hide()
 	if orbit.target.fill:
 		shrink()
 	else:
@@ -892,7 +910,6 @@ func shrink():
 	orbit.go(restore if restore.panel in [-1,i] else orbit.view(i))
 
 func zoom(factor: float, point := Vector2(-1,-1)):
-	source.hide()
 	var state = orbit.target
 	var i: int = state.panel
 	var hit := orbit.hit(point) if point.x >= 0 else -1
@@ -926,7 +943,7 @@ func cancel_pointer():
 	if gesture.get("kind") == "editor":
 		var release := InputEventMouseButton.new()
 		release.button_index = MOUSE_BUTTON_LEFT
-		forward(release,gesture.last)
+		forward(gesture.panel,release,gesture.last)
 	elif gesture.get("kind") == "swap":
 		orbit.drop(gesture.order)
 	# A press on a moving panel holds it. Nothing else would let it go on.
@@ -941,13 +958,14 @@ func cancel():
 	cancel_pointer()
 	orbit.cancel()
 
-func forward(event, local):
+# Hand an event to the controls of a panel, in its own coordinates.
+func forward(i, event, local):
 	var copy = event.duplicate()
 	copy.position = local
 	copy.global_position = local
-	panels[1].get_viewport().push_input(copy,true)
+	panels[i].get_viewport().push_input(copy,true)
 
-# The engine leaves closing to this, because presses in Source Control may still be at work.
+# The engine leaves closing to this, because presses in Commit may still be at work.
 func _notification(what):
 	if what == NOTIFICATION_WM_CLOSE_REQUEST and source.leave():
 		get_tree().quit()
@@ -982,6 +1000,9 @@ func activate(i,p,double):
 		if (kind == "Diff") != (data.mode == "Diff"):
 			toggle_kind()
 		return
+	if panel.switch_at(p):
+		switch_view(i)
+		return
 	var leaving: bool = (filled(2) if i == 2 else i == 1 and data.mode != "Graph") and p.y >= 52 and p.y < panel.TOP and p.x < 100
 	if double and p.y < panel.TOP and not leaving:
 		if filled(i):
@@ -989,7 +1010,8 @@ func activate(i,p,double):
 		else:
 			expand(i)
 	elif p.y < 52 and p.x >= panel.size.x-58:
-		focus(i)
+		press(i)
+		titled = HERE
 	elif leaving:
 		previous()
 	elif p.y < 52:
@@ -1032,9 +1054,8 @@ func key(event):
 		panels[1].editor.copy()
 	elif not event.alt_pressed and not event.is_command_or_control_pressed():
 		match event.keycode:
-			KEY_0, KEY_1, KEY_3: focus(event.keycode-KEY_1)
-			KEY_2: show_center(false)
-			KEY_4: show_center(true)
+			KEY_0: focus(-1)
+			KEY_1, KEY_2, KEY_3: press(event.keycode-KEY_1)
 			KEY_SPACE: toggle_kind()
 			KEY_R: reset()
 			KEY_W, KEY_A, KEY_S, KEY_D:
@@ -1048,7 +1069,6 @@ func key(event):
 			KEY_LEFT, KEY_RIGHT:
 				var i: int = orbit.target.panel
 				focus(orbit.at_place(clampi((1 if i < 0 else orbit.place[i])+(1 if event.keycode == KEY_RIGHT else -1),0,2)))
-			KEY_5: source.open()
 			KEY_F: fill()
 
 func _input(event):
@@ -1069,12 +1089,10 @@ func _input(event):
 			dialog.hide()
 			get_viewport().set_input_as_handled()
 		return
-	if source.visible:
+	if event is InputEventKey:
 		if source.take(event):
 			get_viewport().set_input_as_handled()
-		return
-	if event is InputEventKey:
-		if event.pressed and (not event.echo or event.keycode in [KEY_UP,KEY_DOWN]):
+		elif event.pressed and (not event.echo or event.keycode in [KEY_UP,KEY_DOWN]):
 			key(event)
 		return
 	if event is InputEventMagnifyGesture:
@@ -1088,12 +1106,16 @@ func _input(event):
 		drag(event)
 		get_viewport().set_input_as_handled()
 		return
-	if top.get_parent().get_rect().has_point(pos):
-		Input.set_default_cursor_shape(Input.CURSOR_ARROW)
-		return
+	var on_top: bool = top.get_parent().get_rect().has_point(pos)
 	var i := orbit.hit(pos)
 	var p := orbit.pixel(i,pos) if i >= 0 else Vector2.ZERO
-	var editing: bool = i == 1 and data.mode != "Graph" and p.y >= panels[1].TOP
+	var editing: bool = i >= 0 and panels[i].native(p)
+	# Keys go to the message or the list of Commit until a click elsewhere.
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and (on_top or i != 2 or not editing):
+		source.release()
+	if on_top:
+		Input.set_default_cursor_shape(Input.CURSOR_ARROW)
+		return
 	if event is InputEventMouseMotion:
 		orbit.point(pos)
 		if previous_hover >= 0 and previous_hover != i:
@@ -1106,16 +1128,18 @@ func _input(event):
 			panels[i].over = panels[i].tab_at(p)
 			panels[i].redraw()
 		# Show what a drag would do: turn the view or pick up a panel.
-		Input.set_default_cursor_shape(Input.CURSOR_MOVE if i < 0 else Input.CURSOR_POINTING_HAND if panels[i].over >= 0 or panels[i].step_at(p) or panels[i].kind_at(p) != "" else Input.CURSOR_DRAG if p.y < panels[i].TOP else Input.CURSOR_ARROW)
+		Input.set_default_cursor_shape(Input.CURSOR_MOVE if i < 0 else Input.CURSOR_POINTING_HAND if panels[i].over >= 0 or panels[i].step_at(p) or panels[i].switch_at(p) or panels[i].kind_at(p) != "" else Input.CURSOR_DRAG if p.y < panels[i].TOP else Input.CURSOR_ARROW)
 		if editing:
-			forward(event,p)
+			forward(i,event,p)
 		return
+	# Over the header of a panel with controls, the wheel goes to them too.
+	var below := Vector2(p.x,maxf(p.y,panels[1].TOP+10))
+	var scrolls: bool = i >= 0 and panels[i].native(below)
 	if event is InputEventPanGesture:
-		if i == 1 and data.mode != "Graph":
-			p.y = maxf(p.y,panels[1].TOP+10)
+		if scrolls:
 			var copy = event.duplicate()
-			copy.position = p
-			panels[1].get_viewport().push_input(copy,true)
+			copy.position = below
+			panels[i].get_viewport().push_input(copy,true)
 		elif i >= 0:
 			panels[i].scroll(event.delta.y*30)
 		return
@@ -1126,9 +1150,8 @@ func _input(event):
 		var direction := -1 if button_id == MOUSE_BUTTON_WHEEL_UP else 1
 		if i < 0 or event.alt_pressed:
 			zoom(pow(1.15,-direction*event.factor),pos)
-		elif i == 1 and data.mode != "Graph":
-			p.y = maxf(p.y,panels[1].TOP+10)
-			forward(event,p)
+		elif scrolls:
+			forward(i,event,below)
 		else:
 			var step = direction*76*event.factor
 			if orbit.reduced:
@@ -1152,8 +1175,10 @@ func _input(event):
 		kind = "pan"
 	elif button_id == MOUSE_BUTTON_LEFT and i >= 0:
 		if editing:
+			if i == 2 and source.press(event,p):
+				return
 			kind = "editor"
-			forward(event,p)
+			forward(i,event,p)
 		elif p.x > panels[i].size.x-15 and p.y >= panels[i].TOP and panels[i].limit() > 0:
 			kind = "scroll"
 		else:
@@ -1197,7 +1222,7 @@ func drag(event):
 			panel.scroll((orbit.pixel(i,event.position).y-panel.TOP-thumb/2)/(height-thumb)*panel.limit()-panel.offset)
 		elif g.kind == "editor":
 			g.last = orbit.pixel(i,event.position)
-			forward(event,g.last)
+			forward(i,event,g.last)
 	elif event is InputEventMouseButton and event.button_index == g.button and not event.pressed:
 		gesture = {}
 		if g.interrupted and not event.canceled and g.kind in ["click","editor","scroll"]:
@@ -1207,7 +1232,7 @@ func drag(event):
 			gesture = g
 			cancel()
 		elif g.kind == "editor":
-			forward(event,orbit.pixel(i,event.position))
+			forward(i,event,orbit.pixel(i,event.position))
 		elif g.kind == "turn":
 			orbit.held = false
 			if g.moved:
@@ -1225,6 +1250,6 @@ func drag(event):
 			orbit.settle()
 			orbit.go(orbit.target)
 		elif not g.moved and (g.kind == "click" or g.kind == "pan" and g.button == MOUSE_BUTTON_LEFT
-			and i >= 0 and (i != 1 or data.mode == "Graph" or g.local.y < panels[1].TOP)):
+			and i >= 0 and not panels[i].native(g.local)):
 			# Holding Cmd or Ctrl without dragging is still a click.
 			activate(i,g.local,g.double)

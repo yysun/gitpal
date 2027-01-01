@@ -53,6 +53,17 @@ test('each half of a partly staged file has its own diff', t => {
   assert.equal(diff('unstaged'), 'No unstaged changes')
   act('unstage', odd)
   assert.equal(diff('staged'), 'No staged changes')
+  // The text of each half, and a file that Git does not know yet.
+  const text = (side, path = odd) => detail({ root, action: 'file', path, side }, git).text
+  act('stage', odd)
+  put(odd, 'four\n')
+  assert.deepEqual([text('staged'), text('unstaged')], ['three', 'four\n'])
+  put('0:new', 'x\n')
+  assert.match(detail({ root, action: 'diff', path: '0:new', side: 'unstaged' }, git).text, /^new file\n.*\n\+x$/)
+  assert.equal(text('staged', '0:new'), 'This file is not staged')
+  act('stage', '0:new')
+  assert.equal(text('staged', '0:new'), 'x')
+  assert.equal(detail({ root, action: 'diff', path: '0:new', side: 'unstaged' }, git).text, 'No unstaged changes')
 })
 
 test('stage and unstage only the named files, also before the first commit', t => {
@@ -113,13 +124,13 @@ test('a request larger than a command line goes through the reader', t => {
   const paths = Array.from({ length: 6000 }, (_, i) => 'many/' + 'long-name-'.repeat(18) + i)
   paths.forEach(path => put(path, ''))
   const file = join(base, 'request.json')
-  writeFileSync(file, JSON.stringify({ root, git, action: 'stage', paths, patch: { path: paths[0], side: 'staged' } }))
+  writeFileSync(file, JSON.stringify({ root, git, action: 'stage', paths, path: paths[0], kind: 'diff', side: 'staged' }))
   assert.ok(readFileSync(file).length > 1 << 20)
   const answer = JSON.parse(Buffer.from(execFileSync(process.execPath, [reader, '--file', file],
     { encoding: 'utf8', maxBuffer: 1 << 28 }), 'base64').toString())
   assert.equal(answer.error, undefined)
   assert.equal(answer.fresh.working.filter(([, code]) => code === 'A.').length, 6000)
-  assert.match(answer.fresh.patch, /new file/)
+  assert.match(answer.fresh.preview, /new file/)
 })
 
 test('reading runs no filter or hook and keeps the index, staging applies the filter', async t => {
@@ -372,7 +383,7 @@ test('a commit checks the list after another program finishes staging', async t 
   assert.equal(run('rev-parse', 'HEAD'), head)
 })
 
-if (process.env.GITPAL_TEST_ENGINE) test('Godot Source Control', { concurrency: true }, async t => {
+if (process.env.GITPAL_TEST_ENGINE) test('Godot Commit', { concurrency: true }, async t => {
   await Promise.all(['view', 'stage', 'commit', 'merge', 'slow', 'many', 'overtaken', 'failing', 'close'].map(name => t.test(name, async t => {
     const { base, root, git, run, put } = fixture(t, { commit: false })
     for (const path of ['b.txt', 'gone.txt']) put(path, '1\n')

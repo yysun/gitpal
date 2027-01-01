@@ -235,7 +235,7 @@ func mixed():
 	key(KEY_F)
 	rest()
 	check(o.place == [1,0,2] and o.stable.panel == -1,"leaving from Files keeps the order")
-	for k in [KEY_F,KEY_4]:
+	for k in [KEY_F,KEY_ESCAPE]:
 		o.drop([1,0,2])
 		w.expand(0)
 		rest()
@@ -502,10 +502,17 @@ func centers():
 	w.switch_tree()
 	w.switch_tree()
 	rest()
-	key(KEY_4)
+	for k in [KEY_4,KEY_5]:
+		key(k)
+		rest()
+		check(d.mode == "Graph" and o.stable.panel == -1,"no such view")
+	for n in 2:
+		key(KEY_2)
+		rest()
+		w._process(0)
+		check(d.mode == "Graph" and o.stable.panel == 1 and not w.panels[1].switchable(),"only History while no file is open")
+	w.focus(-1)
 	rest()
-	w._process(0)
-	check(d.mode == "Graph" and o.stable.panel == -1 and w.views.get_child(5).disabled,"nothing to show while no file is open")
 	var editor = w.panels[1].editor
 	click(row(1,200,3))
 	graph_to(2)
@@ -522,26 +529,56 @@ func centers():
 			o.drop(order.duplicate())
 			o.go(from.duplicate())
 			rest()
-			for k in [KEY_2,KEY_4]:
-				key(k)
+			for content in [false,true]:
+				w.show_center(content)
 				rest()
 				check(o.stable.panel == (-1 if from.panel < 0 else 1) and o.stable.fill == from.fill,"showing a view keeps the framing")
-				check(d.mode == ("Graph" if k == KEY_2 else "Diff"),"the key shows its view")
+				check(d.mode == ("Diff" if content else "Graph"),"the view shows")
 				check(from.fill or o.place[1] == 1,"the view is in the middle")
 				w._process(0)
-				var lit = range(1,6).filter(func(i): return not w.views.get_child(i).flat)
-				check(lit == [1 if from.panel < 0 else 3 if k == KEY_2 else 5],"its button is lit")
+				var lit = range(1,5).filter(func(i): return not w.views.get_child(i).flat)
+				check(lit == [1 if from.panel < 0 else 3] and w.views.get_child(3).text.ends_with("File" if content else "History"),"its button is lit and names the view")
 			check(kept.call(),"the place in the file is kept")
 			check(d.revision == 3 and w.panels[1].offset == 2*w.panels[1].ROW,"the place in the graph is kept")
-			key(KEY_4)
+			# By key: the first press faces the center as it is, the next ones switch it.
+			o.drop(order.duplicate())
+			o.go(from.duplicate())
 			rest()
-			check(o.stable.panel == 1 and not o.stable.fill,"pressing again faces it")
+			if from.panel != 1:
+				key(KEY_2)
+				rest()
+				check(o.stable.panel == 1 and not o.stable.fill and d.mode == "Diff","the first press faces it")
+			for view in ["Graph","Diff"]:
+				key(KEY_2)
+				rest()
+				check(d.mode == view and o.stable.panel == 1 and o.stable.fill == (from.fill and from.panel == 1),"the next press switches")
+			check(kept.call(),"and keeps the place")
+			w.focus(1)
+			rest()
 			framed(1)
+	# By the header: the name of the other view in History, Back in File.
+	for order in [[0,1,2],[1,0,2]]:
+		w.show_center(true)
+		o.drop(order.duplicate())
+		w.focus(-1)
+		rest()
+		click(at(1,40,73))
+		rest()
+		check(d.mode == "Graph","Back shows History")
+		w.focus(-1)
+		o.drop(order.duplicate())
+		rest()
+		var spot = w.panels[1].switch_area().get_center()
+		check(w.panels[1].switch_at(spot),"File is offered")
+		click(at(1,spot.x,spot.y),true)
+		rest()
+		check(d.mode == "Diff" and o.stable.panel == -1 and not o.stable.fill,"a double click switches once")
+	w.focus(-1)
 	o.drop([0,1,2])
 	# Reading the same file from full-width Changes leads back there.
 	w.expand(2)
 	rest()
-	key(KEY_4)
+	w.show_center(true)
 	rest()
 	key(KEY_LEFT,false,true)
 	rest()
@@ -550,7 +587,7 @@ func centers():
 	rest()
 	filled(1)
 	check(d.mode == "Graph","then to History")
-	key(KEY_4)
+	key(KEY_2)
 	rest()
 	key(KEY_LEFT,false,true)
 	rest()
@@ -561,7 +598,7 @@ func centers():
 	# Another commit does not change what is open.
 	click(row(1,200,8))
 	check(d.revision == 10 and d.file == files[0] and not d.follows(),"the file stays open")
-	key(KEY_4)
+	w.show_center(true)
 	rest()
 	check(kept.call() and d.content.label == d.hash_for(3),"it still names its commit")
 	for n in [1,2,3,3]:
@@ -595,6 +632,7 @@ func centers():
 	key(KEY_BRACKETRIGHT)
 	mouse(spot+Vector2(60,0),1,false)
 	key(KEY_2)
+	key(KEY_2)
 	rest()
 	check(d.mode == "Graph" and w.gesture.is_empty() and not o.moving,"keys during a turn")
 	# A key while a press holds a moving panel lets it finish.
@@ -602,7 +640,7 @@ func centers():
 		w.show_center(true)
 		w.focus(-1)
 		rest()
-		key(KEY_4)
+		key(KEY_2)
 		for n in 4:
 			o._process(1/60.0)
 		mouse(at(1,300,300))
@@ -666,7 +704,7 @@ func centers():
 	w.open(files[1],"Diff",true)
 	check(editor.scroll_vertical == 20 and d.beside(1) != "","the list is back")
 	# Text and diff of the same file, by key and by click.
-	key(KEY_4)
+	w.focus(1)
 	rest()
 	editor.scroll_vertical = 20
 	for order in [[0,1,2],[1,0,2]]:
@@ -836,7 +874,8 @@ func pans():
 					key(KEY_ESCAPE)
 					mouse(middle-Vector2(90,60),3,false)
 					check(o.pose == before and o.stable.anchor == end,"escape puts the pan back")
-		key(KEY_2 if not content else KEY_4)
+		w.show_center(content)
+		w.focus(1)
 		rest()
 		framed(1)
 		# What already fits does not move.

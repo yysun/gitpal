@@ -1,4 +1,4 @@
-# Source Control through real pointer and key events against disposable Git repositories.
+# Commit, in the last panel, through real pointer and key events against disposable Git repositories.
 # Run by test/source.test.mjs, which passes a config file and the name of one scenario.
 extends SceneTree
 
@@ -77,8 +77,21 @@ func click(pos, double := false):
 	mouse(pos,true,double)
 	mouse(pos,false)
 
+# Commit is in a panel, so its controls are where the projection puts them.
+func at(p):
+	w.orbit.finish()
+	w.orbit.land(1)
+	return w.orbit.screen(2,p)
+
 func press(control):
-	click(control.global_position+control.size/2)
+	var middle = control.global_position+control.size/2
+	click(at(middle) if s.is_ancestor_of(control) else middle)
+
+func lines():
+	return w.panels[1].editor.text
+
+func has(text):
+	return lines().contains(text)
 
 func item(group, path := ""):
 	var heading = s.list.get_root().get_first_child()
@@ -96,7 +109,7 @@ func cell(group, path, column):
 	var row = item(group,path)
 	check(row != null,"no row "+group+" "+path)
 	var area = s.list.get_item_area_rect(row,column)
-	return s.list.global_position+area.get_center()
+	return at(s.list.global_position+area.get_center())
 
 func sign_of(group, path := "", double := false):
 	click(cell(group,path,2),double)
@@ -104,9 +117,17 @@ func sign_of(group, path := "", double := false):
 func groups():
 	return [s.found.conflicts,s.found.staged,s.found.unstaged]
 
-# The list has no rows to press before it is drawn once.
+# In the overview. The list has no rows to press before it is drawn once.
 func show_view():
-	key(KEY_5,false,53)
+	s.release()
+	for i in 2:
+		if not s.visible:
+			key(KEY_3,false,51)
+	key(KEY_0,false,48)
+	check(s.visible and w.orbit.target.panel == -1,"Commit in the overview")
+	# Controls take their places a frame after the panel has its size.
+	w.orbit.finish()
+	w.orbit.land(1)
 	for i in 3:
 		await process_frame
 
@@ -143,35 +164,54 @@ func view():
 	put("dir/new é [1].txt","fresh")
 	DirAccess.remove_absolute(config.a.path_join("gone.txt"))
 	await until(func(): return w.data.working == 3,"status")
-	w.focus(2)
-	w.orbit.finish()
-	w.open("b.txt","File")
-	await idle()
-	var before = [w.orbit.target.duplicate(),w.orbit.place.duplicate(),w.data.mode,w.data.codes.duplicate(),w.panels[2].rows.duplicate()]
+	# 3 faces the panel, and then switches it. Nothing has a 4 or a 5.
+	for code in [KEY_4,KEY_5]:
+		key(code)
+		check(w.orbit.target.panel == -1 and not s.visible,"no such view")
+	for shows in [false,true,false,true]:
+		key(KEY_3)
+		w.orbit.finish()
+		w._process(0)
+		check(w.orbit.target.panel == 2 and s.visible == shows and w.views.get_child(4).text == ("3  Commit" if shows else "3  Changes"),"3 switches "+str(shows))
 	await show_view()
-	check(s.visible and w.source_button.text == "5  Source Control" and not w.source_button.flat and w.views.get_child(2).flat,"5 opens the view")
 	check(groups() == [[],["b.txt"],["b.txt","dir/new é [1].txt","gone.txt"]],"groups "+str(groups()))
 	check(item("conflicts") == null and item("staged").get_text(0) == "Staged Changes   1" and item("unstaged").get_text(0) == "Changes   3","headings")
 	check(["M","U","D"] == ["b.txt","dir/new é [1].txt","gone.txt"].map(func(p): return item("unstaged",p).get_text(3)),"letters")
 	check(item("unstaged","dir/new é [1].txt").get_text(1) == "dir" and s.target.text == "to main","folder and branch")
 	check("main" in s.message.placeholder_text,"placeholder")
+	# Each half opens in the center, and the overview stays.
 	click(cell("staged","b.txt",0))
-	await until(func(): return s.patch.text.contains("+staged"),"staged diff")
+	await until(func(): return has("+staged"),"staged diff")
+	check(w.data.content.label == "Staged" and w.orbit.target.panel == -1 and s.visible,"beside the list")
+	key(KEY_SPACE)
+	await until(func(): return lines() == "staged","text of the staged half")
+	key(KEY_SPACE)
+	await until(func(): return has("+staged"),"and its diff")
 	click(cell("unstaged","b.txt",0))
-	await until(func(): return s.patch.text.contains("-staged") and s.patch.text.contains("+unstaged"),"unstaged diff")
-	key(KEY_DOWN)
-	await until(func(): return s.patch.text == "fresh","arrow key shows the new file")
-	key(KEY_UP)
-	await until(func(): return s.patch.text.contains("+unstaged"),"arrow key back")
-	# A diff follows edits in place, while the Viewer follows its own file.
+	await until(func(): return has("-staged") and has("+unstaged"),"unstaged diff")
+	key(KEY_SPACE)
+	await until(func(): return lines() == "unstaged\n","text of the file")
+	key(KEY_SPACE)
+	await until(func(): return has("+unstaged"),"and its diff")
+	check(w.data.listing().size() == 3,"previous and next walk the group")
+	# The arrow keys of the list, and previous and next, go the same way.
+	for step in [[KEY_DOWN,KEY_UP],[KEY_BRACKETRIGHT,KEY_BRACKETLEFT]]:
+		key(step[0])
+		await until(func(): return has("+fresh"),"the next file")
+		await idle()
+		check(s.list.get_selected() == item("unstaged","dir/new é [1].txt"),"the list follows")
+		key(step[1])
+		await until(func(): return has("+unstaged"),"and back")
+		await idle()
+		check(s.list.get_selected() == item("unstaged","b.txt"),"the list follows back")
+	# A diff follows edits in place.
 	put("b.txt","line\n".repeat(300)+"end")
-	await until(func(): return s.patch.text.contains("+end") and w.data.lines.ends_with("end"),"both follow")
-	s.patch.scroll_vertical = 120
+	await until(func(): return has("+end"),"follows")
+	w.panels[1].editor.scroll_vertical = 120
 	await process_frame
 	put("b.txt","line\n".repeat(300)+"later")
-	await until(func(): return s.patch.text.contains("+later"),"edit")
-	check(s.patch.scroll_vertical == 120,"reading position")
-	check(w.data.lines.ends_with("later") and not w.data.lines.contains("@@"),"Viewer keeps its file")
+	await until(func(): return has("+later"),"edit")
+	check(w.panels[1].editor.scroll_vertical == 120,"reading position")
 	# Folding survives a refresh and hides nothing else.
 	click(cell("unstaged","",0))
 	check(item("unstaged").collapsed,"fold")
@@ -179,41 +219,99 @@ func view():
 	await until(func(): return "z" in s.found.unstaged,"refresh")
 	check(item("unstaged").collapsed and not item("staged").collapsed,"still folded")
 	click(cell("unstaged","",0))
-	# Every way out leaves the panels alone.
-	key(KEY_ESCAPE)
-	check(not s.visible,"Escape leaves")
-	check([w.orbit.target,w.orbit.place,w.data.mode] == before.slice(0,3),"panels where they were")
-	check(w.panels[2].rows == w.data.changes() and w.data.codes["b.txt"] == "MM" and w.panels[2].rows is Array and "b.txt" in w.panels[2].rows,"Changes as before")
-	for i in 5:
-		key(KEY_5,false,53)
-		key(KEY_0+i,false,48+i)
+	# Changes lists files as before, and Commit returns as it was.
+	w.focus(2)
+	key(KEY_3)
+	check(not s.visible and w.panels[2].rows == w.data.changes() and w.data.codes["b.txt"] == "MM","Changes as before")
+	check(lines().contains("+later") and w.data.mode == "Diff","the open file stays")
+	# By the name in the header, in each of its places.
+	for order in [[0,1,2],[2,1,0],[0,2,1]]:
+		w.orbit.drop(order)
+		w.focus(-1)
 		w.orbit.finish()
-		check(not s.visible and (w.data.mode == ("Graph" if i == 2 else "File") if i in [2,4] else w.orbit.target.panel == i-1),"digit leaves "+str(i))
-	for control in w.views.get_children():
-		key(KEY_5,false,53)
-		press(control)
-		check(not s.visible,"header button leaves "+control.text)
-	# Opening the view lets go of a key that was moving a panel.
-	key(KEY_1)
-	for i in 4:
-		w.zoom(1.22)
-	w.orbit.finish()
-	w.walking.append(KEY_W)
-	w.walk(40)
-	var panned = w.orbit.target.anchor
-	check(w.orbit.held,"panning")
-	press(w.source_button)
-	check(s.visible and w.walking.is_empty() and not w.orbit.held,"header button opens")
-	await until(func(): return not w.orbit.moving,"at rest")
-	w.cancel()
-	check(w.orbit.target.anchor == panned,"the pan stays")
+		w.orbit.land(1)
+		var shown = s.visible
+		var name = at(w.panels[2].switch_area().get_center())
+		click(name)
+		click(name,true)
+		check(s.visible != shown and w.orbit.target.panel == -1 and not w.orbit.target.fill,"the header switches once "+str(order))
+	w.orbit.drop([0,1,2])
+	await show_view()
+	# Typing stays in the box, until a click or Escape.
+	var before = [w.orbit.target.duplicate(),w.data.mode,w.data.file]
+	press(s.message)
+	type("0123 wasd fr [] 你好")
+	key(KEY_LEFT)
+	key(KEY_DOWN)
+	check(s.message.text == "0123 wasd fr [] 你好" and s.visible and w.walking.is_empty(),"typed "+s.message.text)
+	check([w.orbit.target,w.data.mode,w.data.file] == before,"no shortcut acts")
+	for leave in 3:
+		press(s.message)
+		check(s.message.has_focus(),"focus")
+		if leave == 0:
+			key(KEY_ESCAPE)
+		elif leave == 1:
+			click(w.orbit.screen(0,Vector2(100,20)))
+		else:
+			press(w.views.get_child(1))
+		check(not s.message.has_focus(),"the box lets go "+str(leave))
+		w.focus(-1)
+	w.orbit.drop([0,1,2])
+	w.focus(0)
+	type("2")
+	check(w.orbit.target.panel == 1 and not s.message.text.ends_with("2"),"then keys are shortcuts")
+	# At full width a file leads to the center and Back to the list. What is out of sight is not committed.
+	s.message.text = ""
+	w.expand(2)
+	click(cell("staged","b.txt",0))
+	await until(func(): return has("+staged"),"opened at full width")
+	check(w.filled(1),"in the center")
+	key(KEY_ENTER,true)
+	check(not s.blocked and not s.message.has_focus(),"no commit from there")
+	key(KEY_LEFT,false)
+	w.expand(2)
+	click(cell("unstaged","z",0))
+	await until(func(): return has("+x"),"another")
+	w.previous()
+	check(w.filled(2) and s.visible,"Back returns to Commit")
+	# Another commit is a matter of Changes. The message and the open file stay.
+	s.message.text = "Mine"
+	w.focus(-1)
+	w.show_center(false)
+	w.select_revision(0)
+	await idle()
+	check(not s.visible and w.data.revision == 0 and w.panels[2].rows == w.data.changes() and w.data.file == "z","a commit shows its changes")
+	await show_view()
+	check(s.message.text == "Mine" and w.data.revision == 0 and groups()[1] == ["b.txt"],"Commit still lists the working tree")
+	click(cell("staged","b.txt",0))
+	await until(func(): return has("+staged"),"its diff, whatever is selected")
+	check(w.data.revision == 0 and w.data.content.source == "","and the commit stays selected")
+	# Clicks in History: a commit shows Changes, uncommitted work shows Commit.
+	w.show_center(false)
+	w.focus(-1)
+	var graph = w.panels[1]
+	graph.scroll(-graph.offset)
+	for n in [1,0,0,1,0]:
+		click(w.orbit.screen(1,Vector2(200,graph.TOP+(n+0.5)*graph.ROW)))
+		await idle()
+		check(w.data.revision == n-1 and s.visible == (n == 0),"row %d of History" % n)
+	key(KEY_3)
+	key(KEY_3)
+	check(not s.visible and w.data.revision == -1,"3 still shows its Changes")
+	click(w.orbit.screen(1,Vector2(200,graph.TOP+0.5*graph.ROW)))
+	check(s.visible and s.message.text == "Mine","and a click Commit again, with its message")
+	w.focus(-1)
+	# Going to History at once wins over a diff that is still being read.
+	w.open("z","Diff",true,"unstaged")
+	w.show_center(false)
+	await idle()
+	check(w.data.mode == "Graph","History stays")
 	key(KEY_K,true)
 	check(w.dialog.visible,"search")
-	w.find_matches("gone")
 	w.find_matches("new é")
 	w.choose(0)
 	await idle()
-	check(not s.visible and w.data.lines == "fresh","search result is in view")
+	check(w.data.lines == "fresh" and w.orbit.target.panel == 1 and s.list.get_selected() == null,"search result is in view")
 
 func stage():
 	put("a 1.txt","x")
@@ -240,48 +338,48 @@ func stage():
 	check(groups() == [[],["a 1.txt","a [1].txt","b.txt","gone.txt"],[]],"stage all "+str(groups()))
 	check(item("staged","gone.txt").get_text(3) == "D" and item("staged","a 1.txt").get_text(3) == "A","staged letters")
 	click(cell("staged","b.txt",0))
-	await until(func(): return s.patch.text.contains("+2"),"staged diff")
+	await until(func(): return has("+2"),"staged diff")
 	sign_of("staged")
 	await idle()
-	check(s.found.staged.is_empty() and s.patch.text == "No staged changes","unstage all "+s.patch.text)
+	check(s.found.staged.is_empty() and lines() == "No staged changes","unstage all "+lines())
 	# Two quick presses both count.
 	sign_of("unstaged","b.txt")
 	sign_of("unstaged","gone.txt")
 	await idle()
 	check(groups() == [[],["b.txt","gone.txt"],["a 1.txt","a [1].txt"]],"queued presses")
 	check(s.message.text == "Keep f0" and w.orbit.target.panel == -1,"typed letters are no shortcuts")
-	# A new file shows its text, and once staged no stale text.
+	# A new file is all additions, and once staged no stale text.
 	click(cell("unstaged","a 1.txt",0))
-	await until(func(): return s.patch.text == "x","text")
+	await until(func(): return has("+x"),"text")
 	sign_of("unstaged","a 1.txt")
 	await until(func(): return not s.busy(),"staged")
-	check(s.reader.is_started() or s.patch.text != "x","the diff is read again at once")
-	await until(func(): return s.patch.text == "No unstaged changes","stale text")
+	check(lines() == "No unstaged changes","stale text "+lines())
 	# A slow read of one file must not appear under the next one.
 	await idle()
-	s.asked = {"path":"gone.txt","side":"staged"}
+	s.ticket = w.data.request(w.data.entry("gone.txt","Diff",true,"staged"))
+	s.overtaken = false
 	s.reader.start(func():
 		OS.delay_msec(300)
 		return {"text":"slow"})
-	s.follow(s.wanted(),"new")
-	while s.reader.is_started():
-		check(s.patch.text != "slow","late text")
+	click(cell("staged","b.txt",0))
+	await process_frame
+	while not has("+2"):
+		check(lines() != "slow","late text")
 		await process_frame
-	check(s.patch.text != "slow","late text")
 	await idle()
-	check(s.patch.text == "No unstaged changes","right text "+s.patch.text)
+	check(has("+2") and w.data.file == "b.txt","right text "+lines())
 	# Staged as deleted, then created again: both halves are listed and the commit goes through.
 	put("gone.txt","again")
 	await until(func(): return "gone.txt" in s.found.unstaged,"created again")
 	check(item("staged","gone.txt").get_text(3) == "D" and item("unstaged","gone.txt").get_text(3) == "U","two entries")
 	click(cell("staged","gone.txt",0))
-	await until(func(): return s.patch.text.contains("deleted file"),"staged half")
+	await until(func(): return has("deleted file"),"staged half")
 	click(cell("unstaged","gone.txt",0))
-	await until(func(): return s.patch.text == "again","new half")
+	await until(func(): return has("+again"),"new half")
 	key(KEY_ENTER,true)
 	await idle()
 	check(subject() == "Keep f0" and git(["show","--name-status","--format=","--","gone.txt"]) == "D\tgone.txt","commit "+said())
-	# Opening the view in the middle of a drag must not stop refreshes.
+	# A key in the middle of a drag must not stop refreshes.
 	key(KEY_ESCAPE)
 	key(KEY_0)
 	w.orbit.finish()
@@ -426,7 +524,7 @@ func merge():
 	check(groups() == [["b.txt"],[],["unrelated"]] and item("conflicts","b.txt").get_text(3) == "!","conflict")
 	check(s.message.text == "Merge branch 'side'","prepared message "+s.message.text)
 	click(cell("conflicts","b.txt",0))
-	await until(func(): return s.patch.text.contains("<<<<<<<"),"conflict diff")
+	await until(func(): return has("<<<<<<<"),"conflict diff")
 	press(s.submit)
 	check("merge conflicts" in said(),"conflicts explained")
 	await choose("Close")
@@ -516,9 +614,8 @@ func slow():
 	# As a worktree tab does, which keeps the framing.
 	w.read_tree(config.b)
 	check(w.snapshot.root == config.a and not w.dialog.visible,"waits")
-	await show_view()
 	await until(func(): return w.snapshot.root == config.b,"then opens")
-	check(not s.visible,"another worktree starts at its panels")
+	check(s.visible and groups() == [[],[],["new.txt"]],"another worktree keeps the view")
 	check(w.orbit.target == framing,"same framing")
 	check("c.slow" in git(["diff","--cached","--name-only"]),"stage finished")
 	await show_view()
@@ -541,7 +638,7 @@ func slow():
 	await idle()
 	check("Git could not stage" in said() and w.snapshot.root == config.a,"failure cancels the switch "+said())
 	await choose("Close")
-	# A failure that arrives while the Viewer reads is still explained.
+	# A failure that arrives while another file is read is still explained.
 	sign_of("unstaged","d.slow")
 	key(KEY_ESCAPE)
 	key(KEY_1)
@@ -559,7 +656,9 @@ func many():
 	await idle()
 	check(w.data.working == 20000,"listed")
 	var start = Time.get_ticks_usec()
-	key(KEY_5)
+	key(KEY_3)
+	key(KEY_3)
+	check(s.visible,"Commit")
 	var opening = (Time.get_ticks_usec()-start)/1000
 	press(s.message)
 	s.list.scroll_to_item(item("unstaged","file10000"))
@@ -584,21 +683,21 @@ func overtaken():
 	await until(func(): return "b.txt" in s.found.unstaged,"status")
 	await show_view()
 	click(cell("unstaged","b.txt",0))
-	await until(func(): return s.patch.text.contains("+2"),"diff")
+	await until(func(): return has("+2"),"diff")
 	await idle()
 	var hold = [true]
-	s.asked = s.wanted()
+	s.overtaken = false
 	s.reader.start(func():
 		while hold[0]:
 			OS.delay_msec(10)
 		return {"text":"old"})
 	sign_of("unstaged","b.txt")
 	await until(func(): return not s.busy(),"staged")
-	check(s.patch.text == "No unstaged changes" and s.reader.is_started(),"newer diff "+s.patch.text)
+	check(lines() == "No unstaged changes" and s.reader.is_started(),"newer diff "+lines())
 	hold[0] = false
 	while s.reader.is_started():
 		await process_frame
-		check(s.patch.text == "No unstaged changes","overtaken diff "+s.patch.text)
+		check(lines() == "No unstaged changes","overtaken diff "+lines())
 	# The list of a search stays open while a slow stage brings in another program's commit.
 	put(".gitattributes","*.slow filter=slow\n")
 	git(["config","filter.slow.clean","sh -c 'sleep 2; cat'"])
@@ -636,7 +735,7 @@ func failing():
 	put("b.txt","2\n")
 	await until(func(): return w.warning.visible,"warning")
 	check(s.found.unstaged.is_empty(),"what shows is old")
-	for window in [Vector2i(560,360),Vector2i(1000,700)]:
+	for window in [Vector2i(560,360),Vector2i(900,700)]:
 		root.size = window
 		await process_frame
 		check(w.top.get_parent().get_combined_minimum_size().x <= window.x-32,"the warning fits "+str(window)+str(w.top.get_parent().get_combined_minimum_size()))
@@ -712,11 +811,14 @@ func run():
 	w.snapshot = config.snapshot
 	root.add_child(w)
 	await process_frame
-	key(KEY_5)
-	check(not s.visible and w.source_button.disabled,"no repository yet")
+	w.dialog.hide()
+	key(KEY_3)
+	key(KEY_3)
+	check(w.orbit.target.panel == 2 and not s.visible,"no repository yet")
+	w.focus(-1)
 	w.read_repo("inspect",config.a)
 	await idle()
-	check(w.snapshot.root == config.a and not w.source_button.disabled,"open")
+	check(w.snapshot.root == config.a and w.panels[2].switchable(),"open")
 	var scenario = OS.get_cmdline_user_args()[1]
 	await call(scenario)
 	print("PASS "+scenario)
