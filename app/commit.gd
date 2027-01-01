@@ -251,7 +251,7 @@ func poll():
 			if overtaken:
 				read(ticket)
 			else:
-				w.arrived(ticket,result.get("text",result.get("error","")),result.has("error"))
+				w.arrived(ticket,result.get("text",result.get("error","")),result.has("error"),result.get("markup"))
 	# The window may be reading behind its own dialog. Let it finish first.
 	if writer.is_started() and not writer.is_alive() and not w.worker.is_started():
 		written(writer.wait_to_finish())

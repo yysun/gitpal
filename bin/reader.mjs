@@ -1,6 +1,7 @@
 // One short-lived request per process. Watch notifications stay in the native helper.
 import { readFileSync } from 'node:fs'
 import { inspect, detail, discover, write } from './repo.mjs'
+import { preview } from './preview.mjs'
 
 const explain = error => error.code === 'ENOENT' ? 'Missing file or folder' : error.message.slice(0, 320)
 const attempt = read => { try { return read().text } catch (error) { return explain(error) } }
@@ -9,7 +10,10 @@ const attempt = read => { try { return read().text } catch (error) { return expl
 function refresh({ root, git, path, kind, side }, opening = false) {
   const result = inspect(root, git, opening)
   if (result.root !== root) return result
-  if (path) result.preview = attempt(() => detail({ root, action: kind, path, side }, git))
+  if (path) {
+    result.preview = attempt(() => detail({ root, action: kind, path, side }, git))
+    if (kind === 'file') result.markup = preview(path, result.preview, side === 'staged' ? null : root)
+  }
   return result
 }
 
@@ -27,7 +31,12 @@ try {
     try { result.fresh = refresh(request) } catch {}
     respond(result)
   } else if (request.action === 'inspect' || request.action === 'refresh') respond(refresh(request, request.action === 'inspect'))
-  else respond(detail(request, request.git))
+  else {
+    const result = detail(request, request.git)
+    if (request.action === 'file') result.markup = preview(request.path, result.text,
+      request.oid || request.side === 'staged' ? null : request.root)
+    respond(result)
+  }
 } catch (error) {
   respond({ error: explain(error) })
 }

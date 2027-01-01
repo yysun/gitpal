@@ -1,6 +1,10 @@
 # GitPal
 
-Inspect recent commits, and review, stage and commit working tree changes in a native Godot window. From the repository you want to inspect, run the development version with GitHub and npx.
+Inspect recent commits, and review, stage and commit working tree changes in a native Godot window.
+
+![GitPal showing the file tree, commit history, and files changed by the selected commit](docs/gitpal.png)
+
+From the repository you want to inspect, run the development version with GitHub and npx.
 
 ```sh
 npx "github:yysun/gitpal"
@@ -35,7 +39,11 @@ The repository watcher is a bundled C executable for Windows x64 or macOS Intel 
 
 **Files** lists tracked and nonignored untracked paths. Open a file for its current local text. The center shows **History** or **File**, one at a time, and the last panel **Changes** or **Commit**. The name of the other one is in the header. Click it to switch. **History** draws the 200 newest commits of HEAD, your local branches and other worktrees, and always at least HEAD's newest 100. Lines join each commit to its parents, with HEAD's line on the left. A label has the color of its line, and its icon shows a branch, a tag, or a folder for a branch that is open in a worktree. The branch you are on is filled. `main | origin` means that `origin/main` is at the same commit. Commits outside your branch are faded. With more than one worktree, tabs above the graph switch between them and keep your framing. Tabs and labels use the branch name, or the folder name of a worktree without a branch. A `+3` tab lists them all when three do not fit. A `+2` label means two more. Search finds commits by full label. Commits that only a remote branch, tag or stash can reach are not listed.
 
-**File** shows the open file as **Text** or **Diff**. Click either, or press Space. Long lines wrap at the edge of the panel. Files opened from Changes start as a diff, and others as text. In a commit, Text is the file as it was there. In the working tree, Diff shows staged and unstaged edits together, and an unchanged file has none. Its header names the commit a diff belongs to, or the working tree. It stays open, in the same place, while you look at History or select other commits. Opening another repository or worktree, or **Refresh repository**, closes it. A file opened from Changes also shows its position, such as `2 of 7`, with arrows to the previous and next file of that list.
+**File** opens Markdown in **Preview**. Choose **Text** to see the source. Local PNG, JPEG and WebP images display on their own or inline in Markdown. Image previews are limited to 8 MiB and 16 megapixels per document, with a maximum of 8192 pixels per side. Remote and unavailable images show their descriptions. Staged and historical Markdown use descriptions too, so they never show images from a different revision.
+
+For local HTML, **Open in browser** runs the page in your default browser. Only open pages you trust. GitPal starts a temporary localhost server for the page and web assets under its directory. It also serves stylesheets and shared assets from the repository’s `assets`, `static`, `css`, `js`, `images`, `fonts` and `data` folders. Root-relative URLs start at the worktree root. Hidden files and symbolic links are excluded. The server stops after 15 minutes of inactivity, when you open another page, reload the repository or close GitPal.
+
+Files opened from **Changes** start as a **Diff**. Press Space to switch between a file and its diff. Long lines wrap at the edge of the panel. In a commit, Text is the file as it was there. In the working tree, Diff shows staged and unstaged edits together, and an unchanged file has none. Its header names the commit a diff belongs to, or the working tree. It stays open, in the same place, while you look at History or select other commits. Opening another repository or worktree, or **Refresh repository**, closes it. A file opened from Changes also shows its position, such as `2 of 7`, with arrows to the previous and next file of that list.
 
 **Changes** starts with Git status (index and worktree columns). Select a commit in History to see its changed paths, then choose a path for the patch. Merges compare against the first parent. Renames appear as deletion and addition. Select the first row of the graph, which counts the uncommitted files, to open **Commit**. Use **••• → Refresh repository** to reload and reset the view.
 

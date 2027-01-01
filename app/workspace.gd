@@ -171,6 +171,8 @@ func _process(delta):
 	if worker.is_started() and not worker.is_alive():
 		complete(worker.wait_to_finish())
 	source.poll()
+	if not browser.is_empty() and not launched:
+		poll_browser()
 	# A notice would take the keys from someone who types a message, or replace a question.
 	if slow and Time.get_ticks_msec() >= slow and not dialog.visible and not source.message.has_focus():
 		notice()
@@ -211,7 +213,7 @@ func prompt():
 
 func menu():
 	prompt()
-	if data.mode != "Graph" and panels[1].editor.has_selection():
+	if data.mode != "Graph" and selected_text() != "":
 		button(options,"Copy selection",copy_selection)
 	button(options,"Switch repository…",switch_tree)
 	if data.live and not snapshot.get("chooser",false):
@@ -222,8 +224,14 @@ func menu():
 	button(options,"Close",dialog.hide)
 	center_dialog()
 
+func selected_text() -> String:
+	var panel = panels[1]
+	return panel.preview.get_selected_text() if panel.preview.visible else panel.editor.get_selected_text()
+
 func copy_selection():
-	panels[1].editor.copy()
+	var text := selected_text()
+	if text != "":
+		DisplayServer.clipboard_set(text)
 	dialog.hide()
 
 func toggle_motion():
@@ -310,6 +318,7 @@ func reset_view(keep := false):
 var recent := []
 
 func apply_repo(info, keep := false):
+	stop_browser()
 	confirmed()
 	snapshot.merge(info,true)
 	data.attach(snapshot)
@@ -434,8 +443,13 @@ func merge_repo(info, asked = {}):
 	# A diff that is still being read may be older than this.
 	source.overtaken = true
 	var lines = data.clean(info.get("preview",data.lines)) if asked == data.followed() else data.lines
+	var markup = data.markup
+	if info.has("preview") and asked == data.followed():
+		markup = info.get("markup")
+	info.erase("markup")
 	info.erase("preview")
-	if lines == data.lines and info.keys().all(func(k): return info[k] == snapshot[k]):
+	var changed = lines != data.lines or typeof(markup) != typeof(data.markup) or markup != data.markup
+	if not changed and info.keys().all(func(k): return info[k] == snapshot[k]):
 		return
 	var anchors := []
 	var seen: bool = panels[2].sees(panels[2].marked())
@@ -446,11 +460,11 @@ func merge_repo(info, asked = {}):
 		if panel.index == 1:
 			keys = keys.map(data.oid)
 		anchors.append([keys,panel.offset - row*panel.ROW])
-	var changed = lines != data.lines
 	var spot = spotted()
 	snapshot.merge(info,true)
 	data.update_repo(snapshot)
 	data.lines = lines
+	data.markup = markup
 	get_window().title = "GitPal %s  |  %s  |  %s" % [snapshot.version,snapshot.label,snapshot.root]
 	jump.disabled = data.head < 0
 	refresh()
@@ -476,11 +490,28 @@ func merge_repo(info, asked = {}):
 func spotted() -> Dictionary:
 	var editor = panels[1].editor
 	var line: int = editor.get_first_visible_line()
+	# An image above the reader can change height without changing the Markdown.
+	var preview: RichTextLabel = panels[1].preview
+	var offset := preview.get_v_scroll_bar().value
+	var paragraph := 0
+	var end := preview.get_paragraph_count()
+	while paragraph+1 < end:
+		var mid := (paragraph+end)/2
+		if preview.get_paragraph_offset(mid) <= offset:
+			paragraph = mid
+		else:
+			end = mid
 	return {"scroll":Vector2i(roundi(editor.scroll_vertical-editor.get_scroll_pos_for_line(line)),line),
 		"selection":[editor.get_selection_from_line(),editor.get_selection_from_column(),
-			editor.get_selection_to_line(),editor.get_selection_to_column()] if editor.has_selection() else []}
+			editor.get_selection_to_line(),editor.get_selection_to_column()] if editor.has_selection() else [],
+		"preview":Vector2(paragraph,offset-preview.get_paragraph_offset(paragraph))}
 
 func put_back(spot):
+	if data.markup is Array:
+		var preview: RichTextLabel = panels[1].preview
+		var position: Vector2 = spot.get("preview",Vector2.ZERO)
+		var paragraph := mini(int(position.x),preview.get_paragraph_count()-1)
+		preview.get_v_scroll_bar().value = preview.get_paragraph_offset(paragraph)+position.y
 	var editor = panels[1].editor
 	editor.deselect()
 	if not spot.selection.is_empty() and spot.selection[2] < editor.get_line_count():
@@ -587,7 +618,42 @@ func notice():
 	button(options,"Reading…",func(): pass)
 	center_dialog()
 
+var browser := {}
+var launch_url := OS.shell_open
+var launched := false
+var address := ""
+var deadline := 0
+
+func stop_browser():
+	if not browser.is_empty():
+		browser.stdio.close()
+		browser.stderr.close()
+		browser.clear()
+
+func open_browser():
+	stop_browser()
+	var request := Marshalls.utf8_to_base64(JSON.stringify({"root":snapshot.root,"path":data.file}))
+	var helper: String = snapshot.helper.get_base_dir().path_join("browser.mjs")
+	browser = OS.execute_with_pipe(snapshot.node,[helper,request],false)
+	launched = false
+	address = ""
+	deadline = Time.get_ticks_msec()+10000
+	if browser.is_empty():
+		source.explain("Could not start the local server.")
+
+func poll_browser():
+	address += browser.stdio.get_buffer(8192).get_string_from_ascii()
+	if address.contains("\n"):
+		launched = true
+		if address.begins_with("http://127.0.0.1:") and launch_url.call(address.strip_edges()) == OK:
+			return
+	elif OS.is_process_running(browser.pid) and Time.get_ticks_msec() < deadline:
+		return
+	stop_browser()
+	source.explain("Could not open this page. Check that it is a local HTML file outside hidden folders and symbolic links.")
+
 func _exit_tree():
+	stop_browser()
 	stop_watch()
 	source.finish()
 	if background.is_started():
@@ -627,15 +693,15 @@ func complete(result):
 			if pending.show:
 				arrive(2)
 		"file","diff":
-			arrived(pending.ticket,result.get("text",result.get("error","")),result.has("error"))
+			arrived(pending.ticket,result.get("text",result.get("error","")),result.has("error"),result.get("markup"))
 
 # Reading the same file again keeps the place in it.
-func arrived(ticket, text, failed := false):
+func arrived(ticket, text, failed := false, markup = null):
 	# Something else was opened meanwhile.
 	if ticket != data.generation:
 		return
 	var spot = spotted() if data.holds(data.wanted) else data.wanted.get("spot",TOP_LEFT)
-	data.receive(ticket,text,failed)
+	data.receive(ticket,text,failed,markup)
 	refresh()
 	put_back(spot)
 	follow()
@@ -977,7 +1043,15 @@ func activate(i,p,double):
 		return
 	var kind: String = panel.kind_at(p)
 	if kind != "":
-		if kind.replace("Text","File") != source.latest().kind:
+		if kind == "Image":
+			return
+		if kind == "Open in browser":
+			if not double:
+				open_browser()
+		elif kind in ["Preview","Text"] and data.mode == "File" and data.markup != null:
+			panel.raw = kind == "Text"
+			panel.refresh()
+		elif kind.replace("Text","File") != source.latest().kind:
 			toggle_kind()
 		return
 	if panel.switch_at(p):
@@ -1031,7 +1105,7 @@ func key(event):
 	elif event.alt_pressed and event.keycode == KEY_LEFT:
 		previous()
 	elif event.is_command_or_control_pressed() and event.keycode == KEY_C and data.mode != "Graph":
-		panels[1].editor.copy()
+		copy_selection()
 	elif not event.alt_pressed and not event.is_command_or_control_pressed():
 		match event.keycode:
 			KEY_0: focus(-1)

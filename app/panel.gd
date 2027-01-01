@@ -24,6 +24,12 @@ var wanted := 0.0
 var hover := -1
 var over := -1 # the worktree tab under the pointer
 var editor := TextEdit.new()
+var preview: RichTextLabel
+var picture: TextureRect
+var rendered = null
+var illustrations := []
+var raw := false
+var document := ""
 var form # Commit, which shares the last panel with Changes
 var colors := CodeHighlighter.new() # for diffs
 var font := ThemeDB.fallback_font
@@ -52,6 +58,23 @@ func _ready():
 		# Long lines go on below, as far in as they start.
 		editor.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
 		editor.indent_wrapped_lines = true
+		preview = RichTextLabel.new()
+		add_child(preview)
+		preview.position = editor.position
+		preview.bbcode_enabled = true
+		preview.selection_enabled = true
+		preview.add_theme_color_override("default_color",INK)
+		preview.add_theme_font_override("mono_font",CODE)
+		preview.add_theme_constant_override("line_separation",4)
+		var background := StyleBoxFlat.new()
+		background.bg_color = Color("061629")
+		background.set_content_margin_all(14)
+		preview.add_theme_stylebox_override("normal",background)
+		picture = TextureRect.new()
+		add_child(picture)
+		picture.position = editor.position
+		picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	else:
 		editor.free()
 	if form:
@@ -78,6 +101,11 @@ func resize(dim: Vector2, faced := false, goal := dim.x):
 	size = dim
 	if index == 1:
 		editor.size = Vector2(goal-24,size.y-TOP-12)
+		picture.size = editor.size
+		if preview.size.x != editor.size.x:
+			preview.size.x = editor.size.x
+			fit_images()
+		preview.size.y = editor.size.y
 	elif form:
 		form.size = size - Vector2(24,TOP+18)
 	scroll(hidden)
@@ -85,6 +113,43 @@ func resize(dim: Vector2, faced := false, goal := dim.x):
 # A side position has no room for authors and hashes.
 func wide() -> bool:
 	return size.x > 600
+
+func decode_picture(item) -> Texture2D:
+	var image := Image.new()
+	var bytes := Marshalls.base64_to_raw(item.data)
+	var error := FAILED
+	match item.type:
+		"png": error = image.load_png_from_buffer(bytes)
+		"jpg": error = image.load_jpg_from_buffer(bytes)
+		"webp": error = image.load_webp_from_buffer(bytes)
+	return ImageTexture.create_from_image(image) if error == OK else null
+
+func fit_images():
+	for i in illustrations.size():
+		var texture: Texture2D = illustrations[i]
+		var width := mini(texture.get_width(),maxi(1,int(preview.size.x)-48))
+		preview.update_image(i,RichTextLabel.UPDATE_SIZE,texture,width,0)
+
+func render_document():
+	rendered = data.markup
+	picture.texture = null
+	illustrations.clear()
+	preview.clear()
+	if rendered is Dictionary and rendered.has("data"):
+		picture.texture = decode_picture(rendered)
+	elif rendered is Array:
+		for part in rendered:
+			if part is String:
+				preview.append_text(part)
+			else:
+				var texture := decode_picture(part)
+				if texture:
+					preview.add_image(texture,0,0,Color.WHITE,INLINE_ALIGNMENT_CENTER,Rect2(),illustrations.size())
+					illustrations.append(texture)
+				else:
+					preview.add_text(part.alt)
+		fit_images()
+		preview.scroll_to_line(0)
 
 func refresh():
 	rows.clear()
@@ -98,11 +163,21 @@ func refresh():
 			if folder == "" or expanded.has(folder):
 				rows.append(path)
 	elif index == 1:
-		editor.visible = data.mode != "Graph"
-		get_viewport().render_target_update_mode = SubViewport.UPDATE_ALWAYS if editor.visible else SubViewport.UPDATE_ONCE
+		if document != data.file:
+			document = data.file
+			raw = false
+		if typeof(rendered) != typeof(data.markup) or rendered != data.markup:
+			render_document()
+		picture.visible = data.mode == "File" and picture.texture != null
+		preview.visible = data.mode == "File" and rendered is Array and not raw
+		editor.visible = data.mode != "Graph" and not preview.visible and not picture.visible
+		get_viewport().render_target_update_mode = SubViewport.UPDATE_ALWAYS if data.mode != "Graph" else SubViewport.UPDATE_ONCE
 		# A hidden file follows its changes too, so its place can be kept.
-		if editor.text != data.lines:
-			editor.text = data.lines
+		var lines: String = data.lines
+		if rendered is Dictionary and picture.texture == null:
+			lines = rendered.get("error","Could not decode this image. It may be damaged.")
+		if editor.text != lines:
+			editor.text = lines
 			# Only a diff gives a leading plus or minus a meaning.
 			var diff: bool = data.content.get("kind") == "Diff"
 			editor.syntax_highlighter = colors if diff else null
@@ -241,23 +316,42 @@ func tab_at(p: Vector2) -> int:
 	return -1
 
 func kind_area(kind: String) -> Rect2:
-	return Rect2(110 if kind == "Text" else 158,14,46,32)
+	if kind == "Preview":
+		return Rect2(206,14,70,32)
+	if kind == "Open in browser":
+		return Rect2(206,14,124,32)
+	return Rect2(110 if kind in ["Text","Image"] else 158,14,46,32)
 
-# Text or Diff under the pointer, or nothing.
+func kinds() -> Array:
+	var choices := ["Text","Diff"]
+	if data.mode == "File":
+		if picture.visible:
+			choices[0] = "Image"
+		if data.markup is Array:
+			choices.append("Preview")
+		if data.content.source == "" and data.content.side != "staged" and data.file.get_extension().to_lower() in ["html","htm"] and not ("/"+data.file).contains("/."):
+			choices.append("Open in browser")
+	return choices
+
 func kind_at(p: Vector2) -> String:
 	if index == 1 and data.mode != "Graph":
-		for kind in ["Text","Diff"]:
+		for kind in kinds():
 			if kind_area(kind).has_point(p):
 				return kind
 	return ""
 
 func draw_kinds():
-	for kind in ["Text","Diff"]:
+	var choices := kinds()
+	for kind in choices:
 		var area := kind_area(kind)
-		var current: bool = (kind == "Diff") == (data.mode == "Diff")
+		var current: bool = kind == ("Preview" if preview.visible else "Diff" if data.mode == "Diff" else choices[0])
 		if current:
 			box(area.grow_individual(0,-4,0,-4),Color("1b5c7d"),6)
-		label(area.position.x,36,kind,INK if current else CYAN if data.has_other() else Color(MUTED,0.4),14,int(area.size.x),font,HORIZONTAL_ALIGNMENT_CENTER)
+		var enabled: bool = data.has_other() or data.mode == "File" and kind != "Diff"
+		label(area.position.x,36,kind,INK if current else CYAN if enabled else Color(MUTED,0.4),14,int(area.size.x),font,HORIZONTAL_ALIGNMENT_CENTER)
+	var x := kind_area(choices.back()).end.x+12
+	if size.x-x > 78:
+		label(x,36,shorten(data.content.label if wide() or data.content.source != "" or data.content.side != "" else "Local",13,size.x-x-48),MUTED,13)
 
 # What the panel shows, and what it can show instead.
 func title() -> String:
@@ -432,16 +526,15 @@ func _draw():
 			box(Rect2(size.x-13,TOP+offset/limit()*(track-thumb),6,thumb),Color("47829d"),3)
 	box(Rect2(5,5,size.x-10,TOP-5),Color("09233c"),12)
 	draw_line(Vector2(5,TOP-1),Vector2(size.x-5,TOP-1),Color("22516a"),1)
-	var reading: bool = index == 1 and editor.visible
+	var reading: bool = index == 1 and data.mode != "Graph"
 	label(20,36,title(),INK,18)
 	label(size.x-42,36,"[ %d ]" % (index+1),CYAN,13)
 	if switchable() and not reading:
 		label(switch_area().position.x,36,other()+" ›",CYAN,13,int(switch_area().size.x),font,HORIZONTAL_ALIGNMENT_RIGHT)
 	if index == 1:
-		if editor.visible:
+		if reading:
 			label(20,73,"‹ Back",CYAN)
 			draw_kinds()
-			label(216,36,shorten(data.content.label if wide() or data.content.source != "" or data.content.side != "" else "Local",13,size.x-264),MUTED,13)
 			var room := size.x-130
 			if data.content.listed:
 				room = step_area(-1).position.x-114

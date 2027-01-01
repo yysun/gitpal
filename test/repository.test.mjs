@@ -232,18 +232,22 @@ if (process.env.GITPAL_TEST_ENGINE) test('Godot lane layout', () => {
     { encoding: 'utf8', timeout: 30000, windowsHide: true }), /PASS lanes/)
 })
 
-// Both mostly wait for file notifications, so they run side by side on their own repositories.
+// These mostly wait for file notifications, so they run side by side on their own repositories.
 if (process.env.GITPAL_TEST_ENGINE) test('Godot live repositories', { concurrency: true }, async t => {
   const live = part => t.test(part, async t => {
     const { base, root, other, path, git } = fixture(t)
+    if (part === 'previews') {
+      mkdirSync(join(root, 'docs'))
+      for (const file of ['README.md', 'docs/gitpal.png']) writeFileSync(join(root, file), readFileSync(new URL('../' + file, import.meta.url)))
+    }
     const config = join(base, 'launch.json')
     const snapshot = { ...initial(base, git), git, watcher: watcherPath(), version: 'test', node: process.execPath,
       helper: fileURLToPath(new URL('../bin/reader.mjs', import.meta.url)) }
     writeFileSync(config, JSON.stringify({ snapshot, a: root, b: other, base, path }))
     const { stdout } = await promisify(execFile)(process.env.GITPAL_TEST_ENGINE,
-      ['--headless', '--path', 'app', '--script', '../test/live.gd', '--', config, part],
+      ['--headless', '--log-file', join(base, 'godot.log'), '--path', 'app', '--script', '../test/live.gd', '--', config, part],
       { encoding: 'utf8', timeout: 60000, windowsHide: true })
     assert.match(stdout, /PASS live repositories/)
   })
-  await Promise.all(['refresh', 'steps'].map(live))
+  await Promise.all(['refresh', 'steps', 'previews'].map(live))
 })

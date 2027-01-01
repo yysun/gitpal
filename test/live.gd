@@ -463,12 +463,87 @@ func steps():
 	await loaded()
 	check(w.data.mode == "Graph" and w.data.content.is_empty(),"another worktree closes the file")
 
+func previews():
+	w.read_repo("inspect",config.a)
+	await loaded()
+	var panel = w.panels[1]
+	w.open("README.md","File")
+	await loaded()
+	check(panel.preview.visible and panel.illustrations.size() == 1,"README screenshot")
+	var shot = panel.illustrations[0].get_size()
+	check(shot.x > 0 and shot.y > 0 and panel.preview.get_parsed_text().contains("Codex toolbar"),"content after the image")
+	await until(func(): return not w.orbit.moving and not w.orbit.settling,"file view settled")
+	var path = config.a.path_join("docs/gitpal.png")
+	var bar = panel.preview.get_v_scroll_bar()
+	bar.value = panel.preview.get_paragraph_offset(12)+3
+	var place = w.spotted().preview
+	check(place.x == 12,"reading after the screenshot")
+	var replacement := Image.create_empty(48,32,false,Image.FORMAT_RGBA8)
+	check(replacement.save_png(path) == OK,"replace screenshot in fixture")
+	await until(func(): return panel.illustrations.size() == 1 and panel.illustrations[0].get_width() == 48,"image-only refresh")
+	check(w.spotted().preview.is_equal_approx(place),"same paragraph after image shrinks %s vs %s" % [place,w.spotted().preview])
+	check(DirAccess.remove_absolute(path) == OK,"delete screenshot in fixture")
+	await until(func(): return panel.illustrations.is_empty() and panel.preview.get_parsed_text().contains("GitPal showing"),"missing image description")
+	check(w.spotted().preview.is_equal_approx(place),"same paragraph after image disappears")
+	check(replacement.save_png(path) == OK,"restore screenshot in fixture")
+	await until(func(): return panel.illustrations.size() == 1,"image restored")
+	write("table.md","| Header |\n| --- |\n| **before ![shot](docs/gitpal.png) after** |")
+	w.open("table.md","File")
+	await loaded()
+	var parsed = panel.preview.get_parsed_text()
+	check(panel.illustrations.size() == 1 and parsed.contains("before") and parsed.contains("after") and not parsed.contains("[/"),"inline image surrounded by formatting")
+	w.open("docs/gitpal.png","File")
+	await loaded()
+	check(panel.picture.visible and panel.picture.texture.get_size() == Vector2(48,32),"standalone image")
+	w.toggle_kind()
+	await loaded()
+	check(panel.editor.visible and not panel.picture.visible and w.data.mode == "Diff","image diff")
+	write("invalid.png","not an image")
+	w.open("invalid.png","File")
+	await loaded()
+	check(panel.editor.visible and panel.editor.text.contains("Image could not be read"),"damaged image fallback")
+	var body = "# Welcome\n\n**Hello** `[img]x[/img]`"
+	write("example.MD",body)
+	w.open("example.MD","File")
+	await loaded()
+	check(panel.preview.visible and panel.preview.get_parsed_text().contains("Hello [img]x[/img]"),"formatted Markdown and literal tags")
+	w.activate(1,panel.kind_area("Text").get_center(),false)
+	check(panel.editor.visible and panel.editor.text == body,"original source")
+	w.activate(1,panel.kind_area("Preview").get_center(),false)
+	write("example.MD","# Changed")
+	await until(func(): return panel.preview.get_parsed_text() == "Changed","live Markdown")
+	write("page.html","<h2>Page</h2><script>alert(1)</script>")
+	w.open("page.html","File")
+	await loaded()
+	check(panel.editor.visible and panel.editor.text.contains("<script>") and "Open in browser" in panel.kinds(),"HTML source with browser action")
+	var urls := []
+	w.launch_url = func(url):
+		urls.append(url)
+		return OK
+	w.activate(1,panel.kind_area("Open in browser").get_center(),false)
+	await until(func(): return not urls.is_empty(),"browser URL")
+	check(urls[0].begins_with("http://127.0.0.1:") and urls[0].ends_with("/page.html"),"temporary localhost URL")
+	var pid = w.browser.pid
+	w.stop_browser()
+	await until(func(): return not OS.is_process_running(pid),"page server stops")
+	w.open("page.html","Diff")
+	await loaded()
+	check(panel.editor.visible and panel.kinds() == ["Text","Diff"],"plain diff")
+	w.open(config.path,"File")
+	await loaded()
+	check(panel.editor.visible and not panel.preview.visible,"ordinary file")
+
 func run():
 	root.size = Vector2i(1000,650)
 	config = JSON.parse_string(FileAccess.get_file_as_string(OS.get_cmdline_user_args()[0]))
 	w.snapshot = config.snapshot
 	root.add_child(w)
 	await process_frame
+	if OS.get_cmdline_user_args()[1] == "previews":
+		await previews()
+		print("PASS live repositories")
+		quit()
+		return
 	if OS.get_cmdline_user_args()[1] == "steps":
 		await steps()
 		print("PASS live repositories")

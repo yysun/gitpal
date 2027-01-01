@@ -195,6 +195,7 @@ var mode: String:
 var missing := ""
 var generation := 0
 var lines := ""
+var markup = null
 
 func subject(id: int) -> String:
 	if live:
@@ -254,6 +255,7 @@ func close():
 	content = {}
 	reading = false
 	lines = ""
+	markup = null
 
 # The selected commit, empty for the working tree. Rows shift, so never keep one.
 func selected() -> String:
@@ -273,12 +275,13 @@ func request(item: Dictionary) -> int:
 	return generation
 
 # Name and text change together, so an old diff never shows under a new name.
-func receive(ticket: int, body: String, failed := false):
+func receive(ticket: int, body: String, failed := false, formatted = null):
 	if ticket == generation:
 		content = wanted
 		content.failed = failed and content.source != ""
 		reading = true
 		lines = clean(body)
+		markup = formatted
 
 # The editor drops carriage returns. Drop them first, or its text never equals this one.
 func clean(body: String) -> String:
