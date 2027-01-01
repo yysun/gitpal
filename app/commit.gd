@@ -435,7 +435,8 @@ func written(result: Dictionary):
 		return
 	if result.has("error"):
 		halt()
-		explain(result.error,"Git could not "+step.action)
+		# The commit may exist all the same. Then the text says what is known.
+		explain(result.error,"" if result.error.begins_with("Check the repository") else "Git could not "+step.action)
 		return
 	if step.action == "commit":
 		blocked = false

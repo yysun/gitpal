@@ -297,15 +297,24 @@ export function write({ root, action, paths = [], message, staged, label, head, 
   const listed = new Set([...staged.map(([path]) => path), ...paths])
   // No global options here. Git would pass them on to hooks.
   const result = act(message, ['commit', '--quiet', '--cleanup=whitespace', '--file=-'], timeout)
-  let commit = '', parent = '', unknown = false
+  let commit = '', parent = ''
   // A first commit that failed leaves no HEAD to read.
-  try { [commit, parent = ''] = run('rev-list', '--max-count=1', '--parents', 'HEAD').split(' ') } catch { unknown = head !== '' }
-  const recorded = commit !== head && parent === head
-  if (result.error?.code === 'ETIMEDOUT') {
-    throw Error('Git did not finish in time, so it was stopped. ' + (recorded ? 'A commit was recorded. Check it before you retry.' :
-      unknown ? 'Check whether a commit was recorded before you retry.' : 'No commit was recorded.') + '\n' + result.text)
+  try { [commit, parent = ''] = run('rev-list', '--max-count=1', '--parents', 'HEAD').split(' ') } catch {}
+  if (result.status !== 0) {
+    // Git can be stopped after it recorded the commit, and another program can commit meanwhile.
+    // Call it a failure only if HEAD is known not to have moved.
+    const late = result.error?.code === 'ETIMEDOUT' ? 'Git did not finish in time, so it was stopped.' : ''
+    let same = commit !== '' && commit === head
+    if (!head && !commit) try { same = run('for-each-ref', run('symbolic-ref', 'HEAD')) === '' } catch {}
+    if (!same) {
+      throw Error('Check the repository before you retry. ' + (late || 'Git reported a problem.') + (commit ?
+        ' HEAD moved to ' + commit.slice(0, 8) + ', so your commit may have been recorded.' :
+        ' GitPal could not find out whether your commit was recorded.') + '\n' + result.text)
+    }
+    if (late) throw Error(late + ' No commit was recorded.\n' + result.text)
   }
   outcome(result)
+  const recorded = commit !== head && parent === head
   // From here on the commit exists, so a failed check must not look like a failed commit.
   try { return compare() } catch (error) {
     return { notice: 'The commit was recorded, but GitPal could not check it:\n' + error.message }
