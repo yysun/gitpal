@@ -36,6 +36,7 @@ const ZOOM_KEYS := {
 }
 var zoom_keys_down := []
 var titled := NONE # what the second press of a double-click fills, -1 to leave fill or HERE for nothing
+var titled_from := {} # the view before that first press
 var gesture := {}
 const WALK := {KEY_W:Vector2.UP, KEY_A:Vector2.LEFT, KEY_S:Vector2.DOWN, KEY_D:Vector2.RIGHT}
 const PACE := 900.0 # window pixels per second while a key is held
@@ -1641,12 +1642,10 @@ func activate(i,p,double):
 		titled = -1 if filled(i) else i
 		if filled(i):
 			return
-		if orbit.target.fill:
+		# A click only faces the panel. Dragging the header is what swaps panels.
+		titled_from = orbit.target
+		if orbit.target.panel != i:
 			face(i)
-			return
-		var before: Array = orbit.place
-		orbit.bring(i)
-		orbit.go(orbit.target if orbit.target.panel < 0 or orbit.place == before else orbit.view(i))
 	else:
 		var r = panel.row_at(p)
 		if r < 0:
@@ -1832,10 +1831,15 @@ func _input(event):
 		if facing == -1:
 			shrink()
 		elif facing != HERE:
+			var filling: bool = not orbit.target.fill
 			expand(facing)
+			# Going back skips the view that the first click opened.
+			if filling:
+				restore = titled_from
 		return
 	var kind := "turn"
-	if button_id == MOUSE_BUTTON_MIDDLE or button_id == MOUSE_BUTTON_LEFT and (event.ctrl_pressed or event.meta_pressed):
+	# A right drag moves around a zoomed view and turns one at its usual size.
+	if button_id == MOUSE_BUTTON_MIDDLE or button_id == MOUSE_BUTTON_RIGHT and orbit.target.zoom > 1.001:
 		kind = "pan"
 	elif button_id == MOUSE_BUTTON_LEFT and i >= 0:
 		if editing:
@@ -1909,13 +1913,14 @@ func drag(event):
 				orbit.go(orbit.target)
 				if g.button == MOUSE_BUTTON_RIGHT:
 					menu()
-		elif g.kind == "pan" and g.moved:
-			orbit.held = false
-			orbit.go(orbit.target)
+		elif g.kind == "pan":
+			if g.moved:
+				orbit.held = false
+				orbit.go(orbit.target)
+			elif g.button == MOUSE_BUTTON_RIGHT:
+				menu()
 		elif g.kind == "swap":
 			orbit.drop(orbit.swap_order(i,event.position,g.order,g.sizes))
 			orbit.go(orbit.target)
-		elif not g.moved and (g.kind == "click" or g.kind == "pan" and g.button == MOUSE_BUTTON_LEFT
-			and i >= 0 and not panels[i].native(g.local)):
-			# Holding Cmd or Ctrl without dragging is still a click.
+		elif not g.moved and g.kind == "click":
 			activate(i,g.local,g.double)
