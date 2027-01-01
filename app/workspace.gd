@@ -14,6 +14,11 @@ const TOP_LEFT := {"scroll":Vector2.ZERO, "selection":[]}
 const HERE := -3
 var titled := NONE # what the second press of a double-click fills, -1 to leave fill or HERE for nothing
 var gesture := {}
+const WALK := {KEY_W:Vector2.UP, KEY_A:Vector2.LEFT, KEY_S:Vector2.DOWN, KEY_D:Vector2.RIGHT}
+const PACE := 900.0 # window pixels per second while a key is held
+const STEP := 40.0 # and at once, so a tap also shows
+var walking := [] # the keys held down to move the view
+var walked := false
 var dialog := PanelContainer.new()
 var options := VBoxContainer.new()
 var query := LineEdit.new()
@@ -134,7 +139,38 @@ func button(parent, title, action) -> Button:
 	parent.add_child(b)
 	return b
 
+# Move the view over a zoomed panel while W, A, S or D is down.
+func walk(distance: float, way := Vector2.ZERO):
+	if dialog.visible:
+		walking.clear()
+	if walking.is_empty():
+		if walked:
+			walked = false
+			# A drag that is still going on lets go of the view itself.
+			if not gesture.get("moved",false):
+				orbit.held = false
+				orbit.go(orbit.target)
+		return
+	if gesture.get("kind") == "pan":
+		return
+	if way == Vector2.ZERO:
+		for code in walking:
+			way += WALK[code]
+	var next := orbit.pan(orbit.target,orbit.target.anchor,-way.normalized()*distance)
+	if next.anchor != orbit.target.anchor:
+		walked = true
+		orbit.held = true
+		orbit.steer(next)
+
+# Face the panel again at its usual size. Full width stays.
+func reset():
+	if orbit.target.panel < 0:
+		focus(-1)
+	else:
+		face(orbit.target.panel)
+
 func _process(delta):
+	walk(PACE*minf(delta,0.034))
 	if active_until and not orbit.moving and not orbit.settling and orbit.lean == orbit.lean_goal and Time.get_ticks_msec() >= active_until:
 		OS.low_processor_usage_mode = true
 		active_until = 0
@@ -807,6 +843,8 @@ func cancel_pointer():
 	if gesture.get("interrupted",false):
 		orbit.moving = true
 	gesture.clear()
+	walking.clear()
+	walked = false
 	orbit.held = false
 
 func cancel():
@@ -896,7 +934,12 @@ func key(event):
 			KEY_0, KEY_1, KEY_3: focus(event.keycode-KEY_1)
 			KEY_2: show_center(false)
 			KEY_4: show_center(true)
-			KEY_D: toggle_kind()
+			KEY_SPACE: toggle_kind()
+			KEY_R: reset()
+			KEY_W, KEY_A, KEY_S, KEY_D:
+				if event.keycode not in walking:
+					walking.append(event.keycode)
+				walk(STEP,WALK[event.keycode])
 			KEY_UP: move_commit(-1)
 			KEY_DOWN: move_commit(1)
 			KEY_BRACKETLEFT: step(-1)
@@ -910,6 +953,9 @@ func _input(event):
 	# Keep the engine's idle sleep out of pointer handling and animated turns.
 	OS.low_processor_usage_mode = false
 	active_until = Time.get_ticks_msec() + 250
+	# A key can come up while a dialog or a read has the input.
+	if event is InputEventKey and not event.pressed:
+		walking.erase(event.keycode)
 	if worker.is_started():
 		get_viewport().set_input_as_handled()
 		return
@@ -984,7 +1030,7 @@ func _input(event):
 			else:
 				panels[i].glide(step)
 		return
-	if button_id not in [MOUSE_BUTTON_LEFT,MOUSE_BUTTON_RIGHT]:
+	if button_id not in [MOUSE_BUTTON_LEFT,MOUSE_BUTTON_RIGHT,MOUSE_BUTTON_MIDDLE]:
 		return
 	# The first click may have moved the panel away. The second is still meant for it.
 	var facing := titled
@@ -996,7 +1042,9 @@ func _input(event):
 			expand(facing)
 		return
 	var kind := "turn"
-	if button_id == MOUSE_BUTTON_LEFT and i >= 0:
+	if button_id == MOUSE_BUTTON_MIDDLE or button_id == MOUSE_BUTTON_LEFT and event.is_command_or_control_pressed():
+		kind = "pan"
+	elif button_id == MOUSE_BUTTON_LEFT and i >= 0:
 		if editing:
 			kind = "editor"
 			forward(event,p)
@@ -1005,7 +1053,7 @@ func _input(event):
 		else:
 			kind = "click"
 	gesture = {"kind":kind,"origin":pos,"panel":i,"local":p,"last":p,"button":button_id,
-		"turn":orbit.target.turn,"double":event.double_click,"moved":false,"interrupted":kind != "turn" and orbit.travelling()}
+		"turn":orbit.target.turn,"anchor":orbit.target.anchor,"double":event.double_click,"moved":false,"interrupted":kind not in ["turn","pan"] and orbit.travelling()}
 	if gesture.interrupted:
 		orbit.moving = false
 
@@ -1030,6 +1078,10 @@ func drag(event):
 			turned.turn = (g.turn-delta*0.004).clamp(-orbit.TURN,orbit.TURN)
 			orbit.held = true
 			orbit.steer(turned)
+		elif g.kind == "pan" and g.moved:
+			Input.set_default_cursor_shape(Input.CURSOR_MOVE)
+			orbit.held = true
+			orbit.steer(orbit.pan(orbit.target,g.anchor,delta))
 		elif g.kind == "swap":
 			orbit.lift(i,g.origin,event.position,g.order)
 		elif g.kind == "scroll":
@@ -1060,8 +1112,13 @@ func drag(event):
 				orbit.go(orbit.target)
 				if g.button == MOUSE_BUTTON_RIGHT:
 					menu()
+		elif g.kind == "pan" and g.moved:
+			orbit.held = false
+			orbit.go(orbit.target)
 		elif g.kind == "swap":
 			orbit.settle()
 			orbit.go(orbit.target)
-		elif g.kind == "click" and not g.moved:
+		elif not g.moved and (g.kind == "click" or g.kind == "pan" and g.button == MOUSE_BUTTON_LEFT
+			and i >= 0 and (i != 1 or data.mode == "Graph" or g.local.y < panels[1].TOP)):
+			# Holding Cmd or Ctrl without dragging is still a click.
 			activate(i,g.local,g.double)

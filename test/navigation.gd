@@ -681,16 +681,16 @@ func centers():
 		check(d.mode == "Diff" and editor.scroll_vertical == 20 and o.stable.panel == -1,"the current one does nothing")
 		click(at(1,text.x,text.y))
 		check(d.mode == "File" and editor.text.begins_with("#") and editor.syntax_highlighter == null and range(editor.get_line_count()).all(func(i): return editor.get_line_background_color(i).a == 0) and d.content.label == d.hash_for(2),"text")
-		key(KEY_D)
+		key(KEY_SPACE)
 		check(d.mode == "Diff" and editor.scroll_vertical == 20 and editor.syntax_highlighter != null,"diff again, in place")
 	o.drop([0,1,2])
 	rest()
 	w.open("LICENSE","File")
-	key(KEY_D)
+	key(KEY_SPACE)
 	check(d.mode == "File" and not d.has_other(),"an unchanged file has no diff")
 	w.open(files[1],"Diff",true)
 	w.head()
-	key(KEY_D)
+	key(KEY_SPACE)
 	check(d.mode == "Graph" and d.file == files[1],"HEAD keeps the file")
 	w.select_revision(0)
 	w.switch_tree()
@@ -767,6 +767,219 @@ func swaps():
 	click(at(1,140,26),true)
 	check(o.stable.panel==-1,"double click again goes back")
 
+# A press with Cmd on macOS or Ctrl elsewhere.
+func command(pos, down := true):
+	var e = InputEventMouseButton.new()
+	e.position = pos
+	e.global_position = pos
+	e.button_index = 1
+	e.pressed = down
+	e.button_mask = 1 if down else 0
+	if OS.get_name() == "macOS":
+		e.meta_pressed = true
+	else:
+		e.ctrl_pressed = true
+	root.push_input(e,true)
+
+# Runs with and without animation. Panning moves a zoomed panel and nothing else.
+func pans():
+	var middle = Vector2(w.size.x/2,w.size.y/2+40)
+	for content in [false,true]:
+		if content:
+			w.open("README.md","File")
+		for state in [o.view(1,2),o.view(1,2,Vector2(0.5,0.5),true),o.view(0,2.4)]:
+			for swing in [Vector2.ZERO,Vector2(0.15,0.05)]:
+				for button in [1,3]:
+					state.turn = swing
+					o.go(state.duplicate())
+					rest()
+					var spot = o.pixel(state.panel,middle)
+					var chosen = [d.revision,d.mode,d.file,o.place.duplicate()]
+					# Files is narrow enough to fit across, so it only moves up and down.
+					var across = 1.0 if state.panel == 1 else 0.0
+					var end = Vector2(0.5-across/2,0)
+					check((o.overflow(state).x > 0) == (across > 0) and o.overflow(state).y > 0,"what is hidden")
+					var by = Vector2(40,30)
+					var mask = 1 << (button-1)
+					if button == 1:
+						command(middle)
+					else:
+						mouse(middle,button)
+					move(middle+by,mask)
+					rest()
+					check(at(state.panel,spot.x,spot.y).distance_to(middle+by*Vector2(across,1)) < (1.0 if swing == Vector2.ZERO else 12.0),"the panel follows the pointer")
+					# The key no longer matters once the drag has begun. The edge stops it.
+					move(middle+Vector2(5000,5000),mask)
+					rest()
+					mouse(middle+Vector2(5000,5000),button,false)
+					rest()
+					check(o.stable.anchor == end and not o.held and w.gesture.is_empty(),"panning stops at the edge")
+					check(o.stable.zoom == state.zoom and o.stable.turn == swing and o.stable.fill == state.fill and o.stable.panel == state.panel,"zoom, turn and fill stay")
+					if swing == Vector2.ZERO:
+						var corner = at(state.panel,0,0)
+						check(corner.x >= 0 and (corner.x < 20 or across == 0) and corner.y > 58 and corner.y < 70,"the hidden corner is in view "+str(corner))
+					check(chosen == [d.revision,d.mode,d.file,o.place],"panning opens nothing")
+					check(not w.panels[1].editor.has_selection(),"panning selects no text")
+					# Turning afterwards pivots on the spot that was panned to.
+					var faced = o.screen(state.panel,o.pixel(state.panel,o.center()))
+					var turned = o.stable.duplicate()
+					turned.turn = swing+Vector2(0.2,0)
+					var pivot = o.pixel(state.panel,o.center())
+					o.go(turned)
+					rest()
+					if swing == Vector2.ZERO:
+						check(at(state.panel,pivot.x,pivot.y).distance_to(faced) < 1,"a turn pivots on that spot")
+					var before = o.pose
+					mouse(middle,3)
+					move(middle-Vector2(90,60),4)
+					o._process(0.03)
+					key(KEY_ESCAPE)
+					mouse(middle-Vector2(90,60),3,false)
+					check(o.pose == before and o.stable.anchor == end,"escape puts the pan back")
+		key(KEY_2 if not content else KEY_4)
+		rest()
+		framed(1)
+		# What already fits does not move.
+		for i in [1,-1]:
+			w.focus(i)
+			rest()
+			var still = o.pose
+			mouse(middle,3)
+			move(middle+Vector2(200,100),4)
+			rest()
+			mouse(middle+Vector2(200,100),3,false)
+			rest()
+			check(o.pose == still,"nothing to pan")
+		# Without a drag, the key changes nothing about a click.
+		var chosen = d.revision
+		command(row(1,200,5))
+		command(row(1,200,5),false)
+		rest()
+		if content:
+			check(d.mode == "File" and d.revision == chosen,"a command click in a file selects no commit")
+		else:
+			check(d.revision == w.panels[1].rows[5],"a command click still selects")
+			w.select_revision(0)
+		key(KEY_0)
+		rest()
+	w.head()
+	w.focus(-1)
+	o.drop([0,1,2])
+	rest()
+
+func release(code):
+	var e = InputEventKey.new()
+	e.keycode = code
+	root.push_input(e,true)
+
+func frames(n):
+	for i in n:
+		w._process(1/60.0)
+		o._process(1/60.0)
+
+# Runs with and without animation. W, A, S and D look around a zoomed panel, R resets it.
+func walks():
+	for state in [o.view(1,2),o.view(1,2,Vector2(0.5,0.5),true)]:
+		for swing in [Vector2.ZERO,Vector2(0.15,0.05)]:
+			for pair in [[KEY_W,Vector2(0.5,0)],[KEY_A,Vector2(0,0.5)],[KEY_S,Vector2(0.5,1)],[KEY_D,Vector2(1,0.5)]]:
+				state.turn = swing
+				o.go(state.duplicate())
+				rest()
+				var chosen = [d.revision,d.mode,d.file,w.panels[1].offset]
+				# A tap within one frame still moves, and the right way.
+				key(pair[0])
+				release(pair[0])
+				frames(90)
+				var way = (pair[1]-Vector2(0.5,0.5)).sign()
+				var tapped = o.stable.anchor-Vector2(0.5,0.5)
+				check(not o.moving and tapped.sign() == way and absf((tapped*o.overflow(o.stable)*o.resolve(o.stable).y).length()-w.STEP) < 0.1,"a tap moves one step "+str(tapped))
+				key(pair[0])
+				frames(20)
+				check(o.moving and (o.target.anchor-o.stable.anchor).sign() == way,"holding goes on")
+				key(KEY_ESCAPE)
+				frames(90)
+				check(o.stable.anchor-Vector2(0.5,0.5) == tapped and not o.moving and w.walking.is_empty(),"escape puts it back and stops")
+				release(pair[0])
+				key(pair[0])
+				frames(240)
+				release(pair[0])
+				frames(90)
+				check(o.stable.anchor == pair[1] and not o.moving and not o.held,"it stops at the edge "+str(o.stable.anchor))
+				check(o.stable.zoom == 2 and o.stable.turn == swing and o.stable.fill == state.fill,"zoom, turn and fill stay")
+				check(chosen == [d.revision,d.mode,d.file,w.panels[1].offset],"moving opens nothing")
+				key(KEY_R)
+				rest()
+				framed(1)
+				check(o.stable == o.view(1,1,Vector2(0.5,0.5),state.fill),"R resets")
+	# Two keys move diagonally, no faster than one. Opposite keys cancel out.
+	o.go(o.view(1,2.4))
+	rest()
+	key(KEY_W)
+	key(KEY_D)
+	var before = o.target.anchor
+	frames(6)
+	var hidden = o.overflow(o.target)*o.resolve(o.target).y
+	check(absf(((o.target.anchor-before)*hidden).length()-90) < 1,"diagonal pace")
+	release(KEY_W)
+	key(KEY_A)
+	before = o.target.anchor
+	frames(6)
+	check(o.target.anchor == before,"opposite keys stand still")
+	release(KEY_A)
+	release(KEY_D)
+	frames(90)
+	check(not o.moving and not o.held,"and come to rest")
+	# Moving and turning at once, released in either order.
+	for first in ["key","mouse"]:
+		o.go(o.view(1,2.4))
+		rest()
+		var spot = w.size/2
+		mouse(spot)
+		move(spot+Vector2(-50,0))
+		key(KEY_D)
+		frames(6)
+		if first == "key":
+			release(KEY_D)
+			frames(3)
+			check(o.held,"the drag goes on")
+			mouse(spot+Vector2(-50,0),1,false)
+		else:
+			mouse(spot+Vector2(-50,0),1,false)
+			frames(3)
+			release(KEY_D)
+		frames(90)
+		check(not o.moving and not o.held and is_equal_approx(o.stable.turn.x,0.2) and o.stable.anchor.x > 0.5,"turning while moving, "+first+" first")
+	# A dialog or another window takes the key, which must not stick.
+	for lost in ["dialog","focus"]:
+		o.go(o.view(1,2))
+		rest()
+		key(KEY_S)
+		frames(3)
+		if lost == "dialog":
+			w.search()
+			frames(3)
+			release(KEY_S)
+			key(KEY_D)
+			w.dialog.hide()
+		else:
+			root.focus_exited.emit()
+		before = o.target.anchor
+		frames(90)
+		check(o.target.anchor == before and not o.moving and not o.held and w.walking.is_empty(),"a lost key stops: "+lost)
+	# Nothing to move over in the overview.
+	w.focus(-1)
+	rest()
+	key(KEY_D)
+	frames(20)
+	release(KEY_D)
+	frames(90)
+	check(o.stable == o.view(-1) and not o.moving,"the overview stays")
+	o.go(o.view(-1,0.8))
+	rest()
+	key(KEY_R)
+	rest()
+	check(o.stable == o.view(-1),"R resets the overview")
+
 func run():
 	root.content_scale_factor = density
 	root.size = Vector2i(1000,650)*density
@@ -799,6 +1012,8 @@ func run():
 	smooth()
 	titles()
 	centers()
+	pans()
+	walks()
 	w.toggle_motion()
 	for cycle in 100:
 		for i in 3:
@@ -872,6 +1087,8 @@ func run():
 	w.select_revision(0)
 	titles()
 	centers()
+	pans()
+	walks()
 	w.select_revision(0)
 	swaps()
 	click(w.size/2,false,2)
