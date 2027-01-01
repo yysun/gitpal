@@ -1,5 +1,5 @@
 # Live repositories
-Superseded in part: [graph-deck](req-graph-deck.md) replaces the last 100 commits of HEAD.
+Superseded in part: [graph-deck](req-graph-deck.md) replaces the last 100 commits of HEAD, and [source-control](req-source-control.md) adds staging and committing.
 
 The 3D viewer uses samples despite launching inside a repository. Replace simulated production data and actions from 3d-navigation. Update README.md. No indexed living docs.
 

@@ -1,4 +1,4 @@
-# Host the read-only workspace. Acknowledge the first rendered frame and later focus requests.
+# Host the workspace. Acknowledge the first rendered frame and later focus requests.
 extends Node
 
 var folder: String

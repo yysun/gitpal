@@ -1,7 +1,9 @@
-// Inspect the caller through a fixed Git executable. Never run repository helpers.
-import { execFileSync } from 'node:child_process'
+// Inspect the caller through a fixed Git executable. Reads never run repository helpers.
+// Only write(), at the end, uses the repository's own filters and hooks.
+import { execFileSync, spawnSync } from 'node:child_process'
+import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
-import { chmodSync, existsSync, realpathSync, lstatSync, readFileSync, opendirSync } from 'node:fs'
+import { chmodSync, existsSync, realpathSync, lstatSync, readFileSync, opendirSync, mkdtempSync, openSync, closeSync, rmSync } from 'node:fs'
 import { join, dirname, isAbsolute, resolve, delimiter, relative } from 'node:path'
 
 export function supported(platform = process.platform, arch = process.arch) {
@@ -97,6 +99,17 @@ function recent(run, head) {
   return childrenFirst([...found.values()])
 }
 
+// What Git is in the middle of, and the message it prepared. A merge resolved to our side
+// lists no files but still waits for its commit. A rebase must not get a plain one.
+function progress(run) {
+  const [merge, pick, revert, rebase, apply, message] = run('rev-parse', '--path-format=absolute',
+    ...['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'rebase-merge', 'rebase-apply', 'MERGE_MSG'].flatMap(name => ['--git-path', name]))
+    .split(/\r?\n/).map(path => existsSync(path) && path)
+  const operation = rebase || apply ? 'rebase' : merge ? 'merge' : pick || revert ? 'pick' : ''
+  return { operation, message: operation !== 'rebase' && message
+    ? readFileSync(message, 'utf8').split(/\r?\n/).filter(line => !line.startsWith('#')).join('\n').trim() : '' }
+}
+
 export function inspect(cwd, git = findGit(undefined, cwd), opening = true) {
   const { root, run } = repository(cwd, git)
   const [header, ...entries] = run('status', '--porcelain=v1', '-z', '--branch', '--no-renames',
@@ -111,7 +124,7 @@ export function inspect(cwd, git = findGit(undefined, cwd), opening = true) {
   const history = commits.map(c => c.oid.slice(0, 8) + '   ' + c.date + '   ' + c.subject + '   ·   ' + c.author).join('\n')
   const status = working.map(([path, code]) => code + '  ' + path).join('\n')
   const files = [...new Set(run('ls-files', '-z', '--cached', '--others', '--exclude-standard').split('\0').filter(Boolean))].sort()
-  const result = { root, label, head, history, status, commits, working, files }
+  const result = { root, label, head, ...progress(run), history, status, commits, working, files }
   if (opening) result.watchDirs = watchRoots(root, run)
   return result
 }
@@ -158,8 +171,13 @@ function localText(root, path) {
   return bytes.includes(0) ? 'Binary file' : bytes.toString('utf8')
 }
 
-export function detail({ root, action, path, oid }, git) {
+export function detail({ root, action, path, oid, side }, git) {
   if (action === 'file') return { text: localText(root, path) }
+  if (action === 'diff' && side) {
+    const text = repository(root, git).run('diff', ...(side === 'staged' ? ['--cached'] : []), '--no-ext-diff', '--no-textconv',
+      '--no-renames', '--ignore-submodules=all', '--', path)
+    return { text: text.length > limit ? 'Patch exceeds preview limit' : text || 'No ' + side + ' changes' }
+  }
   if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(oid)) throw Error('Invalid revision')
   const { run } = repository(root, git)
   const args = ['show', '--format=', '--no-show-signature', '--no-notes', '--no-ext-diff', '--no-textconv',
@@ -208,3 +226,116 @@ export function discover(folder, budget = 50000) {
   return { roots, partial }
 }
 
+
+// Staging and committing must honor clean filters (Git LFS, encryption), hooks and
+// signing, so this runs Git as a terminal would. It can execute repository code.
+function change(run, git, root, input, args, timeout = 5 * 60000) {
+  // Git exports pathspec modes and -c options to hooks, where they change what a hook sees.
+  const local = new Set(run('rev-parse', '--local-env-vars').split(/\r?\n/))
+  // npx describes its own run in npm_ variables, which would mislead hooks.
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
+    !local.has(key) && !/^(npm_|GIT_(LITERAL|GLOB|NOGLOB|ICASE)_PATHSPECS$)/.test(key)))
+  env.GIT_TERMINAL_PROMPT = '0'
+  // A file, because a pipe stays open for as long as anything a hook left running.
+  const dir = mkdtempSync(join(tmpdir(), 'gitpal-'))
+  try {
+    for (let attempt = 0; ; attempt++) {
+      const output = openSync(join(dir, 'output'), 'w')
+      const result = spawnSync(git, args, { cwd: root, env, input, windowsHide: true, stdio: ['pipe', output, output], timeout })
+      closeSync(output)
+      const text = readFileSync(join(dir, 'output'), 'utf8').trim().slice(-4000)
+      // Agents lock the index briefly. Git takes the lock before it runs any hook.
+      if (result.status === 0 || attempt === 5 || !/index\.lock'/.test(text)) return { ...result, text }
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200)
+    }
+  } finally {
+    // Windows cannot delete a file that a hook's leftover process holds. Git's result matters more.
+    try { rmSync(dir, { recursive: true, force: true }) } catch {}
+  }
+}
+
+function outcome({ status, error, text }) {
+  if (error?.code === 'ETIMEDOUT') throw Error('Git did not finish within five minutes. Check the repository before you retry.\n' + text)
+  if (error && status === null) throw error
+  if (status !== 0) throw Error(text || 'Git stopped without an explanation.')
+}
+
+const branchOf = label => label.slice(0, label.lastIndexOf(' · '))
+
+// Act only on what the window listed. Another program can change the repository meanwhile.
+// Answers with a question when the user has to decide, or a notice about a finished commit.
+export function write({ root, action, paths = [], message, staged, label, head, anyway }, git, timeout) {
+  if (realpathSync.native(root) !== root) throw Error('Repository location changed. Reopen the repository.')
+  if (paths.some(path => typeof path !== 'string' || !path || path.includes('\0'))) throw Error('Invalid file path')
+  const { run } = repository(root, git)
+  const act = (input, args, limit) => change(run, git, root, input, args, limit)
+  const names = (...args) => {
+    const fields = run('diff', '--cached', '--name-status', '-z', '--no-renames', '--ignore-submodules=none', ...args).split('\0')
+    return fields.flatMap((field, i) => i % 2 || i + 1 >= fields.length ? [] : [[fields[i + 1], field]])
+  }
+  if (action === 'stage') return stage(root, run, act, paths, anyway)
+  if (action === 'unstage') {
+    if (paths.length) outcome(act(paths.join('\0'), ['--literal-pathspecs', 'reset', '--quiet', ...FROM_INPUT]))
+    return {}
+  }
+  if (action !== 'commit') throw Error('Unknown action')
+
+  if (!message?.trim()) throw Error('Enter a commit message.')
+  const current = inspect(root, git, false)
+  if (current.head !== head || current.label !== label) {
+    throw Error('Nothing was committed. You saw ' + label + ', but the repository is now at ' + current.label + '.')
+  }
+  if (current.operation === 'rebase') throw Error('Nothing was committed. Finish the rebase in a terminal.')
+  const text = pairs => pairs.map(([path, code]) => code + ' ' + path)
+  const [now, seen] = [text(names()), text(staged)]
+  const differ = [...now.filter(x => !seen.includes(x)), ...seen.filter(x => !now.includes(x))]
+  if (differ.length) {
+    throw Error('Nothing was committed. What is staged differs from the list you saw:\n' + differ.slice(0, 20).join('\n') +
+      '\n\nReview the list and try again. Submodules are not listed, so commit those from a terminal.')
+  }
+  if (paths.length) stage(root, run, act, paths, true)
+  const listed = new Set([...staged.map(([path]) => path), ...paths])
+  // No global options here. Git would pass them on to hooks.
+  const result = act(message, ['commit', '--quiet', '--cleanup=whitespace', '--file=-'], timeout)
+  let commit = '', parent = ''
+  // A first commit that failed leaves no HEAD to read.
+  try { [commit, parent = ''] = run('rev-list', '--max-count=1', '--parents', 'HEAD').split(' ') } catch {}
+  const recorded = commit !== head && parent === head
+  if (result.error?.code === 'ETIMEDOUT') {
+    throw Error('Git did not finish in time, so it was stopped. ' + (recorded ? 'A commit was recorded. Check it before you retry.' :
+      'No commit was recorded.') + '\n' + result.text)
+  }
+  outcome(result)
+  const after = inspect(root, git, false)
+  const notes = []
+  if (branchOf(after.label) !== branchOf(label)) notes.push('The branch changed while Git was committing. The repository is now at ' + after.label + '.')
+  if (recorded) {
+    const fields = run('diff-tree', '-r', '-z', '--name-only', '--no-commit-id', '--no-renames', '--root', ...(parent ? [parent, commit] : [commit]))
+    const extra = fields.split('\0').filter(path => path && !listed.has(path))
+    if (extra.length) notes.push('The commit also contains files that were not in the list:\n' + extra.slice(0, 20).join('\n'))
+  }
+  return notes.length ? { notice: notes.join('\n\n') } : {}
+}
+
+const FROM_INPUT = ['--pathspec-from-file=-', '--pathspec-file-nul']
+
+function stage(root, run, act, paths, anyway) {
+  // Git stages a nested repository as a bare link, which the status then hides.
+  const plain = paths.filter(path => !path.endsWith('/') && !existsSync(join(root, path, '.git')))
+  if (paths.length && !plain.length) throw Error(paths[0] + ' is a repository of its own. Add it from a terminal if you want a submodule.')
+  const entries = run('ls-files', '-z', '--stage').split('\0').filter(Boolean)
+  const name = line => line.slice(line.indexOf('\t') + 1)
+  const tracked = new Set(entries.map(name))
+  if (!anyway) {
+    const unmerged = new Set(entries.filter(line => /^\d+ \S+ [123]\t/.test(line)).map(name))
+    const marked = plain.filter(path => unmerged.has(path) && lstatSync(join(root, path), { throwIfNoEntry: false })?.isFile() &&
+      /^(<{7}|>{7}) /m.test(readFileSync(join(root, path), 'utf8')))
+    if (marked.length) return { question: 'Are you sure you want to stage ' + (marked.length > 1 ? marked.length + ' files' : marked[0]) + ' with merge conflicts?' }
+  }
+  // Staging a file by name would otherwise take in a folder that replaced it, even ignored files.
+  const known = plain.filter(path => tracked.has(path))
+  const fresh = plain.filter(path => !tracked.has(path) && lstatSync(join(root, path), { throwIfNoEntry: false }))
+  if (known.length) outcome(act(known.join('\0'), ['--literal-pathspecs', 'add', '--update', ...FROM_INPUT]))
+  if (fresh.length) outcome(act(fresh.join('\0'), ['--literal-pathspecs', 'add', ...FROM_INPUT]))
+  return {}
+}

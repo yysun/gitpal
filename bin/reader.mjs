@@ -1,20 +1,36 @@
-// One short-lived read per request. Watch notifications stay in the native helper.
-import { inspect, detail, discover } from './repo.mjs'
+// One short-lived request per process. Watch notifications stay in the native helper.
+import { readFileSync } from 'node:fs'
+import { inspect, detail, discover, write } from './repo.mjs'
+
+const explain = error => error.code === 'ENOENT' ? 'Missing file or folder' : error.message.slice(0, 320)
+const attempt = read => { try { return read().text } catch (error) { return explain(error) } }
+
+// The Viewer may follow a file (path) while Source Control follows a diff (patch).
+function refresh({ root, git, path, patch }, opening = false) {
+  const result = inspect(root, git, opening)
+  if (result.root !== root) return result
+  if (path) result.preview = attempt(() => detail({ root, action: 'file', path }))
+  if (patch) result.patch = attempt(() => detail({ root, action: patch.side === 'file' ? 'file' : 'diff', ...patch }, git))
+  return result
+}
 
 try {
-  const request = JSON.parse(Buffer.from(process.argv[2], 'base64').toString())
+  // Writes arrive in a file, because a long list of paths does not fit on a command line.
+  const [source, file] = process.argv.slice(2)
+  const request = JSON.parse(source === '--file' ? readFileSync(file, 'utf8') : Buffer.from(source, 'base64').toString())
 
   if (request.action === 'scan') respond(discover(request.root))
-  else if (request.action === 'inspect' || request.action === 'refresh') {
-    const result = inspect(request.root, request.git, request.action === 'inspect')
-    if (request.path && result.root === request.root) {
-      try { result.preview = detail({ ...request, action: 'file' }).text }
-      catch (error) { result.preview = error.code === 'ENOENT' ? 'Missing file or folder' : error.message.slice(0, 320) }
-    }
+  else if (['stage', 'unstage', 'commit'].includes(request.action)) {
+    let result
+    try { result = write(request, request.git) }
+    catch (error) { result = { error: error.message } }
+    // The write stands even if this read fails. The window then refreshes by itself.
+    try { result.fresh = refresh(request) } catch {}
     respond(result)
-  } else respond(detail(request, request.git))
+  } else if (request.action === 'inspect' || request.action === 'refresh') respond(refresh(request, request.action === 'inspect'))
+  else respond(detail(request, request.git))
 } catch (error) {
-  respond({ error: error.code === 'ENOENT' ? 'Missing file or folder' : error.message.slice(0, 320) })
+  respond({ error: explain(error) })
 }
 
 function respond(value) {

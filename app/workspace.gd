@@ -22,6 +22,8 @@ var views := HBoxContainer.new()
 var tree_button: Button
 var search_button: Button
 var jump: Button
+var source := preload("res://commit.gd").new(self)
+var source_button: Button
 var previous_hover := -1
 var active_until := 0
 
@@ -87,8 +89,12 @@ func _ready():
 	current.set_content_margin_all(4)
 	for view in views.get_children():
 		view.add_theme_stylebox_override("normal",current)
+	source_button = button(top,"",source.open)
+	source_button.add_theme_stylebox_override("normal",current)
+	source_button.disabled = true
 	jump = button(top,"Jump to HEAD",head)
 	button(top,"•••",menu)
+	add_child(source)
 	add_child(dialog)
 	dialog.add_theme_stylebox_override("panel",skin())
 	dialog.add_child(options)
@@ -138,14 +144,17 @@ func _process(delta):
 		active_until = 0
 	if worker.is_started() and not worker.is_alive():
 		complete(worker.wait_to_finish())
+	source.poll()
 	if data.live and not snapshot.get("chooser",false):
 		watch_repo(delta,has_display and get_window().mode == Window.MODE_MINIMIZED)
-	var current: int = orbit.target.panel+1
+	var current: int = NONE if source.visible else orbit.target.panel+1
+	if source_button.flat == source.visible:
+		source_button.flat = not source.visible
 	for i in 4:
 		var control = views.get_child(i+1)
 		if control.flat == (i == current):
 			control.flat = i != current
-	views.get_child(5).flat = not orbit.target.fill
+	views.get_child(5).flat = not orbit.target.fill or source.visible
 	if panels[2].returns != filled(2):
 		panels[2].returns = filled(2)
 		panels[2].redraw()
@@ -159,6 +168,9 @@ func refit():
 		views.get_child(i+1).text = ["0","1","2","3","F"][i] if brief else ["Overview","1  Files","2  Viewer","3  Changes","Fill  F"][i]
 		views.get_child(i+1).tooltip_text = ["Overview","Files","Viewer","Changes","Fill"][i] if brief else ""
 	views.add_theme_constant_override("separation",0 if brief else 4)
+	source_button.text = "4" if brief else "4  Source Control"
+	source_button.tooltip_text = "Source Control" if brief else ""
+	source.fit(size)
 	tree_button.custom_minimum_size.x = 90 if brief else 150
 	top.get_parent().position = Vector2(16,10)
 	top.get_parent().size = Vector2(size.x-32,44)
@@ -171,6 +183,8 @@ func center_dialog():
 
 func prompt():
 	titled = NONE
+	# Keys must not reach a control behind the dialog.
+	get_viewport().gui_release_focus()
 	Input.set_default_cursor_shape(Input.CURSOR_ARROW)
 	if not gesture.is_empty():
 		cancel()
@@ -282,6 +296,9 @@ func apply_repo(info):
 	tree_button.text = "Open repository…" if snapshot.get("chooser",false) else snapshot.root.replace("\\","/").get_file()+"  ▾"
 	tree_button.tooltip_text = snapshot.root
 	reset_view()
+	source_button.disabled = snapshot.get("chooser",false)
+	if not source_button.disabled:
+		source.update()
 	if snapshot.get("chooser",false):
 		chooser()
 	else:
@@ -304,6 +321,7 @@ var health_check := 30.0
 var suspended := false
 var has_display := DisplayServer.get_name() != "headless"
 var retry_delay := 2.0
+var followed := {} # the diff that the background read brings back for Source Control
 
 func stop_watch():
 	if not watcher.is_empty():
@@ -345,7 +363,7 @@ func watch_repo(delta,minimized):
 			dirty = true
 	if backup <= 0:
 		dirty = true
-	if worker.is_started() or dialog.visible or not gesture.is_empty():
+	if worker.is_started() or source.busy() or dialog.visible or not gesture.is_empty():
 		return
 	if background.is_started():
 		if background.is_alive():
@@ -360,15 +378,21 @@ func watch_repo(delta,minimized):
 		else:
 			retry_delay = 2.0
 			backup = BACKUP_INTERVAL
-			merge_repo(result)
+			merge_repo(result,followed)
 	if dirty and cooldown <= 0:
 		var path = data.file if data.mode == "File" else ""
 		var request = {"action":"refresh","git":snapshot.git,"root":snapshot.root,"path":path}
+		followed = source.wanted() if source.visible else {}
+		if not followed.is_empty():
+			request.patch = followed
 		obsolete = false
 		dirty = background.start(execute.bind(snapshot.node,snapshot.helper,request)) != OK
 		cooldown = 2.0
 
-func merge_repo(info):
+func merge_repo(info, asked = {}):
+	if info.has("patch"):
+		source.follow(asked,info.patch)
+		info.erase("patch")
 	var lines = info.get("preview",data.lines) if data.mode == "File" else data.lines
 	info.erase("preview")
 	if lines == data.lines and info.keys().all(func(k): return info[k] == snapshot[k]):
@@ -410,6 +434,7 @@ func merge_repo(info):
 			editor.select.callv(selection)
 		editor.scroll_vertical = scroll.y
 		editor.scroll_horizontal = scroll.x
+	source.update()
 
 func chooser(found = null):
 	prompt()
@@ -457,8 +482,21 @@ var pending := {}
 
 static func execute(node,helper,request):
 	var output := []
-	var encoded := Marshalls.utf8_to_base64(JSON.stringify(request))
-	if OS.execute(node,[helper,encoded],output) == 0 and not output.is_empty():
+	var args := [helper,Marshalls.utf8_to_base64(JSON.stringify(request))]
+	var carrier := ""
+	if request.action in ["stage","unstage","commit"]:
+		# A long list of paths does not fit on a command line.
+		var file := FileAccess.create_temp(FileAccess.WRITE,"gitpal",".json",true)
+		if file == null:
+			return {"error":"Could not write to the temporary folder. Nothing was changed."}
+		carrier = file.get_path_absolute()
+		file.store_string(JSON.stringify(request))
+		file.close()
+		args = [helper,"--file",carrier]
+	var code := OS.execute(node,args,output)
+	if carrier != "":
+		DirAccess.remove_absolute(carrier)
+	if code == 0 and not output.is_empty():
 		var result = JSON.parse_string(Marshalls.base64_to_utf8(output[0].strip_edges()))
 		if result is Dictionary:
 			return result
@@ -466,6 +504,11 @@ static func execute(node,helper,request):
 
 func read_repo(action,root_path,revision = -1,path = ""):
 	if worker.is_started():
+		return
+	# A write answers for the repository that is open, so changing it has to wait.
+	if action in ["inspect","scan"] and source.busy():
+		source.waiting = read_repo.bind(action,root_path)
+		dialog.hide()
 		return
 	obsolete = true
 	prompt()
@@ -479,6 +522,7 @@ func read_repo(action,root_path,revision = -1,path = ""):
 
 func _exit_tree():
 	stop_watch()
+	source.finish()
 	if background.is_started():
 		background.wait_to_finish()
 	if worker.is_started():
@@ -521,6 +565,7 @@ func restore_scroll(entry):
 	panels[1].editor.scroll_horizontal = entry[3]
 
 func working_tree():
+	source.hide()
 	dialog.hide()
 	data.select(-1)
 	data.set_changes(snapshot.working)
@@ -577,6 +622,7 @@ func reveal(id):
 	panel.offset = 0 if row < fits else (row-2)*panel.ROW
 
 func open(path, mode):
+	source.hide()
 	var editor = panels[1].editor
 	if data.mode != mode or path != data.file:
 		back.append([data.mode,data.file,editor.scroll_vertical,editor.scroll_horizontal,-1])
@@ -644,6 +690,7 @@ func arrive(i):
 
 # Full width is a mode: moving on to another panel's content keeps it.
 func face(i):
+	source.hide()
 	cancel_pointer()
 	orbit.go(orbit.view(i,1,Vector2(0.5,0.5),orbit.target.fill))
 
@@ -655,10 +702,12 @@ func leave():
 	led = false
 
 func focus(i):
+	source.hide()
 	leave()
 	orbit.go(orbit.view(i))
 
 func fill():
+	source.hide()
 	if orbit.target.fill:
 		shrink()
 	else:
@@ -678,6 +727,7 @@ func shrink():
 	orbit.go(restore if restore.panel in [-1,i] else orbit.view(i))
 
 func zoom(factor: float, point := Vector2(-1,-1)):
+	source.hide()
 	var state = orbit.target
 	var i: int = state.panel
 	var hit := orbit.hit(point) if point.x >= 0 else -1
@@ -783,13 +833,14 @@ func key(event):
 			KEY_LEFT, KEY_RIGHT:
 				var i: int = orbit.target.panel
 				focus(orbit.at_place(clampi((1 if i < 0 else orbit.place[i])+(1 if event.keycode == KEY_RIGHT else -1),0,2)))
+			KEY_4: source.open()
 			KEY_F: fill()
 
 func _input(event):
 	# Keep the engine's idle sleep out of pointer handling and animated turns.
 	OS.low_processor_usage_mode = false
 	active_until = Time.get_ticks_msec() + 250
-	if worker.is_started():
+	if worker.is_started() or source.blocked:
 		get_viewport().set_input_as_handled()
 		return
 	if dialog.visible:
@@ -798,6 +849,10 @@ func _input(event):
 			get_viewport().set_input_as_handled()
 		elif event is InputEventMouseButton and event.pressed and not dialog.get_rect().has_point(event.position):
 			dialog.hide()
+			get_viewport().set_input_as_handled()
+		return
+	if source.visible:
+		if source.take(event):
 			get_viewport().set_input_as_handled()
 		return
 	if event is InputEventKey:

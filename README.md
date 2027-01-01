@@ -1,6 +1,6 @@
 # GitPal
 
-Inspect recent commits and working tree changes in a native Godot window. From the repository you want to inspect, run the development version with GitHub and npx.
+Inspect recent commits, and review, stage and commit working tree changes in a native Godot window. From the repository you want to inspect, run the development version with GitHub and npx.
 
 ```sh
 npx "github:yysun/gitpal"
@@ -37,7 +37,11 @@ The repository watcher is a bundled C executable for Windows x64 or macOS Intel 
 
 **Changes** starts with Git status (index and worktree columns). Select a commit to see its changed paths, then choose a path for the patch. Merges compare against the first parent. Renames appear as deletion and addition. Select **Working tree**, the first row of the graph, to return to status. Use **••• → Refresh repository** to reload and reset the view.
 
-GitPal skips submodule changes, disables clean filters (so some files can appear modified), and skips link previews. Text previews are limited to 512 KiB and Git command output to 16 MiB.
+**Source Control** (press 4) works like the Git view in VS Code. On the left are a message box, **Commit** with the branch it commits to, and your files under Merge Changes, Staged Changes and Changes. Press **+** or **−** to stage or unstage a file or a whole group, and a group's title to fold it. Select a file to see its diff on the right. Cmd+Enter (Ctrl+Enter on Windows) commits. With nothing staged, Commit offers to stage everything. Escape or 0–3 returns to the panels. Each repository keeps its unsent message until you close the window.
+
+Staging and committing use your own Git settings, so they **can run filters, hooks and signing configured for the repository**, as VS Code and a terminal do. Nothing else in GitPal runs them. Commit stops if the branch or the staged files changed since the list was drawn, and reports files or a branch change that arrived while hooks were running. A write is stopped after five minutes. GitPal does not discard, amend, push, continue a rebase, stage single lines, or list submodules and nested repositories here. A rename appears as a deletion and an addition.
+
+Everywhere else GitPal skips submodule changes, disables clean filters (so some files can appear modified), and skips link previews. Text previews are limited to 512 KiB and Git command output to 16 MiB.
 
 - Drag the background or a panel's list, or right-drag anywhere, to rotate the view. In an open file or diff, dragging selects text. It stays where you leave it. Double-click the background or press Escape to straighten it. The overview also leans slightly toward the pointer, unless Reduced motion is on.
 - Drag a panel by its header to another position to swap them. They trade size and direction as you drag, so bring one to the middle to enlarge it. Escape puts them back. At full width, dragging the header rotates the view instead. The order lasts until you close the window, and 1–3 stay with their panels.
@@ -75,7 +79,7 @@ On first use allow GitHub access for npm source retrieval and potentially a larg
 
 ## Development
 
-Run `npm ci` and `npm test` in the GitPal checkout. Set GITPAL_TEST_ENGINE to the absolute Godot 4.8 executable path to include the headless lane layout and repository switching tests after importing the project. For navigation checks use Godot 4.8 with `godot --headless --path app --import` then `godot --path app --script ../test/navigation.gd`. To inspect another worktree with your local changes, switch to that worktree and run `node "/absolute/path/to/gitpal/bin/gitpal.mjs"`.
+Run `npm ci` and `npm test` in the GitPal checkout. Set GITPAL_TEST_ENGINE to the absolute Godot 4.8 executable path to include the headless lane layout, repository switching and Source Control tests after importing the project. For navigation checks use Godot 4.8 with `godot --headless --path app --import` then `godot --path app --script ../test/navigation.gd`. To inspect another worktree with your local changes, switch to that worktree and run `node "/absolute/path/to/gitpal/bin/gitpal.mjs"`.
 
 Run `node native/benchmark.mjs` to measure the watcher process alone in a disposable worktree. It reports working set, CPU time, percentage of one core and notification counts at idle and during sustained writes. CPU readings are limited by the system timer resolution.
 
