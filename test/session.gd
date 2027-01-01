@@ -1,0 +1,47 @@
+# Run with Godot --headless --path app --script ../test/session.gd.
+extends SceneTree
+
+class Viewer extends "res://workspace.gd":
+	var requested := ""
+	func read_tree(path):
+		requested = path
+
+func _initialize():
+	call_deferred("run")
+
+func run():
+	root.size = Vector2i(1440,950)
+	var file := "user://test-session-%s.cfg" % OS.get_process_id()
+	var session := preload("res://session.gd").new()
+	var viewer := Viewer.new()
+	root.add_child(viewer)
+	var orbit = viewer.orbit
+	var repo := ProjectSettings.globalize_path("res://")
+	viewer.snapshot.root = repo
+	session.restore(viewer,file)
+	orbit.drop([2,0,1])
+	var before = orbit.view(2,1.25)
+	orbit.go(before)
+	viewer.expand(2)
+	var camera = orbit.view(2,1.5,Vector2(0.3,0.7),true)
+	camera.offset = Vector2(12,-30)
+	camera.turn = Vector2(0.1,-0.2)
+	orbit.go(camera)
+	session.save(viewer)
+	viewer.snapshot.root = "other"
+	viewer.restore = {}
+	orbit.drop([0,1,2])
+	orbit.go(orbit.view(-1))
+	session.restore(viewer,file)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(file))
+	if viewer.requested != repo or orbit.place != [2,0,1] or orbit.stable != camera:
+		push_error("Failed to restore repository, panel order or camera")
+		quit(1)
+		return
+	viewer.shrink()
+	if orbit.target != before:
+		push_error("Failed to restore view before full width")
+		quit(1)
+		return
+	print("Session round trip passed")
+	quit()

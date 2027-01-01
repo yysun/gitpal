@@ -27,7 +27,7 @@ To add **GitPal** to another project, open that project in Codex Desktop, choose
 
 ## What you can see
 
-GitPal starts in the current worktree, even from a subdirectory. Outside Git it opens the repository chooser. Use the repository button beside **GitPal** to open another folder. Choose **Find local repositories…** to scan a parent folder for worktrees, including linked worktrees. The scan skips directory links, Git metadata and node_modules. Inaccessible directories or a 50,000-entry limit produce a partial result. Each candidate is checked when opened. Recent repositories last until you close the window.
+On first launch GitPal opens the current worktree or, outside Git, the repository chooser. When you launch from the same worktree or folder again, GitPal restores the last repository, panel order and camera view, including full width, zoom, pan and rotation. Window size is shared across launch folders. Use the repository button beside **GitPal** to open another folder. Choose **Find local repositories…** to scan a parent folder for worktrees, including linked worktrees. The scan skips directory links, Git metadata and node_modules. Inaccessible directories or a 50,000-entry limit produce a partial result. Each candidate is checked when opened. Recent repositories last until you close the window.
 
 The title shows the active root and branch. Repeating the launch command focuses the window associated with its original launch folder, even after switching.
 
@@ -56,7 +56,7 @@ Staging and committing use your own Git settings, so they **can run filters, hoo
 Everywhere else GitPal skips submodule changes, disables clean filters (so some files can appear modified), and skips link previews. Text previews are limited to 512 KiB and Git command output to 16 MiB.
 
 - Drag the background or a panel's list, or right-drag anywhere, to rotate the view. In an open file or diff, dragging selects text. It stays where you leave it. Double-click the background or press Escape to straighten it. The overview also leans slightly toward the pointer, unless Reduced motion is on.
-- Drag a panel by its header to another position to swap them. They trade size and direction as you drag, so bring one to the middle to enlarge it. Escape puts them back. At full width, dragging the header rotates the view instead. The order lasts until you close the window, and the numbers stay with their panels.
+- Drag a panel by its header to another position to swap them. They trade size and direction as you drag, so bring one to the middle to enlarge it. Escape puts them back. At full width, dragging the header rotates the view instead. The numbers stay with their panels.
 - Click a side panel's title to bring it to the middle. Click the History or File title to restore the usual order. Opening a file, a diff or a commit from search also does.
 - Press 1, 2 or 3 to face a panel, and 0 for the overview. Press 2 again to switch between History and the open file, and 3 again between Changes and Commit.
 - Press Space to switch the open file between its text and its diff. Each keeps its place.
