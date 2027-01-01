@@ -124,7 +124,11 @@ func fit(window: Vector2):
 func open():
 	if not w.data.live or w.data.chooser:
 		return
+	# A pan or turn that is still going on ends where it is.
+	var held: bool = w.orbit.held
 	w.cancel_pointer()
+	if held:
+		w.orbit.go(w.orbit.target)
 	show()
 	update()
 	read()

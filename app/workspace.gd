@@ -337,6 +337,7 @@ func apply_repo(info, keep := false):
 	tree_button.text = "Open repository…" if snapshot.get("chooser",false) else snapshot.root.replace("\\","/").get_file()+"  ▾"
 	tree_button.tooltip_text = snapshot.root
 	reset_view(keep)
+	source.hide()
 	source_button.disabled = snapshot.get("chooser",false)
 	if not source_button.disabled:
 		source.update()

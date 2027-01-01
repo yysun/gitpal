@@ -28,5 +28,5 @@ After that check, two review remarks were fixed: a test that did not wait for th
 - Another program that stages a file in the instant between the check and the start of Git gets it into the commit. The view then names it.
 - With `core.commentChar` set to something other than `#`, Git's comment lines appear in the prepared merge message.
 - Not included: discard, amend, push, single hunks, continuing a rebase, submodules and nested repositories.
-- `graph-worktrees` changes the same parts of `app/workspace.gd` and `bin/repo.mjs`. Merging the two needs manual resolution.
+- Merged with the center views, graph labels and panning of `main` on the same day, after the verification above. The key moved from 4 to 5, and the short header starts at 1000 pixels instead of 900. All suites passed on the merged code, and a separate review of the merge found nothing major.
 - On 2027-01-07 check whether commits are still made elsewhere. If so, remove the write actions and keep the diffs.
