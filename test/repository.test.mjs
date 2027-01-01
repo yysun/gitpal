@@ -349,7 +349,8 @@ test('fetch forgets branches deleted on the remote but never prunes local branch
   const { root, base, git, run } = fixture(t)
   const at = (dir, ...args) => execFileSync(git, ['-C', dir, '-c', 'user.name=Tester', '-c', 'user.email=test@example.org', '-c', 'commit.gpgsign=false', ...args], { windowsHide: true, stdio: 'pipe', encoding: 'utf8' }).trim()
   const server = join(base, 'server.git')
-  const refs = () => at(root, 'for-each-ref', '--format=%(refname)').split('\n')
+  // Newer Git also records the remote's default branch while fetching.
+  const refs = () => at(root, 'for-each-ref', '--format=%(refname)').split('\n').filter(ref => ref !== 'refs/remotes/origin/HEAD')
   run('restore', '.')
   run('init', '--bare', '-b', 'main', server)
   run('remote', 'add', 'origin', server)
