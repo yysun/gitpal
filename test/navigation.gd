@@ -786,6 +786,18 @@ func drop(from, to):
 	move(to)
 
 func swaps():
+	# The release can land beyond the last motion event.
+	var start = at(0,140,40)
+	var middle = at(1,300,300)
+	var right = at(2,150,300)
+	drop(start,middle)
+	mouse(right,1,false)
+	check(o.place == [2,1,0],"release swaps with the final panel, leaving the middle alone")
+	o.drop([0,1,2])
+	var outside = Vector2(right.x,0)
+	drop(start,outside)
+	mouse(outside,1,false)
+	check(o.place == [0,1,2],"dropping above a panel restores the original positions")
 	var before = [0,1,2].map(func(i): return o.screen(i,o.shown(i)/2).x)
 	var over = at(1,300,300)
 	drop(at(0,140,40),over)

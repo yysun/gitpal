@@ -11,7 +11,6 @@ const ABOVE = 62.0 # window pixels kept for the header
 const BELOW = 10.0
 const CLOSER = 1.15 # how much a focused or filled panel is enlarged over the overview
 const ANGLE = 0.407
-const MIDDLE = 0.28 # half the angle that the middle position covers
 const TURN = Vector2(0.7,0.35)
 const SPRING = 15.0 # most of a move takes 0.3 s, then it glides to rest
 const RADIUS = 1300.0
@@ -152,28 +151,32 @@ func land(amount: float):
 			if not settling:
 				surfaces[i].material_override.render_priority = 0
 
-# Carry a panel around the viewer with the pointer. Over another position it takes that
-# size and direction at once, and the panel there moves to where this one came from.
-func lift(i: int, from: Vector2, to: Vector2, order: Array):
+# Test the original positions so the moving panels cannot change the drop target.
+func swap_order(i: int, point: Vector2, order: Array, sizes: Array) -> Array:
+	var slot := hit(point,sizes)
+	if slot == OVERVIEW or slot == order[i]:
+		return order
+	var next := order.duplicate()
+	next[order.find(slot)] = order[i]
+	next[i] = slot
+	return next
+
+func lift(i: int, from: Vector2, to: Vector2, order: Array, sizes: Array):
+	var next := swap_order(i,to,order,sizes)
+	if next != place:
+		place = next
+		settle(i)
 	var rest := at_slot(order[i])
 	var plane := Plane(rest.basis.z,rest.origin)
 	var a = plane.intersects_ray(camera.position,ray(from))
 	var b = plane.intersects_ray(camera.position,ray(to))
 	if a == null or b == null:
 		return
-	var toward := atan2(-b.x,-b.z)
-	var slot := 1 if absf(toward) < MIDDLE else 0 if toward > 0 else 2
-	var next := order.duplicate()
-	next[order.find(slot)] = order[i]
-	next[i] = slot
-	if next != place:
-		place = next
-		settle(i)
 	carried = i
 	# Transparent panels draw by the distance to their centers, which can hide this one.
 	surfaces[i].material_override.render_priority = 1
 	# Keep the same part of the header under the pointer as the size changes.
-	var ratio: Vector2 = extent(i)/size_at(order[i],target)
+	var ratio: Vector2 = extent(i)/sizes[order[i]]
 	var grab: Vector3 = rest.basis.inverse()*(a-rest.origin)
 	var spot: Vector3 = b-rest.basis*(grab*Vector3(ratio.x,ratio.y,1))
 	spot *= (RADIUS-70)/Vector2(spot.x,spot.z).length()
@@ -347,12 +350,14 @@ func ray(point: Vector2) -> Vector3:
 	return (camera.basis*Vector3(off.x,-off.y,-RADIUS*pose.y)).normalized()
 
 func pixel(i: int, point: Vector2) -> Vector2:
-	var plane = surfaces[i]
-	var hit = Plane(plane.basis.z, plane.position).intersects_ray(camera.position,ray(point))
-	if hit == null:
+	return project_pixel(surfaces[i].transform,shown(i),point)
+
+func project_pixel(plane: Transform3D, dim: Vector2, point: Vector2) -> Vector2:
+	var intersection = Plane(plane.basis.z,plane.origin).intersects_ray(camera.position,ray(point))
+	if intersection == null:
 		return Vector2(-10000,-10000)
-	var local: Vector3 = plane.to_local(hit)
-	return shown(i)/2 + Vector2(local.x,-local.y)
+	var local: Vector3 = plane.inverse()*intersection
+	return dim/2 + Vector2(local.x,-local.y)
 
 func screen(i: int, point: Vector2) -> Vector2:
 	var d: Vector2 = point - shown(i)/2
@@ -360,14 +365,17 @@ func screen(i: int, point: Vector2) -> Vector2:
 	return center() + Vector2(seen.x,-seen.y)*RADIUS*pose.y/-seen.z
 
 # The nearest panel under the pointer. Turned panels can overlap on screen.
-func hit(point: Vector2) -> int:
+# During a swap, return the slot under the pointer instead of a moving panel.
+func hit(point: Vector2, slot_sizes := []) -> int:
 	var found := OVERVIEW
 	var nearest := INF
 	for i in 3:
-		var local := pixel(i,point)
-		if Rect2(Vector2.ZERO,shown(i)).has_point(local):
-			var d: Vector2 = local-shown(i)/2
-			var distance := camera.position.distance_to(surfaces[i].to_global(Vector3(d.x,-d.y,0)))
+		var plane: Transform3D = surfaces[i].transform if slot_sizes.is_empty() else at_slot(i)
+		var dim: Vector2 = shown(i) if slot_sizes.is_empty() else slot_sizes[i]
+		var local := project_pixel(plane,dim,point)
+		if Rect2(Vector2.ZERO,dim).has_point(local):
+			var d := local-dim/2
+			var distance := camera.position.distance_to(plane*Vector3(d.x,-d.y,0))
 			if distance < nearest:
 				nearest = distance
 				found = i

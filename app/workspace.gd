@@ -1284,8 +1284,10 @@ func drag(event):
 			if g.kind == "click":
 				# A header picks up its panel, unless it fills the window. The list turns the view.
 				g.kind = "swap" if g.local.y < panels[i].TOP and not orbit.target.fill else "turn"
-				g.order = orbit.place
-				if g.kind == "turn":
+				if g.kind == "swap":
+					g.order = orbit.place
+					g.sizes = range(3).map(func(slot): return orbit.size_at(slot,orbit.target))
+				else:
 					Input.set_default_cursor_shape(Input.CURSOR_MOVE)
 		if g.kind == "turn" and g.moved:
 			var turned = orbit.target.duplicate()
@@ -1297,7 +1299,7 @@ func drag(event):
 			orbit.held = true
 			orbit.steer(orbit.pan(g.view,-delta))
 		elif g.kind == "swap":
-			orbit.lift(i,g.origin,event.position,g.order)
+			orbit.lift(i,g.origin,event.position,g.order,g.sizes)
 		elif g.kind == "scroll":
 			var panel = panels[i]
 			var height = panel.size.y-panel.TOP-12
@@ -1330,7 +1332,7 @@ func drag(event):
 			orbit.held = false
 			orbit.go(orbit.target)
 		elif g.kind == "swap":
-			orbit.settle()
+			orbit.drop(orbit.swap_order(i,event.position,g.order,g.sizes))
 			orbit.go(orbit.target)
 		elif not g.moved and (g.kind == "click" or g.kind == "pan" and g.button == MOUSE_BUTTON_LEFT
 			and i >= 0 and not panels[i].native(g.local)):
