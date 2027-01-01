@@ -350,7 +350,10 @@ func remote_actions():
 	check(w.reminders.is_empty() and w.quick_actions.get_child_count() == 0,"push clears reminders")
 	check(not w.dialog.visible and w.data.remote_action == "Fetch","pushed confirmed branch")
 	var linked = config.base.path_join("finished")
-	git(["worktree","add","-b","done",linked,"HEAD~1"])
+	# A branch without a commit in its log counts as new, not finished.
+	git(["branch","done"])
+	git(["update-ref","-m","commit: Work","refs/heads/done","HEAD~1"])
+	git(["worktree","add",linked,"done"])
 	await until(func(): return not w.reminders.is_empty(),"merged worktree appears")
 	check(w.quick_actions.get_child(0).text == "Remove finished","worktree shortcut")
 	await process_frame
@@ -393,6 +396,13 @@ func remote_actions():
 	await until(func(): return not w.source.busy(),"pull completes")
 	await loaded()
 	check(not w.dialog.visible and w.data.remote_action == "Fetch" and w.data.subject(w.data.head) == "Incoming","fast-forward")
+	git(["reset","--soft","HEAD~1"])
+	await until(func(): return w.data.remote_action == "Pull" and w.reminders.size() > 0 and w.reminders[0].action == "Pull","pull reminder")
+	check(w.quick_actions.get_child(0).text == "Pull 1","header pull")
+	w.quick_actions.get_child(0).pressed.emit()
+	await until(func(): return not w.source.busy(),"reminder pull completes")
+	await loaded()
+	check(w.data.remote_action == "Fetch" and w.data.subject(w.data.head) == "Incoming","reminder pulls")
 	git(["commit","--allow-empty","-m","Diverged"])
 	git(["switch","incoming"])
 	git(["commit","--allow-empty","-m","Other"])
@@ -413,6 +423,15 @@ func remote_actions():
 	w.menu()
 	check(w.options.get_children().any(func(item): return item is Button and item.text == "Fetch"),"manual fetch available")
 	w.dialog.hide()
+	w.auto_fetch = false
+	var loose = config.base.path_join("loose")
+	git(["worktree","add","--detach",loose])
+	git(["-C",loose,"commit","--allow-empty","-m","Loose"])
+	var found = func(): return w.reminders.filter(func(item): return item.kind == "detachedTree")
+	await until(func(): return found.call().size() == 1,"loose commit elsewhere appears")
+	w.act_on_reminder(found.call()[0])
+	await until(func(): return w.snapshot.root.ends_with("loose"),"reminder opens the worktree")
+	check(w.reminders.any(func(item): return item.kind == "detached"),"the open worktree keeps the warning")
 
 func fetch_counts():
 	w.auto_fetch = false

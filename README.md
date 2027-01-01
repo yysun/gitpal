@@ -4,7 +4,13 @@
 
 AI agents can handle most of our day-to-day Git work. What we still need is a lightweight, visually comfortable way to keep an eye on our repositories.
 
-GitPal is designed primarily for reading. Glance at your repository status, browse commit history, and review changes as your agents work. Reminders highlight anything that needs attention, with quick actions when you want to step in.
+GitPal is designed primarily for reading. Glance at your repository status, browse commit history, and review changes as your agents work. Reminders highlight anything that needs attention, with quick actions when you want to step in:
+
+- **Unfinished work:** conflicts to review, or a merge, rebase, cherry-pick or revert to finish.
+- **Commits you could lose:** commits that are on no branch, in this worktree or another.
+- **Out of sync:** commits to push or pull, a branch that has diverged, unpushed commits on your main branch while you work on another, or a main branch with no upstream.
+- **Not merged yet:** a branch from the last 7 days with commits missing from your main branch.
+- **Ready to clean up:** merged worktrees, worktrees whose folder is gone, and branches whose upstream was deleted.
 
 The 3D workspace lets you bring what matters into focus from the angle and distance that feel most comfortable to you.
 

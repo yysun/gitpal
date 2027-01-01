@@ -355,6 +355,8 @@ func add_reminder_button(row,item):
 		text += " "+item.path.replace("\\","/").get_file()
 	elif text == "Push":
 		text += " %d" % snapshot.tracking.ahead
+	elif text == "Pull":
+		text += " %d" % snapshot.tracking.behind
 	else:
 		text = item.title
 	var shortcut := button(row,text,show_reminders if item.action == "" else act_on_reminder.bind(item))
@@ -460,7 +462,7 @@ func act_on_reminder(item):
 		"Remove":
 			source.ask("%s\n\nThis also deletes local branch %s. GitPal will check that the worktree is clean and the branch is still merged into %s. Remote branches are unaffected." % [item.path,item.branch,item.base],
 				source.remove_worktree.bind(item),"Remove","Remove this worktree?")
-		"Push","Sync…":
+		"Push","Pull","Sync…":
 			if data.remote_action == item.action:
 				remote_action()
 

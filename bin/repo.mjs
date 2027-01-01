@@ -28,7 +28,8 @@ export function findGit(paths = process.env.PATH ?? '', cwd = process.cwd()) {
   throw Error('Install Git and add it to PATH, then retry.')
 }
 
-export function repository(cwd, git) {
+// Pass the root when Git already named it, as it does for listed worktrees.
+export function repository(cwd, git, root = '') {
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^GIT_/i.test(key)))
   env.LC_ALL = 'C'
   env.GIT_OPTIONAL_LOCKS = '0'
@@ -44,8 +45,7 @@ export function repository(cwd, git) {
   function run(...args) {
     return bytes(...args).toString('utf8').replace(/\r?\n$/, '')
   }
-  let root
-  try { root = realpathSync.native(run('rev-parse', '--show-toplevel')) }
+  if (!root) try { root = realpathSync.native(run('rev-parse', '--show-toplevel')) }
   catch (error) { throw Error('Run inside a Git worktree with Git installed. ' + (error.stderr || error.message), { cause: error }) }
 
   options.push('-C', root)
@@ -84,6 +84,14 @@ function childrenFirst(commits) {
   return [...placed]
 }
 
+// The branch that a detached worktree is rebasing, or nothing.
+function rebasing(path) {
+  const read = file => { try { return readFileSync(file, 'utf8').trim() } catch { return '' } }
+  const link = join(path, '.git')
+  const dir = resolve(path, read(link).match(/^gitdir: (.+)/)?.[1] ?? link)
+  return (read(join(dir, 'rebase-merge', 'head-name')) || read(join(dir, 'rebase-apply', 'head-name'))).replace(/^refs\/heads\//, '')
+}
+
 // The worktrees of this repository in Git's order. Skip those whose folder was deleted.
 function worktrees(root, run) {
   const trees = run('worktree', 'list', '--porcelain').split(/\n\n/).map((block, index) => {
@@ -100,7 +108,7 @@ function worktrees(root, run) {
   // Tools often give every worktree the same folder name. Add the parent to those.
   const name = (tree, parts = 1) => tree.path.split(/[\\/]/).slice(-parts).join('/')
   const listed = trees.filter(tree => tree.current || (!tree.gone && tree.head))
-  const visible = listed.map(({ gone, ...tree }) => ({ ...tree,
+  const visible = listed.map(({ gone, ...tree }) => ({ ...tree, rebasing: tree.detached ? rebasing(tree.path) : '',
     name: name(tree, listed.filter(t => name(t) === name(tree)).length > 1 ? 2 : 1) }))
   return { trees: visible, prunable: trees.some(tree => tree.gone && !tree.current) }
 }
@@ -139,6 +147,13 @@ function progress(run) {
     ? readFileSync(message, 'utf8').split(/\r?\n/).filter(line => !line.startsWith('#')).join('\n').trim() : '' }
 }
 
+// Whether another worktree has uncommitted changes. If Git cannot tell, assume it has.
+function edited(path, git) {
+  try {
+    return repository(path, git, path).run('status', '--porcelain=v1', '--ignore-submodules=all', '--untracked-files=normal') !== ''
+  } catch { return true }
+}
+
 export function inspect(cwd, git = findGit(undefined, cwd), opening = true) {
   const { root, run, hasRemote } = repository(cwd, git)
   const [header, ...entries] = run('status', '--porcelain=v1', '-z', '--branch', '--no-renames',
@@ -150,17 +165,17 @@ export function inspect(cwd, git = findGit(undefined, cwd), opening = true) {
   const { trees, prunable } = worktrees(root, run)
   // Get every branch's comparison in one Git call, including tips outside the graph.
   const refs = run('for-each-ref', '--sort=-committerdate',
-    '--format=%(refname)%09%(upstream)%09%(upstream:track,nobracket)%09%(upstream:remotename)%09%(upstream:remoteref)%09%(objectname)%09%(symref)',
+    '--format=%(refname)%09%(upstream)%09%(upstream:track,nobracket)%09%(upstream:remotename)%09%(upstream:remoteref)%09%(objectname)%09%(symref)%09%(committerdate:unix)',
     'refs/heads/', 'refs/remotes/origin/HEAD')
   let destination = null
   const comparisons = Object.create(null)
   const tips = new Map()
   let base = ''
   for (const line of refs.split('\n').filter(Boolean)) {
-    const [full, upstream, counts, remote, ref, oid, target] = line.split('\t')
+    const [full, upstream, counts, remote, ref, oid, target, date] = line.split('\t')
     if (full === 'refs/remotes/origin/HEAD') { base = target.replace(/^refs\/remotes\/origin\//, ''); continue }
     const name = full.slice('refs/heads/'.length)
-    tips.set(name, { upstream, gone: counts === 'gone', oid })
+    tips.set(name, { upstream, gone: counts === 'gone', oid, date: Number(date) })
     if (name === branch && remote && remote !== '.' && ref.startsWith('refs/heads/')) {
       destination = { remote, ref }
     }
@@ -178,7 +193,7 @@ export function inspect(cwd, git = findGit(undefined, cwd), opening = true) {
   const status = working.map(([path, code]) => code + '  ' + path).join('\n')
   const files = [...new Set(run('ls-files', '-z', '--cached', '--others', '--exclude-standard').split('\0').filter(Boolean))].sort()
   const result = { root, label, head, ...progress(run), history, status, commits, trees, branches, comparisons, tracking, destination, hasRemote, working, files }
-  result.reminders = reminders(result, run, branch, tips, base, prunable)
+  result.reminders = reminders(result, run, branch, tips, base, prunable, path => edited(path, git))
   if (opening) result.watchDirs = watchRoots(root, run)
   return result
 }
@@ -410,7 +425,7 @@ export function write({ root, action, paths = [], message, staged, label, head, 
   if (action === 'remove') {
     const item = inspect(root, git, false).reminders.find(item => item.action === 'Remove' &&
       item.path === cleanup?.path && item.branch === cleanup.branch && item.head === cleanup.head && item.base === cleanup.base)
-    if (!item) throw Error('The worktree or its merge status changed. Review the updated reminders.')
+    if (!item) throw Error('Nothing was removed. The worktree has edits, or it changed since the reminder. Check ' + (cleanup?.path ?? 'it') + ' first.')
     const target = repository(item.path, git)
     const common = read => realpathSync.native(read('rev-parse', '--path-format=absolute', '--git-common-dir'))
     if (target.root !== realpathSync.native(item.path) || common(target.run) !== common(run) ||
