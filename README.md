@@ -46,6 +46,7 @@ GitPal skips submodule changes, disables clean filters (so some files can appear
 - Click a side panel's title to bring it to the middle. Click the History or File title to restore the usual order. Opening a file, a diff or a commit from search also does.
 - Press 1 for Files, 2 for History, 3 for Changes and 4 for the open file. When 2 or 4 changes what the center shows, the framing stays. Press it again to face the panel.
 - Press D to switch the open file between its text and its diff. Each keeps its place.
+- Press Up and Down to select the commit above or below. Hold to keep going.
 - Press [ and ] for the previous and next file of the list in Changes that the open one came from. They stop at the ends.
 - Double-click a header or press F to give that panel the full width of the window, and again to go back. Rotate the view to see the other two. Opening a file, a diff or a search result keeps the full width. Selecting a commit there opens its changes, and Back returns list by list. Press 1, 3 or an arrow key to face a panel with its neighbors beside it, and 0 for overview.
 - Scroll inside a panel. Use Alt+wheel, pinch, the background wheel or the zoom buttons to change framing.

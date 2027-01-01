@@ -484,8 +484,8 @@ func read_repo(action,root_path,revision = -1,path = ""):
 	if worker.is_started():
 		return
 	obsolete = true
-	# Files and diffs read quietly, so stepping through them does not flash.
-	if action in ["file","diff"]:
+	# These read quietly, so stepping through files or commits does not flash.
+	if action in ["file","diff","changes"]:
 		cancel_pointer()
 		slow = Time.get_ticks_msec()+300
 	else:
@@ -575,6 +575,17 @@ func select_revision(id, show := false):
 		refresh()
 	if show:
 		arrive(2)
+
+# Select the commit above or below while the graph is in sight.
+func move_commit(way):
+	var panel = panels[1]
+	if data.mode != "Graph" or worker.is_started() or orbit.target.fill and not filled(1):
+		return
+	var row: int = panel.rows.find(data.revision)
+	var next := clampi(row+way,0,panel.rows.size()-1)
+	if next != row and not panel.rows.is_empty():
+		select_revision(panel.rows[next])
+		panel.seek(next)
 
 func arrival():
 	dialog.hide()
@@ -886,6 +897,8 @@ func key(event):
 			KEY_2: show_center(false)
 			KEY_4: show_center(true)
 			KEY_D: toggle_kind()
+			KEY_UP: move_commit(-1)
+			KEY_DOWN: move_commit(1)
 			KEY_BRACKETLEFT: step(-1)
 			KEY_BRACKETRIGHT: step(1)
 			KEY_LEFT, KEY_RIGHT:
@@ -909,7 +922,7 @@ func _input(event):
 			get_viewport().set_input_as_handled()
 		return
 	if event is InputEventKey:
-		if event.pressed and not event.echo:
+		if event.pressed and (not event.echo or event.keycode in [KEY_UP,KEY_DOWN]):
 			key(event)
 		return
 	if event is InputEventMagnifyGesture:
