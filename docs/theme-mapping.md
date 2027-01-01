@@ -22,7 +22,11 @@ Related colors are approximations. For example, a theme may use a non-blue modif
 
 ## Choosing and restoring a theme
 
-Open **••• → Theme… → Import VS Code theme…** and choose a local `.json` or `.jsonc` color theme, usually in an extension's `themes` folder. Choose the file containing workbench `colors`. GitPal ignores syntax highlighting rules and never runs extension code.
+Open **••• → Theme…** to browse installed VS Code themes. Search by theme name or extension ID. Each swatch shows the editor background, text, branch and worktree colors. Hover to preview the workspace, then click to save. Press **Escape** or **Cancel** to keep your previous theme.
+
+GitPal checks standard VS Code installations in Windows user and system program folders and the macOS `/Applications` and `~/Applications` folders each time you open the menu. It also checks `.vscode/extensions` under your home folder, or the local folder specified by `VSCODE_EXTENSIONS` if set. GitPal reads local manifests and palettes without running VS Code or extension code. It ignores syntax highlighting rules.
+
+If a theme is missing, choose **Import VS Code theme…** and select its local `.json` or `.jsonc` file containing workbench `colors`, usually in an extension's `themes` folder. Discovery skips unsupported files and limits scans to 2,048 extension folders, 64 MiB of input and 512 results.
 
 Comments and trailing commas are supported. Keep any files referenced by `include` in the same folder. A theme can use up to eight regular files totaling 2 MiB. Links and includes outside that folder are rejected. A child theme overrides colors from its base.
 

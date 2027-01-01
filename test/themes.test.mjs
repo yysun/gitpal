@@ -1,6 +1,7 @@
 // Simulate both install layouts without reading the user's actual extensions.
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -37,10 +38,15 @@ for (const platform of ['win32', 'darwin']) {
     extension(system, 'A')
     extension(personal, 'B')
     extension(user, 'C', '1.9')
-    const folder = extension(user, 'C', '1.10', [{ path: 'themes/other.jsonc', label: 'Other' }])
+    const folder = extension(user, 'C', '1.10', [
+      { path: 'themes/other.jsonc', label: 'Other', uiTheme: 'vs' },
+      { path: 'themes/sparse.json', label: 'Sparse', uiTheme: 'hc-light' }
+    ])
     writeFileSync(join(folder, 'themes/other.jsonc'), '{"include":"main.json","colors":{"foreground":"#abc",}}')
+    writeFileSync(join(folder, 'themes/sparse.json'), '{"colors":{"foreground":"#000"}}')
     const items = scan()
-    assert.deepEqual(items.map(i => i.name), ['A 1.0', 'B 1.0', 'C 1.10', 'Other'])
+    assert.deepEqual(items.map(i => i.name), ['A 1.0', 'B 1.0', 'C 1.10', 'Other', 'Sparse'])
+    assert.equal(items[4].colors['editor.background'], '#ffffff')
     assert.deepEqual(items[3].colors, { 'editor.background': '#123', foreground: '#abc' })
     env.VSCODE_EXTENSIONS = join(home, 'Custom')
     extension(env.VSCODE_EXTENSIONS, 'X')
@@ -60,4 +66,15 @@ test('broken manifests, path escapes, linked folders and missing files are isola
   symlinkSync(join(outside, 'themes'), join(valid, 'linked'), 'junction')
   symlinkSync(outside, join(user, 'linked-extension'), 'junction')
   assert.deepEqual(scan().map(i => i.name), ['valid 1.0'])
+})
+
+const engine = process.env.GITPAL_TEST_ENGINE
+test('Godot previews, dismisses and saves discovered themes', { skip: !engine }, t => {
+  const { home, user } = setup(t, 'win32')
+  const folder = extension(user, 'FixtureNight', '1.0', [{ path: 'themes/day.json', label: 'FixtureDay' }])
+  writeFileSync(join(folder, 'themes/day.json'), '{"colors":{"editor.background":"#fff"}}')
+  const output = execFileSync(engine, ['--headless', '--path', 'app', '--log-file', join(home, 'picker.log'),
+    '--script', '../test/theme_picker.gd', '--', process.execPath, join(process.cwd(), 'bin/reader.mjs'), home],
+  { encoding: 'utf8', timeout: 30000, env: { ...process.env, VSCODE_EXTENSIONS: user } })
+  assert.match(output, /Theme picker passed/)
 })

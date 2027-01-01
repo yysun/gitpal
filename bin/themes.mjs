@@ -95,6 +95,8 @@ export function discoverThemes(options = {}) {
       if (--attempts < 0 || items.length >= 512) break outer
       try {
         const { name, colors } = readTheme(themePath(folder, entry.path), budget)
+        // Sparse light themes can rely on the host for their entire base surface.
+        if (entry.uiTheme === 'vs' || entry.uiTheme === 'hc-light') colors['editor.background'] ??= '#ffffff'
         const raw = label(entry.label)
         const translated = /^%(.+)%$/.exec(raw)
         const title = (translated ? label(strings?.[translated[1]]) : raw) || label(entry.id) || name

@@ -3,9 +3,14 @@ extends Control
 
 const Tokens = preload("res://design_tokens.gd")
 const ThemeEngine = preload("res://theme_engine.gd")
+const ThemePicker = preload("res://theme_picker.gd")
 var themes := ThemeEngine.new()
+var theme_picker: ThemePicker
+var theme_scan := Thread.new()
+var scan_target := 0
+var preview_theme: ThemeEngine
 var palette: Dictionary:
-	get: return themes.palette
+	get: return preview_theme.palette if preview_theme else themes.palette
 const PanelView = preload("res://panel.gd")
 var orbit := preload("res://orbit.gd").new()
 var data := preload("res://sample.gd").new()
@@ -117,6 +122,7 @@ func _ready():
 	jump = button(top,"Jump to HEAD",head)
 	button(top,"•••",menu)
 	add_child(dialog)
+	dialog.hidden.connect(close_theme_picker)
 	dialog.add_theme_stylebox_override("panel",skin())
 	dialog.add_child(options)
 	query.placeholder_text = "Search commits or files"
@@ -199,6 +205,14 @@ func _process(delta):
 		active_until = 0
 	if worker.is_started() and not worker.is_alive():
 		complete(worker.wait_to_finish())
+	if theme_scan.is_started() and not theme_scan.is_alive():
+		var result = theme_scan.wait_to_finish()
+		if theme_picker:
+			if theme_picker.get_instance_id() == scan_target:
+				theme_picker.populate(result)
+				center_dialog()
+			else:
+				scan_themes()
 	source.poll()
 	if not browser.is_empty() and not launched:
 		poll_browser()
@@ -222,10 +236,13 @@ func refit():
 		center_dialog()
 
 func center_dialog():
+	if theme_picker:
+		theme_picker.fit(size.y)
 	dialog.size = Vector2(minf(510,size.x-32),0)
 	dialog.position = (size-dialog.size)/2
 
 func prompt():
+	close_theme_picker()
 	close_history_menu()
 	titled = NONE
 	noticed = false
@@ -441,11 +458,42 @@ func theme_menu():
 	var title := ThemeEngine.ORIGINAL
 	var caption := "✓  "+title if themes.current == title else title+"   ·   Restore default"
 	button(options,caption,apply_theme.bind(title))
+	theme_picker = ThemePicker.new(palette)
+	options.add_child(theme_picker)
+	theme_picker.preview.connect(preview_colors)
+	theme_picker.chosen.connect(func(item): apply_theme(item.name,item.colors))
+	theme_picker.search.text_changed.connect(func(_text): center_dialog())
 	button(options,"Import VS Code theme…",pick_theme)
 	button(options,"Cancel",dialog.hide)
+	theme_picker.search.grab_focus()
+	scan_themes()
 	center_dialog()
 
+func scan_themes():
+	if theme_scan.is_started():
+		return
+	scan_target = theme_picker.get_instance_id()
+	if not snapshot.has("node") or not snapshot.has("helper") or theme_scan.start(
+			execute.bind(snapshot.node,snapshot.helper,{"action":"themes"})) != OK:
+		theme_picker.populate({"error":true})
+
+func close_theme_picker():
+	if theme_picker:
+		theme_picker.hover(-1)
+		theme_picker = null
+
+func preview_colors(item: Dictionary):
+	if not theme_picker:
+		return
+	if item.is_empty():
+		preview_theme = null
+	else:
+		preview_theme = ThemeEngine.new()
+		preview_theme.choose(item.name,item.colors,false)
+	refresh_colors()
+
 func pick_theme():
+	theme_picker.hover(-1)
 	var picker := FileDialog.new()
 	picker.access = FileDialog.ACCESS_FILESYSTEM
 	picker.file_mode = FileDialog.FILE_MODE_OPEN_FILE
@@ -489,9 +537,16 @@ func apply_theme(title: String, colors: Dictionary = {}) -> bool:
 		return false
 	close_history_menu()
 	dialog.hide()
-	theme = themes.control_theme()
+	refresh_colors()
+	return true
+
+func refresh_colors():
+	# Keep the menu's inherited theme stable during previews.
+	if not preview_theme:
+		theme = themes.control_theme()
 	top.get_parent().add_theme_stylebox_override("panel",skin())
-	dialog.add_theme_stylebox_override("panel",skin())
+	if not preview_theme:
+		dialog.add_theme_stylebox_override("panel",skin())
 	browser_hint.add_theme_stylebox_override("normal",skin())
 	for child in top.get_children():
 		if child is Button:
@@ -506,7 +561,6 @@ func apply_theme(title: String, colors: Dictionary = {}) -> bool:
 	for panel in panels:
 		panel.apply_palette(palette)
 	source.apply_palette()
-	return true
 
 func viewer_font():
 	prompt()
@@ -1016,6 +1070,8 @@ func poll_browser():
 	source.explain("Could not open this page. Check that the Markdown or HTML file is available in the selected version.")
 
 func _exit_tree():
+	if theme_scan.is_started():
+		theme_scan.wait_to_finish()
 	stop_browser()
 	stop_watch()
 	source.finish()

@@ -70,8 +70,8 @@ func _ready():
 	add_child(list)
 
 func apply_palette():
-	palette = w.themes.palette
-	theme = w.theme
+	palette = w.palette
+	theme = w.preview_theme.control_theme() if w.preview_theme else w.theme
 	message.add_theme_stylebox_override("normal",field())
 	message.add_theme_color_override("font_color",palette.FOREGROUND)
 	var fills := {"normal":palette.BUTTON_BACKGROUND, "hover":palette.BUTTON_HOVER_BACKGROUND, "pressed":palette.BUTTON_PRESSED_BACKGROUND}
