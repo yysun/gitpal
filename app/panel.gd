@@ -13,6 +13,7 @@ const PANEL_BG = Color("05192dfa")
 const HEADER = Color("09233c")
 const FIELD = Color("12344d")
 const BORDER = Color("608aa6")
+const BORDER_TINT = 0.36
 const MENU = Color("102c45")
 const HOVER = Color("204b68")
 const SELECTION = 0.24
@@ -478,7 +479,7 @@ func draw_picker(which: int, text: String, color: Color, counts := ""):
 	field.bg_color = HOVER if over == which else FIELD
 	field.set_corner_radius_all(7)
 	field.set_border_width_all(1)
-	field.border_color = color if over == which else BORDER
+	field.border_color = BORDER.lerp(color,BORDER_TINT) if over == which else BORDER
 	draw_style_box(field,rect)
 	# In a side slot, give tracked names the space normally used by the icon.
 	var compact := not wide() and counts != ""

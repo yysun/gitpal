@@ -80,8 +80,8 @@ func setup(panel, kind: int):
 		row.set_corner_radius_all(6)
 		row.bg_color = panel.HOVER if key == "hovered" else Color(accent,panel.SELECTION)
 		if key.ends_with("_focus"):
-			row.set_border_width_all(2)
-			row.border_color = accent
+			row.set_border_width_all(1)
+			row.border_color = panel.BORDER.lerp(accent,panel.BORDER_TINT)
 		list.add_theme_stylebox_override(key,row)
 	for col in [0,3]:
 		list.set_column_expand(col,false)
