@@ -327,9 +327,7 @@ func switch_branch(branch: String):
 
 func hold(text := "Committing… Hooks can take a while."):
 	blocked = true
-	w.prompt()
-	w.button(w.options,text,func(): pass)
-	w.center_dialog()
+	w.progress(text)
 
 func refusal() -> String:
 	var operation: String = w.snapshot.get("operation","")
@@ -391,7 +389,7 @@ func ready_to_commit() -> bool:
 		ask("There are no staged changes to commit.\n\nWould you like to stage all your changes and commit them directly?",func():
 			queue.append(step)
 			hold()
-			next())
+			next(),"Stage and commit","Nothing is staged")
 		return false
 	return true
 
@@ -423,11 +421,11 @@ func written(result: Dictionary):
 	elif result.has("question"):
 		halt()
 		if step.action == "remove":
-			ask(result.question,remove_worktree.bind(step.cleanup.merged({"ignored":result.ignored},true)))
+			ask(result.question,remove_worktree.bind(step.cleanup.merged({"ignored":result.ignored},true)),"Remove and delete","Delete ignored files too?")
 			return
 		ask(result.question,func():
 			queue.append({"action":step.action, "paths":step.paths, "anyway":true})
-			next())
+			next(),"Stage anyway","Unresolved conflicts")
 		return
 	elif result.has("error"):
 		halt()
@@ -461,30 +459,29 @@ func written(result: Dictionary):
 func explain(text: String, title := ""):
 	w.prompt()
 	if title != "":
-		var heading := Label.new()
-		heading.text = title
-		w.options.add_child(heading)
+		w.caption(title,&"PopupTitle")
 	var body := TextEdit.new()
+	body.theme_type_variation = &"PopupMessage"
 	body.editable = false
 	body.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
 	body.text = text
-	body.custom_minimum_size.y = clampf(30+20*(1+text.count("\n")+text.length()/60),60,minf(260,w.size.y-160))
 	w.options.add_child(body)
-	w.button(w.options,"Close",w.dialog.hide)
+	# Leave room for a scroll bar, and for the line spacing that the font does not count.
+	var area: Vector2 = body.get_theme_font("font").get_multiline_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,w.text_width()-16,Tokens.FONT_UI)
+	body.custom_minimum_size.y = clampf(area.y*1.3+8,28,minf(260,w.size.y-170))
+	w.button(w.footer(),"Close",w.dialog.hide)
 	w.center_dialog()
 
-func ask(text: String, yes: Callable):
+func ask(text: String, yes: Callable, action := "Yes", title := ""):
 	w.prompt()
-	var body := Label.new()
-	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	# Without a width, wrapped text first asks for one word per line and stretches the dialog.
-	body.custom_minimum_size.x = minf(510,w.size.x-32)-14
-	body.text = text
-	w.options.add_child(body)
-	w.button(w.options,"Yes",func():
+	if title != "":
+		w.caption(title,&"PopupTitle")
+	w.paragraph(text)
+	var actions: HBoxContainer = w.footer()
+	w.button(actions,"Cancel",w.dialog.hide)
+	w.button(actions,action,func():
 		w.dialog.hide()
-		yes.call())
-	w.button(w.options,"Cancel",w.dialog.hide)
+		yes.call()).theme_type_variation = &"PrimaryButton"
 	w.center_dialog()
 
 # --- Input that the controls should not get, or get only while they have the focus.

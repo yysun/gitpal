@@ -15,18 +15,17 @@ var saved: EngineTheme
 
 func _init(themes: EngineTheme):
 	saved = themes
+	add_theme_constant_override("separation",8)
 	search.placeholder_text = "Search VS Code themes"
 	search.clear_button_enabled = true
 	search.text_changed.connect(filter_items)
 	add_child(search)
 	status.text = "Looking for VS Code themes…"
+	status.theme_type_variation = &"PopupDetail"
 	status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	status.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	add_child(status)
 	list.hide()
-	list.add_theme_color_override("font_color",saved.palette.FOREGROUND)
-	list.add_theme_color_override("guide_color",Color.TRANSPARENT)
-	list.add_theme_constant_override("v_separation",6)
-	list.add_theme_constant_override("h_separation",10)
 	list.gui_input.connect(func(event):
 		if event is InputEventMouseMotion:
 			hover(list.get_item_at_position(event.position,true)))
