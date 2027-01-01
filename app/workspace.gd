@@ -500,7 +500,7 @@ static func execute(node,helper,request):
 		var result = JSON.parse_string(Marshalls.base64_to_utf8(output[0].strip_edges()))
 		if result is Dictionary:
 			return result
-	if carrier != "" and code != -1:
+	if carrier != "" and code not in [-1,127]: # neither means that Node could not start
 		# It started and died, perhaps after Git finished.
 		return {"error":"Check the repository before you retry. GitPal lost contact with Git, so the change may have been made."}
 	return {"error":"Could not start the GitPal reader. Close and relaunch GitPal."}
