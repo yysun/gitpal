@@ -3,12 +3,12 @@ extends SubViewport
 
 signal chosen(value)
 
+const Tokens = preload("res://design_tokens.gd")
 const PAD := 10
 var plane := MeshInstance3D.new()
 var list := Tree.new()
 var card := PanelContainer.new()
 var accent: Color
-var muted: Color
 var which: int
 var count_width := 0
 var pointer_inside := false
@@ -30,10 +30,9 @@ func step(down: bool):
 			neighbor.select(0)
 			list.ensure_cursor_is_visible()
 
-func setup(panel, kind: int):
+func setup(kind: int):
 	which = kind
-	accent = panel.GREEN if which == 0 else panel.BLUE
-	muted = panel.MUTED
+	accent = Tokens.BRANCH_ACCENT if which == 0 else Tokens.WORKTREE_ACCENT
 	render_target_update_mode = UPDATE_ALWAYS
 	transparent_bg = true
 	disable_3d = true
@@ -41,16 +40,16 @@ func setup(panel, kind: int):
 	# Keep tooltip text at menu scale despite the double-resolution viewport.
 	gui_embed_subwindows = true
 	list.theme = Theme.new()
-	list.theme.set_font_size("font_size","TooltipLabel",13)
+	list.theme.set_font_size("font_size","TooltipLabel",Tokens.FONT_UI)
 	var face := StyleBoxFlat.new()
-	face.bg_color = panel.MENU
-	face.set_corner_radius_all(11)
+	face.bg_color = Tokens.MENU_BACKGROUND
+	face.set_corner_radius_all(Tokens.MENU_RADIUS)
 	face.set_border_width_all(1)
-	face.border_color = panel.BORDER
+	face.border_color = Tokens.MENU_BORDER
 	face.set_content_margin_all(7)
-	face.shadow_color = Color("010812aa")
-	face.shadow_size = 7
-	face.shadow_offset = Vector2(0,3)
+	face.shadow_color = Tokens.MENU_SHADOW
+	face.shadow_size = Tokens.MENU_SHADOW_SIZE
+	face.shadow_offset = Tokens.MENU_SHADOW_OFFSET
 	card.add_theme_stylebox_override("panel",face)
 	card.position = Vector2(PAD,PAD)
 	add_child(card)
@@ -60,8 +59,8 @@ func setup(panel, kind: int):
 	heading.text = "  LOCAL BRANCHES" if which == 0 else "  WORKTREES"
 	heading.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	heading.custom_minimum_size.y = 24
-	heading.add_theme_font_size_override("font_size",12)
-	heading.add_theme_color_override("font_color",muted)
+	heading.add_theme_font_size_override("font_size",Tokens.FONT_CAPTION)
+	heading.add_theme_color_override("font_color",Tokens.DESCRIPTION_FOREGROUND)
 	stack.add_child(heading)
 	list.columns = 4
 	list.hide_root = true
@@ -69,23 +68,23 @@ func setup(panel, kind: int):
 	list.select_mode = Tree.SELECT_ROW
 	list.allow_reselect = true
 	list.scroll_horizontal_enabled = false
-	list.add_theme_font_size_override("font_size",14)
+	list.add_theme_font_size_override("font_size",Tokens.FONT_BODY)
 	list.add_theme_constant_override("draw_guides",0)
 	list.add_theme_constant_override("v_separation",5)
 	list.add_theme_constant_override("h_separation",5)
 	list.add_theme_constant_override("inner_item_margin_left",4)
 	list.add_theme_constant_override("inner_item_margin_right",4)
-	list.add_theme_color_override("font_color",panel.INK)
-	list.add_theme_color_override("font_selected_color",panel.INK)
+	list.add_theme_color_override("font_color",Tokens.MENU_FOREGROUND)
+	list.add_theme_color_override("font_selected_color",Tokens.MENU_FOREGROUND)
 	for key in ["panel","focus","cursor","cursor_unfocused"]:
 		list.add_theme_stylebox_override(key,StyleBoxEmpty.new())
 	for key in ["selected","selected_focus","hovered","hovered_selected","hovered_selected_focus"]:
 		var row := StyleBoxFlat.new()
-		row.set_corner_radius_all(6)
-		row.bg_color = panel.HOVER if key == "hovered" else Color(accent,panel.SELECTION)
+		row.set_corner_radius_all(Tokens.CONTROL_RADIUS)
+		row.bg_color = Tokens.PICKER_HOVER_BACKGROUND if key == "hovered" else Color(accent,Tokens.PICKER_SELECTION_OPACITY)
 		if key.ends_with("_focus"):
 			row.set_border_width_all(1)
-			row.border_color = panel.BORDER.lerp(accent,panel.BORDER_TINT)
+			row.border_color = Tokens.MENU_BORDER.lerp(accent,Tokens.PICKER_BORDER_TINT)
 		list.add_theme_stylebox_override(key,row)
 	for col in [0,3]:
 		list.set_column_expand(col,false)
@@ -111,15 +110,15 @@ func add_row(title: String, detail: String, counts: String, value, active: bool,
 		row.set_expand_right(2,true)
 	if not counts.is_empty():
 		var text := counts.strip_edges()
-		var width := list.get_theme_font("font").get_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,-1,13).x
+		var width := list.get_theme_font("font").get_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,-1,Tokens.FONT_UI).x
 		count_width = maxi(count_width,ceili(width)+20)
 		row.set_text(3,text)
 	for col in 4:
 		row.set_tooltip_text(col,"Open existing worktree\n"+detail if linked and col == 2 else hint)
 	for col in [2,3]:
 		row.set_text_alignment(col,HORIZONTAL_ALIGNMENT_RIGHT)
-		row.set_custom_font_size(col,13)
-		row.set_custom_color(col,muted if col == 2 else Color("80daca"))
+		row.set_custom_font_size(col,Tokens.FONT_UI)
+		row.set_custom_color(col,Tokens.DESCRIPTION_FOREGROUND if col == 2 else Tokens.PICKER_COUNTS_FOREGROUND)
 	if active:
 		row.set_text(0,"✓")
 		row.set_custom_color(0,accent)

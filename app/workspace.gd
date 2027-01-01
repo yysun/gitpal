@@ -1,6 +1,7 @@
 # Coordinate the fixed HUD, repository reads and pointer ownership in window pixels.
 extends Control
 
+const Tokens = preload("res://design_tokens.gd")
 const PanelView = preload("res://panel.gd")
 var orbit := preload("res://orbit.gd").new()
 var data := preload("res://sample.gd").new()
@@ -60,7 +61,7 @@ func _ready():
 	if snapshot.has("root"):
 		data.attach(snapshot)
 	theme = Theme.new()
-	theme.default_font_size = 13
+	theme.default_font_size = Tokens.FONT_UI
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	mouse_filter = MOUSE_FILTER_IGNORE
 	var layer := CanvasLayer.new()
@@ -93,8 +94,8 @@ func _ready():
 	browser_hint.hide()
 	add_child(browser_hint)
 	var logo := button(top,"GitPal" if data.live else "GitPal   /   Demo",menu)
-	logo.add_theme_font_size_override("font_size",16)
-	logo.add_theme_color_override("font_color",Color("ffffff"))
+	logo.add_theme_font_size_override("font_size",Tokens.FONT_HEADING)
+	logo.add_theme_color_override("font_color",Tokens.HUD_EMPHASIS)
 	tree_button = button(top,"main  ▾",switch_tree)
 	tree_button.clip_text = true
 	tree_button.custom_minimum_size.x = 150
@@ -105,7 +106,7 @@ func _ready():
 		reminder_strip.add_child(row)
 		row.add_theme_constant_override("separation",12)
 	warning = button(top,"Not updating",show_trouble)
-	warning.add_theme_color_override("font_color",PanelView.GOLD)
+	warning.add_theme_color_override("font_color",Tokens.WARNING_FOREGROUND)
 	warning.hide()
 	jump = button(top,"Jump to HEAD",head)
 	button(top,"•••",menu)
@@ -128,10 +129,10 @@ func _ready():
 
 func skin() -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
-	style.bg_color = Color("061b31fa")
+	style.bg_color = Tokens.HUD_BACKGROUND
 	style.set_border_width_all(1)
-	style.border_color = Color("58cbe1")
-	style.set_corner_radius_all(14)
+	style.border_color = Tokens.HUD_BORDER
+	style.set_corner_radius_all(Tokens.HUD_RADIUS)
 	style.set_content_margin_all(7)
 	return style
 
@@ -146,8 +147,8 @@ func button(parent, title, action) -> Button:
 	b.text = title
 	b.flat = true
 	b.focus_mode = FOCUS_NONE
-	b.add_theme_font_size_override("font_size",13)
-	b.add_theme_color_override("font_color",Color("aff4ff"))
+	b.add_theme_font_size_override("font_size",Tokens.FONT_UI)
+	b.add_theme_color_override("font_color",Tokens.HUD_FOREGROUND)
 	b.pressed.connect(action)
 	parent.add_child(b)
 	return b
@@ -265,23 +266,23 @@ func add_reminder_button(row,item):
 	shortcut.tooltip_text = item.title+"\n"+item.detail
 	shortcut.flat = false
 	shortcut.mouse_default_cursor_shape = CURSOR_POINTING_HAND
-	shortcut.add_theme_color_override("font_color",PanelView.CYAN)
-	shortcut.add_theme_color_override("font_hover_color",Color.WHITE)
+	shortcut.add_theme_color_override("font_color",Tokens.REMINDER_ACCENT)
+	shortcut.add_theme_color_override("font_hover_color",Tokens.HUD_EMPHASIS)
 	shortcut.add_theme_stylebox_override("normal",reminder_glow)
 	shortcut.add_theme_stylebox_override("hover",reminder_hover)
 	shortcut.add_theme_stylebox_override("pressed",reminder_hover)
 
 func reminder_style(highlight: bool) -> StyleBoxFlat:
 	var glow := StyleBoxFlat.new()
-	glow.bg_color = PanelView.PANEL_BG.lerp(PanelView.CYAN,0.31 if highlight else 0.13)
-	glow.border_color = Color(PanelView.CYAN,0.85)
+	glow.bg_color = Tokens.PANEL_BACKGROUND.lerp(Tokens.REMINDER_ACCENT,Tokens.REMINDER_HOVER_TINT if highlight else Tokens.REMINDER_TINT)
+	glow.border_color = Color(Tokens.REMINDER_ACCENT,Tokens.REMINDER_BORDER_OPACITY)
 	glow.set_border_width_all(1)
-	glow.set_corner_radius_all(12)
+	glow.set_corner_radius_all(Tokens.REMINDER_RADIUS)
 	glow.set_content_margin_all(3)
 	glow.content_margin_left = 12
 	glow.content_margin_right = 12
-	glow.shadow_color = Color(PanelView.CYAN,0.8 if highlight else 0.46)
-	glow.shadow_size = 5
+	glow.shadow_color = Color(Tokens.REMINDER_ACCENT,Tokens.REMINDER_HOVER_SHADOW_OPACITY if highlight else Tokens.REMINDER_SHADOW_OPACITY)
+	glow.shadow_size = Tokens.REMINDER_SHADOW_SIZE
 	return glow
 
 # Two identical rows meet at the seam. Keep buttons still while aiming or clicking.
@@ -290,9 +291,9 @@ func layout_reminders(delta: float):
 		return
 	# Both rows share one halo. Keep the label and border steady for readability.
 	glow_phase = 0.0 if orbit.reduced else fposmod(glow_phase+delta*TAU/3.2,TAU)
-	var strength := snappedf(0.46+0.18*sin(glow_phase),0.01)
+	var strength := snappedf(Tokens.REMINDER_SHADOW_OPACITY+Tokens.REMINDER_PULSE_OPACITY*sin(glow_phase),0.01)
 	if not is_equal_approx(reminder_glow.shadow_color.a,strength):
-		reminder_glow.shadow_color = Color(PanelView.CYAN,strength)
+		reminder_glow.shadow_color = Color(Tokens.REMINDER_ACCENT,strength)
 	var width := reminder_strip.size.x
 	var span := quick_actions.size.x+12.0
 	var overflow := span > width
@@ -309,7 +310,7 @@ func show_reminders():
 	prompt()
 	var heading := Label.new()
 	heading.text = "Repository reminders   ·   %d" % reminders.size()
-	heading.add_theme_font_size_override("font_size",16)
+	heading.add_theme_font_size_override("font_size",Tokens.FONT_HEADING)
 	options.add_child(heading)
 	if reminders.is_empty():
 		var empty := Label.new()
@@ -337,7 +338,7 @@ func show_reminders():
 			var detail := Label.new()
 			detail.text = item.detail
 			detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			detail.add_theme_color_override("font_color",Color("adc5da"))
+			detail.add_theme_color_override("font_color",Tokens.HUD_DETAIL)
 			copy.add_child(detail)
 			if item.action != "":
 				button(row,item.action,act_on_reminder.bind(item))
@@ -1294,7 +1295,7 @@ func history_picker(which: int):
 	get_viewport().gui_release_focus()
 	history_menu = HistoryMenu.new()
 	add_child(history_menu)
-	history_menu.setup(panels[1],which)
+	history_menu.setup(which)
 	var holders := {}
 	var active := ""
 	for i in data.trees.size():

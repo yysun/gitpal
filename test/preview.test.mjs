@@ -1,3 +1,4 @@
+// Check preview formatting, local file limits and browser isolation.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, realpathSync, rmSync, mkdirSync, readFileSync, writeFileSync, symlinkSync } from 'node:fs'
@@ -13,6 +14,8 @@ import { serve } from '../bin/browser.mjs'
 test('Markdown tokens become formatting, raw tags stay literal', () => {
   const [result] = preview('doc.Markdown', '# Heading\n\n3. **bold**\n4. *italic*\n\n[img]secret[/img]\n\n![alt](https://example.org/a)\n\n|A|B|\n|-|-|\n|1|2|')
   assert.match(result, /\[font_size=26\]\[b\]Heading/)
+  const [quote] = preview('doc.md', '> [link](url) [color=textLink.foreground]')
+  assert.match(quote, /^\[color=descriptionForeground\]\[color=textLink\.foreground\]link\[\/color\] \[lb\]color=textLink\.foreground\]/)
   assert.match(result, /3\. \[b\]bold\[\/b\]\n4\. \[i\]italic/)
   assert.match(result, /\[lb\]img\]secret/)
   assert.match(result, /alt/)

@@ -1,3 +1,4 @@
+// Emit escaped Markdown markup and image data. GitPal resolves color roles at draw time.
 import { createRequire } from 'node:module'
 import { readFileSync, statSync } from 'node:fs'
 import { posix } from 'node:path'
@@ -7,7 +8,7 @@ import { resolveFile } from './browser.mjs'
 const require = createRequire(import.meta.url)
 const literal = text => text.replaceAll('[', '[lb]')
 const styles = {
-  strong: 'b', em: 'i', s: 's', link: 'color=#61edff', blockquote: 'color=#a6bfd5',
+  strong: 'b', em: 'i', s: 's', link: 'color=textLink.foreground', blockquote: 'color=descriptionForeground',
   th: 'cell', td: 'cell'
 }
 

@@ -4,12 +4,7 @@
 # only then does the next press act, so nothing is decided on an outdated list.
 extends VBoxContainer
 
-const INK = Color("eefaff")
-const MUTED = Color("a6bfd5")
-const CYAN = Color("61edff")
-const GREEN = Color("69edb4")
-const GOLD = Color("ffd26d")
-const RED = Color("ff938e")
+const Tokens = preload("res://design_tokens.gd")
 const TITLES = {"conflicts":"Merge Changes", "staged":"Staged Changes", "unstaged":"Changes"}
 const SIGN = 2 # the column with + or −
 
@@ -45,7 +40,7 @@ func _ready():
 	message.context_menu_enabled = false
 	message.drag_and_drop_selection_enabled = false
 	message.add_theme_stylebox_override("normal",field())
-	message.add_theme_color_override("font_color",INK)
+	message.add_theme_color_override("font_color",Tokens.FOREGROUND)
 	# The engine places the window of an input method for a flat panel too. Correct it after that.
 	message.draw.connect(place_input)
 	add_child(message)
@@ -53,17 +48,17 @@ func _ready():
 	add_child(row)
 	submit.text = "✓  Commit"
 	submit.focus_mode = FOCUS_NONE
-	var fills := {"normal":"1b5c7d", "hover":"24759e", "pressed":"164665"}
+	var fills := {"normal":Tokens.BUTTON_BACKGROUND, "hover":Tokens.BUTTON_HOVER_BACKGROUND, "pressed":Tokens.BUTTON_PRESSED_BACKGROUND}
 	for state in fills:
 		var face := field()
-		face.bg_color = Color(fills[state])
+		face.bg_color = fills[state]
 		face.set_content_margin(SIDE_LEFT,14)
 		face.set_content_margin(SIDE_RIGHT,14)
 		submit.add_theme_stylebox_override(state,face)
 	row.add_child(submit)
 	target.size_flags_horizontal = SIZE_EXPAND_FILL
 	target.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	target.add_theme_color_override("font_color",MUTED)
+	target.add_theme_color_override("font_color",Tokens.DESCRIPTION_FOREGROUND)
 	row.add_child(target)
 	list.size_flags_vertical = SIZE_EXPAND_FILL
 	list.columns = 4
@@ -86,10 +81,10 @@ func _ready():
 
 func field() -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
-	style.bg_color = Color("061629")
+	style.bg_color = Tokens.INPUT_BACKGROUND
 	style.set_border_width_all(1)
-	style.border_color = Color("335674")
-	style.set_corner_radius_all(6)
+	style.border_color = Tokens.INPUT_BORDER
+	style.set_corner_radius_all(Tokens.CONTROL_RADIUS)
 	style.set_content_margin_all(6)
 	return style
 
@@ -156,7 +151,7 @@ func fill():
 		var heading := list.create_item(top)
 		heading.set_metadata(0,[group,""])
 		heading.set_text(0,TITLES[group]+"   %d" % found[group].size())
-		heading.set_custom_color(0,GOLD if group == "conflicts" else CYAN)
+		heading.set_custom_color(0,Tokens.WARNING_FOREGROUND if group == "conflicts" else Tokens.TEXT_LINK_FOREGROUND)
 		for i in 4:
 			heading.set_selectable(i,false)
 		sign_cell(heading,group)
@@ -165,13 +160,18 @@ func fill():
 			var code: String = letters[group][path]
 			item.set_metadata(0,[group,path])
 			item.set_text(0,path.get_file())
-			item.set_custom_color(0,INK)
+			item.set_custom_color(0,Tokens.FOREGROUND)
 			item.set_text(1,path.get_base_dir())
-			item.set_custom_color(1,MUTED)
-			item.set_custom_font_size(1,12)
+			item.set_custom_color(1,Tokens.DESCRIPTION_FOREGROUND)
+			item.set_custom_font_size(1,Tokens.FONT_CAPTION)
 			sign_cell(item,group)
 			item.set_text(3,code)
-			item.set_custom_color(3,GREEN if code in ["A","U"] else RED if code in ["D","!"] else GOLD)
+			var status_color := Tokens.GIT_DECORATION_MODIFIED_RESOURCE_FOREGROUND
+			if code in ["A","U"]:
+				status_color = Tokens.GIT_DECORATION_ADDED_RESOURCE_FOREGROUND
+			elif code in ["D","!"]:
+				status_color = Tokens.GIT_DECORATION_DELETED_RESOURCE_FOREGROUND
+			item.set_custom_color(3,status_color)
 			items[[group,path]] = item
 			if open == [group,path]:
 				item.select(0)
@@ -184,8 +184,8 @@ func fill():
 func sign_cell(item: TreeItem, group: String):
 	item.set_text(SIGN,"−" if group == "staged" else "+")
 	item.set_text_alignment(SIGN,HORIZONTAL_ALIGNMENT_CENTER)
-	item.set_custom_color(SIGN,CYAN)
-	item.set_custom_font_size(SIGN,17)
+	item.set_custom_color(SIGN,Tokens.TEXT_LINK_FOREGROUND)
+	item.set_custom_font_size(SIGN,Tokens.FONT_COMMIT_ACTION)
 
 # --- The diff of the selected row
 

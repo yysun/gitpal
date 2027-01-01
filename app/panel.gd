@@ -2,22 +2,7 @@
 # mounted across camera changes to retain text selection and reading position.
 extends Control
 
-const INK = Color("eefaff")
-const MUTED = Color("a6bfd5")
-const CYAN = Color("61edff")
-const GREEN = Color("69edb4")
-const GOLD = Color("ffd26d")
-const VIOLET = Color("bda4ff")
-const BLUE = Color("7fb2ff")
-const PANEL_BG = Color("05192dfa")
-const HEADER = Color("09233c")
-const FIELD = Color("12344d")
-const BORDER = Color("608aa6")
-const BORDER_TINT = 0.36
-const MENU = Color("102c45")
-const HOVER = Color("204b68")
-const SELECTION = 0.24
-const LANES = [CYAN, GREEN, GOLD, VIOLET, Color("ff938e"), BLUE, Color("f59fe0"), Color("9aa9b8")]
+const Tokens = preload("res://design_tokens.gd")
 const CODE = preload("res://code.tres")
 const ROW = 24
 const TOP = 92
@@ -33,7 +18,7 @@ var wanted := 0.0
 var hover := -1
 var over := -1 # the History dropdown under the pointer
 var editor := CodeEdit.new()
-const BASE_TEXT_SIZE := 12.0
+const BASE_TEXT_SIZE := Tokens.EDITOR_FONT_SIZE
 var text_size := BASE_TEXT_SIZE
 var viewer_family := ""
 var preview_sizes := {}
@@ -56,17 +41,17 @@ func _ready():
 		editor.position = Vector2(12,TOP)
 		editor.editable = false
 		# These default to black, which hides them on the dark background.
-		colors.number_color = INK
-		colors.symbol_color = INK
-		colors.function_color = INK
-		colors.member_variable_color = INK
-		colors.add_color_region("@@", "", CYAN)
-		colors.add_color_region("+", "", GREEN)
-		colors.add_color_region("-", "", Color("ff938e"))
+		colors.number_color = Tokens.EDITOR_FOREGROUND
+		colors.symbol_color = Tokens.EDITOR_FOREGROUND
+		colors.function_color = Tokens.EDITOR_FOREGROUND
+		colors.member_variable_color = Tokens.EDITOR_FOREGROUND
+		colors.add_color_region("@@", "", Tokens.DIFF_HUNK_FOREGROUND)
+		colors.add_color_region("+", "", Tokens.GIT_DECORATION_ADDED_RESOURCE_FOREGROUND)
+		colors.add_color_region("-", "", Tokens.GIT_DECORATION_DELETED_RESOURCE_FOREGROUND)
 		editor.context_menu_enabled = false
-		editor.add_theme_color_override("font_readonly_color", INK)
-		editor.add_theme_color_override("line_number_color", MUTED)
-		editor.add_theme_color_override("background_color",Color("061629"))
+		editor.add_theme_color_override("font_readonly_color", Tokens.EDITOR_FOREGROUND)
+		editor.add_theme_color_override("line_number_color", Tokens.EDITOR_LINE_NUMBER_FOREGROUND)
+		editor.add_theme_color_override("background_color",Tokens.EDITOR_BACKGROUND)
 		editor.add_theme_constant_override("line_spacing",6)
 		editor.add_theme_font_override("font",CODE)
 		editor.add_theme_font_size_override("font_size",roundi(text_size))
@@ -78,11 +63,11 @@ func _ready():
 		preview.selection_enabled = true
 		for key in ["normal_font_size","bold_font_size","italics_font_size","bold_italics_font_size","mono_font_size"]:
 			preview_sizes[key] = preview.get_theme_font_size(key)
-		preview.add_theme_color_override("default_color",INK)
+		preview.add_theme_color_override("default_color",Tokens.EDITOR_FOREGROUND)
 		preview.add_theme_font_override("mono_font",CODE)
 		preview.add_theme_constant_override("line_separation",4)
 		var background := StyleBoxFlat.new()
-		background.bg_color = Color("061629")
+		background.bg_color = Tokens.EDITOR_BACKGROUND
 		background.set_content_margin_all(14)
 		preview.add_theme_stylebox_override("normal",background)
 		picture = TextureRect.new()
@@ -170,6 +155,8 @@ func apply_text_size():
 
 # Headings have explicit pixel sizes. Always scale from the original Markdown markup.
 func scaled_markup(part: String) -> String:
+	part = part.replace("[color=textLink.foreground]","[color=#"+Tokens.TEXT_LINK_FOREGROUND.to_html(false)+"]")
+	part = part.replace("[color=descriptionForeground]","[color=#"+Tokens.DESCRIPTION_FOREGROUND.to_html(false)+"]")
 	var pixels := roundi(text_size)
 	if pixels == BASE_TEXT_SIZE:
 		return part
@@ -254,9 +241,8 @@ func refresh():
 			editor.set_line_background_color(0,Color.TRANSPARENT)
 			for i in editor.get_line_count() if diff else 0:
 				var prefix := editor.get_line(i).left(1)
-				var tint := {"+":"123838", "-":"392331", "@":"0c304c"}
-				if tint.has(prefix):
-					editor.set_line_background_color(i,Color(tint[prefix]))
+				if Tokens.DIFF_LINE_BACKGROUNDS.has(prefix):
+					editor.set_line_background_color(i,Tokens.DIFF_LINE_BACKGROUNDS[prefix])
 			editor.scroll_vertical = 0
 			editor.scroll_horizontal = 0
 			editor.deselect()
@@ -308,7 +294,7 @@ func row_at(p: Vector2) -> int:
 	var r := floori((p.y-TOP+offset)/ROW)
 	return r if r < rows.size() else -1
 
-func box(rect: Rect2, color: Color, radius := 7, outline := Color.TRANSPARENT):
+func box(rect: Rect2, color: Color, radius := Tokens.DROPDOWN_RADIUS, outline := Color.TRANSPARENT):
 	var style := StyleBoxFlat.new()
 	style.bg_color = color
 	style.set_corner_radius_all(radius)
@@ -319,9 +305,9 @@ func box(rect: Rect2, color: Color, radius := 7, outline := Color.TRANSPARENT):
 # Side positions are angled toward the viewer, which enlarges them. Smaller text there
 # looks the same size as in the middle.
 func sized(px: int) -> int:
-	return px if wide() else roundi(px*0.88)
+	return px if wide() else roundi(px*Tokens.SIDE_FONT_SCALE)
 
-func label(x: float,y: float,s: String,c := INK,px := 14,width := -1,face: Font = font,align := HORIZONTAL_ALIGNMENT_LEFT):
+func label(x: float,y: float,s: String,c := Tokens.FOREGROUND,px := Tokens.FONT_BODY,width := -1,face: Font = font,align := HORIZONTAL_ALIGNMENT_LEFT):
 	draw_string(face,Vector2(x,y),s,align,width,sized(px),c)
 
 # Crowded graphs squeeze their lanes. Sharing one would join unrelated branches.
@@ -330,13 +316,13 @@ func lane_x(lane: int) -> float:
 
 # Gold means something is waiting to be committed.
 func waiting() -> Color:
-	return GOLD if data.working else MUTED
+	return Tokens.GIT_DECORATION_MODIFIED_RESOURCE_FOREGROUND if data.working else Tokens.DESCRIPTION_FOREGROUND
 
 func link(from: Vector2, to: Vector2, lane: int, pending := false):
 	if pending:
 		draw_dashed_line(from,to,waiting(),2,5,true,true)
 	else:
-		draw_line(from,to,LANES[lane%LANES.size()],2,true)
+		draw_line(from,to,Tokens.GRAPH_LANES[lane%Tokens.GRAPH_LANES.size()],2,true)
 
 func width_of(s: String,px: int) -> float:
 	return font.get_string_size(s,HORIZONTAL_ALIGNMENT_LEFT,-1,sized(px)).x
@@ -410,18 +396,20 @@ func draw_kinds():
 		var area := kind_area(kind)
 		if kind == "Open in browser":
 			var c := area.get_center()
-			draw_polyline([c+Vector2(-1,-6),c+Vector2(-7,-6),c+Vector2(-7,7),c+Vector2(6,7),c+Vector2(6,1)],CYAN,1.8,true)
-			draw_polyline([c+Vector2(1,-7),c+Vector2(7,-7),c+Vector2(7,-1)],CYAN,1.8,true)
-			draw_line(c+Vector2(-2,2),c+Vector2(7,-7),CYAN,1.8,true)
+			draw_polyline([c+Vector2(-1,-6),c+Vector2(-7,-6),c+Vector2(-7,7),c+Vector2(6,7),c+Vector2(6,1)],Tokens.TEXT_LINK_FOREGROUND,1.8,true)
+			draw_polyline([c+Vector2(1,-7),c+Vector2(7,-7),c+Vector2(7,-1)],Tokens.TEXT_LINK_FOREGROUND,1.8,true)
+			draw_line(c+Vector2(-2,2),c+Vector2(7,-7),Tokens.TEXT_LINK_FOREGROUND,1.8,true)
 			continue
 		var current: bool = kind == ("Preview" if preview.visible else "Diff" if data.mode == "Diff" else choices[0])
 		if current:
-			box(area.grow_individual(0,-4,0,-4),Color("1b5c7d"),6)
+			box(area.grow_individual(0,-4,0,-4),Tokens.BUTTON_BACKGROUND,Tokens.CONTROL_RADIUS)
 		var enabled: bool = data.has_other() or data.mode == "File" and kind != "Diff"
-		label(area.position.x,36,kind,INK if current else CYAN if enabled else Color(MUTED,0.4),14,int(area.size.x),font,HORIZONTAL_ALIGNMENT_CENTER)
+		var ink := Tokens.FOREGROUND if current else Tokens.TEXT_LINK_FOREGROUND if enabled else Tokens.DISABLED_FOREGROUND
+		label(area.position.x,36,kind,ink,Tokens.FONT_BODY,int(area.size.x),font,HORIZONTAL_ALIGNMENT_CENTER)
 	var x := kind_area(choices.back()).end.x+12
 	if size.x-x > 78:
-		label(x,36,shorten(data.content.label if wide() or data.content.source != "" or data.content.side != "" else "Local",13,size.x-x-48),MUTED,13)
+		var title_text: String = data.content.label if wide() or data.content.source != "" or data.content.side != "" else "Local"
+		label(x,36,shorten(title_text,Tokens.FONT_UI,size.x-x-48),Tokens.DESCRIPTION_FOREGROUND,Tokens.FONT_UI)
 
 # What the panel shows, and what it can show instead.
 func title() -> String:
@@ -462,24 +450,25 @@ func step_at(p: Vector2) -> int:
 func draw_steps():
 	for way in [-1,1]:
 		var area := step_area(way)
-		label(area.position.x,73,"‹" if way < 0 else "›",CYAN if data.beside(way) != "" else Color(MUTED,0.4),18,int(area.size.x),font,HORIZONTAL_ALIGNMENT_CENTER)
+		var ink := Tokens.TEXT_LINK_FOREGROUND if data.beside(way) != "" else Tokens.DISABLED_FOREGROUND
+		label(area.position.x,73,"‹" if way < 0 else "›",ink,Tokens.FONT_TITLE,int(area.size.x),font,HORIZONTAL_ALIGNMENT_CENTER)
 	var list: Array = data.listing()
 	var spot := list.find(data.file)+1
 	if spot:
 		var left := step_area(-1).end.x
-		label(left,73,("%d of %d" if wide() else "%d/%d") % [spot,list.size()],MUTED,13,int(step_area(1).position.x-left),font,HORIZONTAL_ALIGNMENT_CENTER)
+		label(left,73,("%d of %d" if wide() else "%d/%d") % [spot,list.size()],Tokens.DESCRIPTION_FOREGROUND,Tokens.FONT_UI,int(step_area(1).position.x-left),font,HORIZONTAL_ALIGNMENT_CENTER)
 
 func draw_picker(which: int, text: String, color: Color, counts := ""):
 	var rect := picker_rect(which)
 	var x := rect.position.x
 	var field := StyleBoxFlat.new()
-	field.shadow_color = Color("020e1e99")
-	field.shadow_size = 2
-	field.shadow_offset = Vector2(0,1)
-	field.bg_color = HOVER if over == which else FIELD
-	field.set_corner_radius_all(7)
+	field.shadow_color = Tokens.DROPDOWN_SHADOW
+	field.shadow_size = Tokens.DROPDOWN_SHADOW_SIZE
+	field.shadow_offset = Tokens.DROPDOWN_SHADOW_OFFSET
+	field.bg_color = Tokens.PICKER_HOVER_BACKGROUND if over == which else Tokens.DROPDOWN_BACKGROUND
+	field.set_corner_radius_all(Tokens.DROPDOWN_RADIUS)
 	field.set_border_width_all(1)
-	field.border_color = BORDER.lerp(color,BORDER_TINT) if over == which else BORDER
+	field.border_color = Tokens.DROPDOWN_BORDER.lerp(color,Tokens.PICKER_BORDER_TINT) if over == which else Tokens.DROPDOWN_BORDER
 	draw_style_box(field,rect)
 	# In a side slot, give tracked names the space normally used by the icon.
 	var compact := not wide() and counts != ""
@@ -487,19 +476,19 @@ func draw_picker(which: int, text: String, color: Color, counts := ""):
 		icon(Vector2(x+15,68),"branch" if which == 0 else "folder",color)
 	var inset := 8 if compact else 28
 	var room := rect.size.x-inset-27
-	var extra := width_of(counts.strip_edges(),13)+6 if counts != "" else 0.0
+	var extra := width_of(counts.strip_edges(),Tokens.FONT_UI)+6 if counts != "" else 0.0
 	var available := maxi(0,int(room-extra))
-	label(x+inset,73,shorten(text,14,available),INK,14,available)
+	label(x+inset,73,shorten(text,Tokens.FONT_BODY,available),Tokens.FOREGROUND,Tokens.FONT_BODY,available)
 	if counts != "":
-		label(x+inset,73,counts.strip_edges(),color,13,int(room),font,HORIZONTAL_ALIGNMENT_RIGHT)
+		label(x+inset,73,counts.strip_edges(),color,Tokens.FONT_UI,int(room),font,HORIZONTAL_ALIGNMENT_RIGHT)
 	var tip := rect.end.x-14
 	draw_polyline(PackedVector2Array([Vector2(tip-4,66),Vector2(tip,70),Vector2(tip+4,66)]),color,1.5,true)
 
 func chip(x: float,y: float,s: String,c: Color,widest := 130.0) -> float:
-	var text := shorten(s,12,widest-14)
-	var width := width_of(text,12)+14
-	box(Rect2(x,y+3,width,18),Color(c,0.2),5)
-	label(x+7,y+16,text,c,12)
+	var text := shorten(s,Tokens.FONT_CAPTION,widest-14)
+	var width := width_of(text,Tokens.FONT_CAPTION)+14
+	box(Rect2(x,y+3,width,18),Color(c,Tokens.CHIP_TINT),Tokens.BADGE_RADIUS)
+	label(x+7,y+16,text,c,Tokens.FONT_CAPTION)
 	return x+width+6
 
 func graph(id: int,y: float):
@@ -508,7 +497,7 @@ func graph(id: int,y: float):
 	if data.live and id < 0:
 		if data.head >= 0:
 			link(Vector2(lane_x(0),middle),Vector2(lane_x(0),y+ROW),0,true)
-		draw_circle(Vector2(lane_x(0),middle),5,Color("092644"))
+		draw_circle(Vector2(lane_x(0),middle),5,Tokens.GRAPH_NODE_BACKGROUND)
 		draw_circle(Vector2(lane_x(0),middle),5,waiting(),false,2,true)
 		label(x,y+17,data.subject(id),waiting())
 		return
@@ -520,8 +509,8 @@ func graph(id: int,y: float):
 		link(Vector2(lane_x(k),y),dot,k,row.pending and k == 0)
 	for k in row.down:
 		link(dot,Vector2(lane_x(k),y+ROW),k)
-	draw_circle(dot,5,LANES[row.lane%LANES.size()],true,-1,true)
-	draw_circle(dot,3,Color("092644"))
+	draw_circle(dot,5,Tokens.GRAPH_LANES[row.lane%Tokens.GRAPH_LANES.size()],true,-1,true)
+	draw_circle(dot,3,Tokens.GRAPH_NODE_BACKGROUND)
 	var badges: Array = data.badges(id)
 	# Extra width goes to labels and subjects. Author and hash stay at the right.
 	var end := size.x-385 if wide() else 175.0
@@ -533,35 +522,35 @@ func graph(id: int,y: float):
 		if i == 0:
 			room = maxf(room,60)
 		if room < 60:
-			x = chip(x,y,"+%d" % (badges.size()-i),MUTED)
+			x = chip(x,y,"+%d" % (badges.size()-i),Tokens.DESCRIPTION_FOREGROUND)
 			break
-		x = badge(x,y,badges[i],LANES[row.lane%LANES.size()],minf(room,widest))
+		x = badge(x,y,badges[i],Tokens.GRAPH_LANES[row.lane%Tokens.GRAPH_LANES.size()],minf(room,widest))
 	# Commits outside the open branch step back, unless one is selected.
-	var fade := 1.0 if data.in_head(id) or id == data.revision else 0.55
-	label(x,y+17,data.subject(id),Color(INK,fade),14,int(size.x-(188 if wide() else 18)-x))
+	var fade := 1.0 if data.in_head(id) or id == data.revision else Tokens.GRAPH_INACTIVE_OPACITY
+	label(x,y+17,data.subject(id),Color(Tokens.FOREGROUND,fade),Tokens.FONT_BODY,int(size.x-(188 if wide() else 18)-x))
 	if not wide():
 		return
-	label(size.x-176,y+17,data.commits[id].author if data.live else data.AUTHORS[posmod(id,4)],Color(MUTED,fade),13,84)
-	label(size.x-88,y+17,data.hash_for(id),Color(CYAN,fade),12,-1,CODE)
+	label(size.x-176,y+17,data.commits[id].author if data.live else data.AUTHORS[posmod(id,4)],Color(Tokens.DESCRIPTION_FOREGROUND,fade),Tokens.FONT_UI,84)
+	label(size.x-88,y+17,data.hash_for(id),Color(Tokens.GRAPH_HASH_FOREGROUND,fade),Tokens.FONT_CAPTION,-1,CODE)
 
 # A label has the color of its line. The icon tells a folder (open in a worktree), a branch
 # and a tag apart. Only the open branch is filled.
 func badge(x: float,y: float,ref: Dictionary,tint: Color,widest: float) -> float:
 	var remotes := ", ".join(ref.remotes)
-	var more := width_of(remotes,12)+12 if remotes != "" else 0.0
+	var more := width_of(remotes,Tokens.FONT_CAPTION)+12 if remotes != "" else 0.0
 	# A short name matters more than the remote.
-	if more and widest-28-more < minf(60,width_of(ref.name,12)):
+	if more and widest-28-more < minf(60,width_of(ref.name,Tokens.FONT_CAPTION)):
 		more = 0
-	var text := shorten(ref.name,12,widest-28-more)
-	var split := x+27+width_of(text,12)
+	var text := shorten(ref.name,Tokens.FONT_CAPTION,widest-28-more)
+	var split := x+27+width_of(text,Tokens.FONT_CAPTION)
 	var width := split+1+more-x
-	box(Rect2(x,y+3,width,18),tint if ref.current else Color(tint,0.13),5,Color.TRANSPARENT if ref.current else Color(tint,0.45))
-	var ink := Color("06182c") if ref.current else tint
+	box(Rect2(x,y+3,width,18),tint if ref.current else Color(tint,Tokens.REF_TINT),Tokens.BADGE_RADIUS,Color.TRANSPARENT if ref.current else Color(tint,Tokens.REF_BORDER_OPACITY))
+	var ink := Tokens.CURRENT_REF_FOREGROUND if ref.current else tint
 	icon(Vector2(x+12,y+12),"folder" if ref.tree else "tag" if ref.kind == "tag" else "branch",ink)
-	label(x+21,y+16,text,ink,12)
+	label(x+21,y+16,text,ink,Tokens.FONT_CAPTION)
 	if more:
-		draw_line(Vector2(split,y+5),Vector2(split,y+19),Color(ink,0.5),1)
-		label(split+5,y+16,remotes,Color(ink,0.8),12)
+		draw_line(Vector2(split,y+5),Vector2(split,y+19),Color(ink,Tokens.REF_DIVIDER_OPACITY),1)
+		label(split+5,y+16,remotes,Color(ink,Tokens.REF_REMOTE_OPACITY),Tokens.FONT_CAPTION)
 	return x+width+6
 
 func icon(c: Vector2,kind: String,ink: Color):
@@ -579,7 +568,7 @@ func icon(c: Vector2,kind: String,ink: Color):
 
 func _draw():
 	var bounds := Rect2(Vector2(2,2),size-Vector2(4,4))
-	box(bounds,PANEL_BG,17,CYAN if faced_camera else BORDER)
+	box(bounds,Tokens.PANEL_BACKGROUND,Tokens.PANEL_RADIUS,Tokens.FOCUS_BORDER if faced_camera else Tokens.PANEL_BORDER)
 	if not native(Vector2(0,TOP)):
 		for r in range(floori(offset/ROW),mini(rows.size(),ceili((offset+size.y-TOP)/ROW))):
 			var y := TOP+r*ROW-offset
@@ -587,59 +576,62 @@ func _draw():
 			var selected: bool = value == data.revision if index == 1 else value == data.file and (index == 0 or data.follows())
 			if selected or r == hover:
 				var gold: bool = index == 1 and data.live and value == -1
-				box(Rect2(10,y+1,size.x-24,ROW-2),Color(waiting(),0.2 if selected else 0.1) if gold else Color("164665" if selected else "103451"))
+				var fill := Tokens.LIST_ACTIVE_SELECTION_BACKGROUND if selected else Tokens.LIST_HOVER_BACKGROUND
+				if gold:
+					fill = Color(waiting(),Tokens.PENDING_SELECTION_OPACITY if selected else Tokens.PENDING_HOVER_OPACITY)
+				box(Rect2(10,y+1,size.x-24,ROW-2),fill)
 			match index:
 				0:
 					if folders.has(value):
-						label(20,y+17,("−   " if expanded.has(value) else "+   ")+value,GOLD)
+						label(20,y+17,("−   " if expanded.has(value) else "+   ")+value,Tokens.FOLDER_FOREGROUND)
 					else:
 						label(43 if "/" in value else 20,y+17,"·   "+value.get_file())
 				1: graph(value,y)
 				2:
 					var code = data.codes[value] if data.live else ("A" if r == 1 else "M")
-					label(16,y+17,code,GREEN if "A" in code else GOLD,13)
+					label(16,y+17,code,Tokens.GIT_DECORATION_ADDED_RESOURCE_FOREGROUND if "A" in code else Tokens.GIT_DECORATION_MODIFIED_RESOURCE_FOREGROUND,Tokens.FONT_UI)
 					label(44,y+17,value)
 		if rows.is_empty() or (index == 1 and data.live and data.commits.is_empty()):
-			label(20,TOP+30+rows.size()*ROW,["No files","No commits yet","No changes"][index],MUTED)
+			label(20,TOP+30+rows.size()*ROW,["No files","No commits yet","No changes"][index],Tokens.DESCRIPTION_FOREGROUND)
 		if limit() > 0:
 			var track := size.y-TOP-12
 			var thumb := maxf(32,track*track/(rows.size()*ROW))
-			box(Rect2(size.x-13,TOP+offset/limit()*(track-thumb),6,thumb),Color("47829d"),3)
-	box(Rect2(5,5,size.x-10,TOP-5),HEADER,12)
-	draw_line(Vector2(5,TOP-1),Vector2(size.x-5,TOP-1),Color("22516a"),1)
+			box(Rect2(size.x-13,TOP+offset/limit()*(track-thumb),6,thumb),Tokens.SCROLLBAR_SLIDER_BACKGROUND,3)
+	box(Rect2(5,5,size.x-10,TOP-5),Tokens.PANEL_SECTION_HEADER_BACKGROUND,Tokens.HEADER_RADIUS)
+	draw_line(Vector2(5,TOP-1),Vector2(size.x-5,TOP-1),Tokens.PANEL_SECTION_HEADER_BORDER,1)
 	var reading: bool = index == 1 and data.mode != "Graph"
-	label(20,36,title(),INK,18)
-	label(size.x-42,36,"[ %d ]" % (index+1),CYAN,13)
+	label(20,36,title(),Tokens.FOREGROUND,Tokens.FONT_TITLE)
+	label(size.x-42,36,"[ %d ]" % (index+1),Tokens.TEXT_LINK_FOREGROUND,Tokens.FONT_UI)
 	if switchable() and not reading:
-		label(switch_area().position.x,36,other()+" ›",CYAN,13,int(switch_area().size.x),font,HORIZONTAL_ALIGNMENT_RIGHT)
+		label(switch_area().position.x,36,other()+" ›",Tokens.TEXT_LINK_FOREGROUND,Tokens.FONT_UI,int(switch_area().size.x),font,HORIZONTAL_ALIGNMENT_RIGHT)
 	if index == 1:
 		if reading:
-			label(20,73,"‹ Back",CYAN)
+			label(20,73,"‹ Back",Tokens.TEXT_LINK_FOREGROUND)
 			draw_kinds()
 			var room := size.x-130
 			if data.content.listed:
 				room = step_area(-1).position.x-114
 				draw_steps()
-			label(110,73,shorten(data.file,14,room),CYAN)
+			label(110,73,shorten(data.file,Tokens.FONT_BODY,room),Tokens.TEXT_LINK_FOREGROUND)
 		else:
 			var count := "%d commits" % (data.commits.size() if data.live else rows.size())
 			if data.trees.is_empty():
-				label(20,73,count,MUTED)
+				label(20,73,count,Tokens.DESCRIPTION_FOREGROUND)
 			else:
-				label(110,36,count,MUTED)
+				label(110,36,count,Tokens.DESCRIPTION_FOREGROUND)
 				for tree in data.trees:
 					if tree.current:
 						var branch: String = tree.get("branch","")
-						draw_picker(0,branch if branch != "" else "Detached HEAD",GREEN,data.branch_counts(branch))
+						draw_picker(0,branch if branch != "" else "Detached HEAD",Tokens.BRANCH_ACCENT,data.branch_counts(branch))
 						var action := picker_rect(REMOTE)
-						box(action,Color(CYAN,0.23 if over == REMOTE else 0.10))
-						label(action.position.x,73,data.remote_action,CYAN,13,int(action.size.x),font,HORIZONTAL_ALIGNMENT_CENTER)
-						draw_picker(1,tree.name,BLUE)
+						box(action,Color(Tokens.TEXT_LINK_FOREGROUND,Tokens.ACTION_HOVER_TINT if over == REMOTE else Tokens.ACTION_TINT))
+						label(action.position.x,73,data.remote_action,Tokens.TEXT_LINK_FOREGROUND,Tokens.FONT_UI,int(action.size.x),font,HORIZONTAL_ALIGNMENT_CENTER)
+						draw_picker(1,tree.name,Tokens.WORKTREE_ACCENT)
 						break
 	elif index == 2:
 		if returns:
-			label(20,73,"‹ Back",CYAN)
+			label(20,73,"‹ Back",Tokens.TEXT_LINK_FOREGROUND)
 		var place: String = "%d staged    /    %d not staged" % [data.found.staged.size(),data.found.unstaged.size()+data.found.conflicts.size()] if form.visible else data.hash_for(data.revision)+"    /    %d files" % rows.size()
-		label(110 if returns else 20,73,place,CYAN)
+		label(110 if returns else 20,73,place,Tokens.TEXT_LINK_FOREGROUND)
 	else:
-		label(20,73,data.branch if data.live else ("preview" if data.tree else "main"),GREEN,14,size.x-34)
+		label(20,73,data.branch if data.live else ("preview" if data.tree else "main"),Tokens.BRANCH_ACCENT,Tokens.FONT_BODY,size.x-34)
