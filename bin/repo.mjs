@@ -295,6 +295,8 @@ export function write({ root, action, paths = [], message, staged, label, head, 
   }
   if (paths.length) stage(root, run, act, paths, true)
   const listed = new Set([...staged.map(([path]) => path), ...paths])
+  let ref = ''
+  try { ref = run('symbolic-ref', '--quiet', 'HEAD') } catch {} // detached
   // No global options here. Git would pass them on to hooks.
   const result = act(message, ['commit', '--quiet', '--cleanup=whitespace', '--file=-'], timeout)
   let commit = '', parent = ''
@@ -302,12 +304,12 @@ export function write({ root, action, paths = [], message, staged, label, head, 
   try { [commit, parent = ''] = run('rev-list', '--max-count=1', '--parents', 'HEAD').split(' ') } catch {}
   if (result.status !== 0) {
     // Git can be stopped after it recorded the commit, and another program can commit meanwhile.
-    // Call it a failure only if HEAD is known not to have moved.
+    // Call it a failure only if HEAD and the branch are known not to have moved.
     const late = result.error?.code === 'ETIMEDOUT' ? 'Git did not finish in time, so it was stopped.' : ''
-    let same = commit !== '' && commit === head
-    if (!head && !commit) try { same = run('for-each-ref', run('symbolic-ref', 'HEAD')) === '' } catch {}
+    let same = false
+    try { same = commit === head && (!ref || run('for-each-ref', '--format=%(objectname)', ref) === head) } catch {}
     if (!same) {
-      throw Error('Check the repository before you retry. ' + (late || 'Git reported a problem.') + (commit ?
+      throw Error('Check the repository before you retry. ' + (late || 'Git reported a problem.') + (commit !== head && commit ?
         ' HEAD moved to ' + commit.slice(0, 8) + ', so your commit may have been recorded.' :
         ' GitPal could not find out whether your commit was recorded.') + '\n' + result.text)
     }

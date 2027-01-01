@@ -262,6 +262,12 @@ test('a recorded commit is never reported as failed', t => {
   hook('post-commit', 'rm .git/hooks/post-commit; git commit -q --allow-empty -m Agent; kill -9 $PPID')
   assert.throws(() => commitNow('Mine'), { message: unsure })
   assert.equal(run('log', '-2', '--format=%s'), 'Agent\nMine')
+  run('branch', 'old')
+  put('b.txt', '5')
+  act('stage', 'b.txt')
+  hook('post-commit', 'git symbolic-ref HEAD refs/heads/old; kill -9 $PPID')
+  assert.throws(() => commitNow('Left behind'), /could not find out/)
+  assert.equal(run('log', '-1', '--format=%s', 'main'), 'Left behind')
 })
 
 test('a first commit that fails says so, unless nobody can tell', t => {
