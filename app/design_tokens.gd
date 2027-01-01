@@ -95,6 +95,14 @@ const ACTION_TINT = 0.10
 const ACTION_HOVER_TINT = 0.23
 const DISABLED_FOREGROUND = Color(DESCRIPTION_FOREGROUND,0.4)
 
+# Popups: dialogs, settings, pickers and tooltips share one theme (see theme_engine.gd)
+const POPUP_WIDTH = 510
+const POPUP_NOTICE_WIDTH = 300
+const POPUP_PADDING = 18
+const POPUP_GAP = 10
+const CONTROL_PADDING_X = 12
+const CONTROL_PADDING_Y = 6
+
 # Logical pixels before projection or viewer zoom
 const FONT_CAPTION = 12
 const FONT_UI = 13

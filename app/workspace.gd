@@ -51,8 +51,10 @@ var plain_dialog := PanelContainer.new()
 var plain_options := VBoxContainer.new()
 var dialog := plain_dialog
 var options := plain_options
+var wide := Tokens.POPUP_WIDTH # of the plain dialog
 var query := LineEdit.new()
 var results := ItemList.new()
+var results_hint := Label.new()
 
 var top := HBoxContainer.new()
 var tree_button: Button
@@ -107,7 +109,8 @@ func _ready():
 		orbit.mount(i,panel)
 	bar(top)
 	browser_hint.text = "Open in browser"
-	browser_hint.add_theme_stylebox_override("normal",skin())
+	browser_hint.add_theme_stylebox_override("normal",theme.get_stylebox("panel","TooltipPanel"))
+	browser_hint.add_theme_color_override("font_color",palette.MENU_FOREGROUND)
 	browser_hint.mouse_filter = MOUSE_FILTER_IGNORE
 	browser_hint.hide()
 	add_child(browser_hint)
@@ -130,11 +133,16 @@ func _ready():
 	button(top,"•••",menu)
 	add_child(dialog)
 	dialog.hidden.connect(close_theme_picker)
-	dialog.add_theme_stylebox_override("panel",skin())
+	options.add_theme_constant_override("separation",Tokens.POPUP_GAP)
 	dialog.add_child(options)
 	query.placeholder_text = "Search commits or files"
 	query.text_changed.connect(find_matches)
-	results.custom_minimum_size.y = 150
+	results_hint.theme_type_variation = &"PopupDetail"
+	results_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	results_hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	results_hint.mouse_filter = MOUSE_FILTER_IGNORE
+	results.add_child(results_hint)
+	results_hint.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	results.item_clicked.connect(func(i,_at,_button): choose(i))
 	options.add_child(query)
 	options.add_child(results)
@@ -164,15 +172,53 @@ func bar(row):
 func button(parent, title, action) -> Button:
 	var b := Button.new()
 	b.text = title
-	b.flat = true
-	b.focus_mode = FOCUS_NONE
-	b.add_theme_font_size_override("font_size",Tokens.FONT_UI)
-	b.add_theme_color_override("font_color",palette.HUD_FOREGROUND)
 	b.pressed.connect(action)
 	parent.add_child(b)
-	if dialog != plain_dialog and parent == options:
-		settings.style_button(b)
+	if not dialog.is_ancestor_of(parent):
+		b.flat = true
+		b.focus_mode = FOCUS_NONE
+		b.add_theme_font_size_override("font_size",Tokens.FONT_UI)
+		b.add_theme_color_override("font_color",palette.HUD_FOREGROUND)
+	elif parent == options:
+		b.theme_type_variation = &"RowButton"
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.clip_text = true
 	return b
+
+# The parts of a popup. Their look comes from ThemeEngine.popup_theme.
+func caption(text: String, variation: StringName) -> Label:
+	var line := Label.new()
+	line.text = text
+	line.theme_type_variation = variation
+	options.add_child(line)
+	return line
+
+func paragraph(text: String) -> Label:
+	var body := caption(text,&"")
+	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	# Without a width, wrapped text first asks for one word per line and stretches the dialog.
+	body.custom_minimum_size.x = text_width()
+	return body
+
+func text_width() -> float:
+	return dialog_width()-2*Tokens.POPUP_PADDING
+
+func dialog_width() -> float:
+	return minf(wide,size.x-32)
+
+# The last row, with the main action at the right.
+func footer() -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_END
+	row.add_theme_constant_override("separation",8)
+	options.add_child(row)
+	return row
+
+func progress(text: String):
+	prompt()
+	wide = Tokens.POPUP_NOTICE_WIDTH
+	paragraph(text).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	center_dialog()
 
 # Move the view while W, A, S or D is down.
 func walk(distance: float, way := Vector2.ZERO):
@@ -250,8 +296,8 @@ func center_dialog():
 		if theme_picker:
 			theme_picker.fit(settings.card.size.y)
 		return
-	dialog.size = Vector2(minf(510,size.x-32),0)
-	dialog.position = (size-dialog.size)/2
+	dialog.size = Vector2(dialog_width(),0)
+	dialog.position = ((size-dialog.size)/2).round()
 
 func prompt(page := ""):
 	close_theme_picker()
@@ -267,6 +313,7 @@ func prompt(page := ""):
 	close_history_menu()
 	titled = NONE
 	noticed = false
+	wide = Tokens.POPUP_WIDTH
 	# Keys must not reach a control behind the dialog.
 	get_viewport().gui_release_focus()
 	source.release()
@@ -280,6 +327,7 @@ func prompt(page := ""):
 	query.hide()
 	results.hide()
 	if page == "":
+		dialog.theme = ThemeEngine.popup_theme(palette)
 		dialog.show()
 	else:
 		settings.open(self,page)
@@ -302,14 +350,14 @@ func update_reminders():
 		row.reset_size()
 
 func add_reminder_button(row,item):
-	var caption: String = item.action
-	if caption in ["Open","Remove"]:
-		caption += " "+item.path.replace("\\","/").get_file()
-	elif caption == "Push":
-		caption += " %d" % snapshot.tracking.ahead
+	var text: String = item.action
+	if text in ["Open","Remove"]:
+		text += " "+item.path.replace("\\","/").get_file()
+	elif text == "Push":
+		text += " %d" % snapshot.tracking.ahead
 	else:
-		caption = item.title
-	var shortcut := button(row,caption,show_reminders if item.action == "" else act_on_reminder.bind(item))
+		text = item.title
+	var shortcut := button(row,text,show_reminders if item.action == "" else act_on_reminder.bind(item))
 	shortcut.tooltip_text = item.title+"\n"+item.detail
 	shortcut.flat = false
 	shortcut.mouse_default_cursor_shape = CURSOR_POINTING_HAND
@@ -360,21 +408,12 @@ func show_reminders():
 	prompt("Reminders")
 	settings.detail.text = str(reminders.size())
 	if reminders.is_empty():
-		var empty := Label.new()
-		empty.text = "No active reminders."
-		options.add_child(empty)
+		caption("No active reminders.",&"PopupDetail")
 	else:
-		var scroll := ScrollContainer.new()
-		scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-		scroll.custom_minimum_size.y = minf(size.y-145,mini(4,reminders.size())*78)
-		options.add_child(scroll)
-		var rows := VBoxContainer.new()
-		rows.size_flags_horizontal = SIZE_EXPAND_FILL
-		scroll.add_child(rows)
 		for item in reminders:
-			rows.add_child(HSeparator.new())
 			var row := HBoxContainer.new()
-			rows.add_child(row)
+			row.add_theme_constant_override("separation",8)
+			options.add_child(row)
 			var copy := VBoxContainer.new()
 			copy.size_flags_horizontal = SIZE_EXPAND_FILL
 			row.add_child(copy)
@@ -385,21 +424,22 @@ func show_reminders():
 			var detail := Label.new()
 			detail.text = item.detail
 			detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			detail.add_theme_color_override("font_color",palette.HUD_DETAIL)
+			detail.theme_type_variation = &"PopupDetail"
 			copy.add_child(detail)
 			if item.action != "":
-				button(row,item.action,act_on_reminder.bind(item))
+				button(row,item.action,act_on_reminder.bind(item)).size_flags_vertical = SIZE_SHRINK_CENTER
 			var hide_item := button(row,"×",dismiss_reminder.bind(item))
 			hide_item.tooltip_text = "Dismiss for this session"
-	var footer := HBoxContainer.new()
-	footer.alignment = BoxContainer.ALIGNMENT_END
-	options.add_child(footer)
+			hide_item.theme_type_variation = &"QuietButton"
+			hide_item.size_flags_vertical = SIZE_SHRINK_CENTER
+			options.add_child(HSeparator.new())
+	var actions := footer()
 	if not dismissed[snapshot.root].is_empty():
-		button(footer,"Restore dismissed",func():
+		button(actions,"Restore dismissed",func():
 			dismissed.erase(snapshot.root)
 			update_reminders()
 			show_reminders())
-	button(footer,"Close",dialog.hide)
+	button(actions,"Close",dialog.hide)
 	center_dialog()
 
 func dismiss_reminder(item):
@@ -418,8 +458,8 @@ func act_on_reminder(item):
 		"History": head()
 		"Open": read_tree(item.path)
 		"Remove":
-			source.ask("Remove the worktree at\n%s\n\nand delete local branch %s?\n\nGitPal will check that the worktree is clean and the branch is still merged into %s. Remote branches are unaffected." % [item.path,item.branch,item.base],
-				source.remove_worktree.bind(item))
+			source.ask("%s\n\nThis also deletes local branch %s. GitPal will check that the worktree is clean and the branch is still merged into %s. Remote branches are unaffected." % [item.path,item.branch,item.base],
+				source.remove_worktree.bind(item),"Remove","Remove this worktree?")
 		"Push","Sync…":
 			if data.remote_action == item.action:
 				remote_action()
@@ -438,7 +478,7 @@ func menu():
 		settings.group("UPDATES")
 		button(options,"Fetch",source.fetch)
 		button(options,"Reminders…",show_reminders)
-		button(options,"Auto-fetch every 3 minutes   /   "+("On" if auto_fetch else "Off"),toggle_auto_fetch)
+		settings.value(button(options,"Auto-fetch every 3 minutes",toggle_auto_fetch),"On" if auto_fetch else "Off")
 		if fetch_error != "":
 			button(options,"Last auto-fetch failed…",source.explain.bind(fetch_error,"Auto-fetch failed"))
 	if data.live:
@@ -453,21 +493,18 @@ func menu():
 func theme_menu():
 	prompt("Theme")
 	var title := ThemeEngine.ORIGINAL
-	var caption := "✓  "+title if themes.current == title else title+"   ·   Restore default"
-	button(options,caption,apply_theme.bind(title))
+	var choice := "✓  "+title if themes.current == title else title+"   ·   Restore default"
+	var default_row := button(options,choice,apply_theme.bind(title))
+	if themes.current == title:
+		default_row.theme_type_variation = &"ActiveButton"
 	theme_picker = ThemePicker.new(themes)
 	options.add_child(theme_picker)
 	theme_picker.preview.connect(preview_colors)
 	theme_picker.chosen.connect(func(item): apply_theme(item.name,item.colors))
 	theme_picker.search.text_changed.connect(func(_text): center_dialog())
-	var actions := HBoxContainer.new()
-	options.add_child(actions)
-	var import_button := button(actions,"Import VS Code theme…",pick_theme)
-	import_button.size_flags_horizontal = SIZE_EXPAND_FILL
-	settings.style_button(import_button,true)
-	var cancel_button := button(actions,"Cancel",dialog.hide)
-	cancel_button.custom_minimum_size.x = 82
-	settings.style_button(cancel_button)
+	var actions := footer()
+	button(actions,"Import VS Code theme…",pick_theme)
+	button(actions,"Cancel",dialog.hide)
 	theme_picker.search.grab_focus()
 	scan_themes()
 	center_dialog()
@@ -556,9 +593,8 @@ func refresh_colors():
 	if not preview_theme:
 		theme = themes.control_theme()
 	top.get_parent().add_theme_stylebox_override("panel",skin())
-	if not preview_theme:
-		plain_dialog.add_theme_stylebox_override("panel",skin())
-	browser_hint.add_theme_stylebox_override("normal",skin())
+	browser_hint.add_theme_stylebox_override("normal",theme.get_stylebox("panel","TooltipPanel"))
+	browser_hint.add_theme_color_override("font_color",palette.MENU_FOREGROUND)
 	for child in top.get_children():
 		if child is Button:
 			child.add_theme_color_override("font_color",palette.HUD_FOREGROUND)
@@ -584,8 +620,10 @@ func background_menu():
 	options.add_child(preview)
 	settings.group("WORKSPACE BACKGROUND")
 	for title in appearance.BUILT_INS:
-		var caption: String = "Solid theme color" if title == "Solid" else title
-		button(options,("✓  " if title == appearance.name else "")+caption,choose_background.bind(title))
+		var chosen: bool = title == appearance.name
+		var row := button(options,("✓  " if chosen else "")+("Solid theme color" if title == "Solid" else title),choose_background.bind(title))
+		if chosen:
+			row.theme_type_variation = &"ActiveButton"
 	button(options,"Choose image…",pick_background)
 	center_dialog()
 
@@ -621,14 +659,15 @@ func viewer_font():
 	pixels.value = roundi(panel.text_size)
 	pixels.suffix = "px"
 	options.add_child(pixels)
-	button(options,"Apply",func():
+	var actions := footer()
+	button(actions,"Cancel",dialog.hide)
+	button(actions,"Apply",func():
 		pixels.apply()
 		var index := list.get_selected_items()[0] if list.is_anything_selected() else 0
 		var spot = spotted()
 		panel.set_viewer_font(list.get_item_text(index) if index else "",pixels.value)
 		put_back(spot)
-		dialog.hide())
-	button(options,"Cancel",dialog.hide)
+		dialog.hide()).theme_type_variation = &"PrimaryButton"
 	center_dialog()
 	list.grab_focus()
 	list.ensure_current_is_visible.call_deferred()
@@ -648,21 +687,17 @@ func remote_action():
 			var dest = snapshot.destination
 			var target: String = dest.remote+"/"+dest.ref.trim_prefix("refs/heads/")
 			var amount := "1 commit" if snapshot.tracking.ahead == 1 else "%d commits" % snapshot.tracking.ahead
-			source.ask("Push %s from %s to %s?" % [amount,source.branch_name(),target],
-				source.transfer.bind("push",snapshot.head,snapshot.label,dest))
+			source.ask("From %s to %s." % [source.branch_name(),target],
+				source.transfer.bind("push",snapshot.head,snapshot.label,dest),"Push","Push %s?" % amount)
 		"Sync…":
 			var counts = snapshot.tracking
 			prompt()
-			var heading := Label.new()
-			heading.text = "Branches have diverged   ·   %d↓ %d↑" % [counts.behind,counts.ahead]
-			options.add_child(heading)
-			var body := Label.new()
-			body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			body.custom_minimum_size.x = minf(510,size.x-32)-14
-			body.text = "Fetch to update the counts. If both branches still have new commits, merge or rebase in a terminal before pushing."
-			options.add_child(body)
-			button(options,"Fetch",source.fetch)
-			button(options,"Close",dialog.hide)
+			caption("Branches have diverged",&"PopupTitle")
+			caption("%d↓ behind   ·   %d↑ ahead" % [counts.behind,counts.ahead],&"PopupDetail")
+			paragraph("Fetch to update the counts. If both branches still have new commits, merge or rebase in a terminal before pushing.")
+			var actions := footer()
+			button(actions,"Close",dialog.hide)
+			button(actions,"Fetch",source.fetch).theme_type_variation = &"PrimaryButton"
 			center_dialog()
 
 func selected_text() -> String:
@@ -690,18 +725,21 @@ func toggle_motion():
 
 func show_snapshot():
 	prompt()
+	caption("Git snapshot",&"PopupTitle")
 	var text := TextEdit.new()
 	text.editable = false
-	text.custom_minimum_size.y = minf(360,size.y-120)
+	text.add_theme_font_override("font",preload("res://code.tres"))
+	text.custom_minimum_size.y = minf(360,size.y-170)
 	text.text = "Recent commits\n"+snapshot.history+"\n\nChanges\n"+snapshot.status
 	options.add_child(text)
-	button(options,"Close",dialog.hide)
+	button(footer(),"Close",dialog.hide)
 	center_dialog()
 
 func search():
 	prompt()
 	query.show()
 	results.show()
+	results.custom_minimum_size.y = minf(240,size.y-130)
 	find_matches(query.text)
 	center_dialog()
 	query.grab_focus()
@@ -716,6 +754,8 @@ func find_matches(term):
 		if term.to_lower() in title.to_lower():
 			# Rows can shift while the list is open, so remember the commit itself.
 			results.set_item_metadata(results.add_item(title),{"commit":data.oid(id)} if data.live and id >= 0 else id)
+	results_hint.visible = results.item_count == 0
+	results_hint.text = "Type to search" if term == "" else "No matches"
 
 func choose(index):
 	var value = results.get_item_metadata(index)
@@ -980,25 +1020,25 @@ func put_back(spot):
 
 func chooser(found = null):
 	prompt()
+	caption("Open a repository",&"PopupTitle")
 	button(options,"Open repository…",pick.bind(false))
 	button(options,"Find local repositories…",pick.bind(true))
 	var paths = recent if found == null else found.roots
-	var heading := Label.new()
-	heading.text = "Recent repositories" if found == null else "Found %d repositories" % paths.size()
+	var heading := caption("",&"PopupSection")
+	heading.text = "RECENT REPOSITORIES" if found == null else "Found %d repositories" % paths.size()
 	if found != null and found.partial:
 		heading.text += "  ·  Partial scan"
 	if paths.is_empty() and found == null:
 		heading.text = "Choose a repository or scan its parent folder."
-	options.add_child(heading)
 	if not paths.is_empty():
 		var list := ItemList.new()
-		list.custom_minimum_size.y = minf(180,size.y-205)
+		list.custom_minimum_size.y = minf(minf(200,paths.size()*27+12),size.y-270)
 		list.allow_reselect = true
 		for path in paths:
 			list.add_item(path)
 		list.item_selected.connect(func(i): read_repo("inspect",paths[i]))
 		options.add_child(list)
-	button(options,"Close",dialog.hide)
+	button(footer(),"Close",dialog.hide)
 	center_dialog()
 
 func pick(scan):
@@ -1070,12 +1110,10 @@ func read_repo(action,root_path,revision = -1,path = ""):
 	if worker.start(execute.bind(snapshot.node,snapshot.helper,pending.duplicate())) != OK:
 		complete({"error":"Could not start reader"})
 
-func notice(caption := "Reading…"):
+func notice(text := "Reading…"):
 	slow = 0
-	prompt()
+	progress(text)
 	noticed = true
-	button(options,caption,func(): pass)
-	center_dialog()
 
 var browser := {}
 var launch_url := OS.shell_open
@@ -1146,12 +1184,11 @@ func complete(result):
 		return
 	if result.has("error") and pending.action not in ["file","diff"]:
 		prompt()
-		var message := Label.new()
-		message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		message.text = result.error
-		options.add_child(message)
-		button(options,"Open another repository…",chooser)
-		button(options,"Close",dialog.hide)
+		caption("Could not read the repository",&"PopupTitle")
+		paragraph(result.error)
+		var actions := footer()
+		button(actions,"Close",dialog.hide)
+		button(actions,"Open another repository…",chooser).theme_type_variation = &"PrimaryButton"
 		center_dialog()
 		return
 	match pending.action:

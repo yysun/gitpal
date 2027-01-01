@@ -30,11 +30,121 @@ var path := ""
 var current := ORIGINAL
 var palette := original()
 
+static func box(fill: Color, border := Color.TRANSPARENT, x := Tokens.CONTROL_PADDING_X, y := Tokens.CONTROL_PADDING_Y) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = fill
+	style.set_corner_radius_all(Tokens.CONTROL_RADIUS)
+	style.set_border_width_all(1 if border.a > 0 else 0)
+	style.border_color = border
+	style.content_margin_left = x
+	style.content_margin_right = x
+	style.content_margin_top = y
+	style.content_margin_bottom = y
+	return style
+
+# The raised surface behind every popup.
+static func popup_surface(p: Dictionary, radius: int, padding: int) -> StyleBoxFlat:
+	var style := box(p.MENU_BACKGROUND,p.MENU_BORDER,padding,padding)
+	style.set_corner_radius_all(radius)
+	style.shadow_color = p.MENU_SHADOW
+	style.shadow_size = Tokens.MENU_SHADOW_SIZE
+	style.shadow_offset = Tokens.MENU_SHADOW_OFFSET
+	return style
+
+static func style_tooltip(style: Theme, p: Dictionary):
+	style.set_stylebox("panel","TooltipPanel",box(p.MENU_BACKGROUND,p.MENU_BORDER,8,5))
+	style.set_color("font_color","TooltipLabel",p.MENU_FOREGROUND)
+	style.set_font_size("font_size","TooltipLabel",Tokens.FONT_UI)
+
+static func style_buttons(style: Theme, type: String, p: Dictionary, fill: Color, hover: Color, pressed: Color, border := Color.TRANSPARENT):
+	if type != "Button":
+		style.set_type_variation(type,"Button")
+	var fills := {"normal":fill, "hover":hover, "pressed":pressed, "hover_pressed":pressed, "disabled":Color.TRANSPARENT}
+	for state in fills:
+		style.set_stylebox(state,type,box(fills[state],border))
+
+# Every popup looks the same in every palette, Original included, so nothing
+# falls back to the engine's grey controls. Variations name the exceptions.
+static func popup_theme(p: Dictionary) -> Theme:
+	var style := Theme.new()
+	var ink: Color = p.MENU_FOREGROUND
+	var muted: Color = p.DESCRIPTION_FOREGROUND
+	var hover: Color = p.PICKER_HOVER_BACKGROUND
+	var active: Color = p.LIST_ACTIVE_SELECTION_BACKGROUND
+	var well := box(p.INPUT_BACKGROUND,p.INPUT_BORDER,10)
+	var ring := box(Color.TRANSPARENT,p.FOCUS_BORDER,0,0)
+	ring.draw_center = false
+	style.default_font_size = Tokens.FONT_UI
+	style.set_stylebox("panel","PanelContainer",popup_surface(p,Tokens.HUD_RADIUS,Tokens.POPUP_PADDING))
+	style_tooltip(style,p)
+
+	style.set_color("font_color","Label",ink)
+	for type in ["PopupTitle","PopupDetail","PopupSection"]:
+		style.set_type_variation(type,"Label")
+		style.set_color("font_color",type,ink if type == "PopupTitle" else muted)
+	style.set_font_size("font_size","PopupTitle",Tokens.FONT_TITLE)
+	style.set_font_size("font_size","PopupSection",Tokens.FONT_CAPTION)
+
+	for state in ["font_color","font_hover_color","font_pressed_color","font_hover_pressed_color","font_focus_color"]:
+		style.set_color(state,"Button",ink)
+	style.set_color("font_disabled_color","Button",p.DISABLED_FOREGROUND)
+	style.set_stylebox("focus","Button",ring)
+	style_buttons(style,"Button",p,Color.TRANSPARENT,hover,active,p.INPUT_BORDER)
+	style_buttons(style,"PrimaryButton",p,p.BUTTON_BACKGROUND,p.BUTTON_HOVER_BACKGROUND,p.BUTTON_PRESSED_BACKGROUND)
+	style_buttons(style,"RowButton",p,p.INPUT_BACKGROUND,hover,active)
+	style_buttons(style,"ActiveButton",p,active,active,active)
+	style_buttons(style,"QuietButton",p,Color.TRANSPARENT,hover,active)
+
+	for type in ["LineEdit","TextEdit"]:
+		style.set_stylebox("normal",type,well)
+		style.set_stylebox("read_only",type,well)
+		style.set_stylebox("focus",type,ring)
+		for key in ["font_color","font_readonly_color","font_uneditable_color","font_selected_color","caret_color"]:
+			style.set_color(key,type,ink)
+		style.set_color("font_placeholder_color",type,muted)
+		style.set_color("selection_color",type,active)
+	style.set_color("clear_button_color","LineEdit",muted)
+	style.set_color("clear_button_color_pressed","LineEdit",ink)
+	# Prose in a dialog can be selected and scrolled, but is not a field.
+	style.set_type_variation("PopupMessage","TextEdit")
+	for state in ["normal","read_only","focus"]:
+		style.set_stylebox(state,"PopupMessage",StyleBoxEmpty.new())
+	for way in ["up","down"]:
+		for state in ["","hover_","pressed_"]:
+			style.set_color(way+"_"+state+"icon_modulate","SpinBox",muted if state == "" else ink)
+		style.set_color(way+"_disabled_icon_modulate","SpinBox",p.DISABLED_FOREGROUND)
+
+	style.set_stylebox("panel","ItemList",box(p.INPUT_BACKGROUND,p.INPUT_BORDER,5,5))
+	style.set_stylebox("focus","ItemList",ring)
+	for state in ["hovered","selected","selected_focus","hovered_selected","hovered_selected_focus"]:
+		style.set_stylebox(state,"ItemList",box(hover if state == "hovered" else active))
+	for state in ["cursor","cursor_unfocused"]:
+		style.set_stylebox(state,"ItemList",StyleBoxEmpty.new())
+	for key in ["font_color","font_hovered_color","font_selected_color","font_hovered_selected_color"]:
+		style.set_color(key,"ItemList",ink)
+	style.set_color("guide_color","ItemList",Color.TRANSPARENT)
+	style.set_constant("v_separation","ItemList",8)
+	style.set_constant("h_separation","ItemList",12)
+
+	for type in ["VScrollBar","HScrollBar"]:
+		style.set_stylebox("scroll",type,box(Color.TRANSPARENT,Color.TRANSPARENT,4,4))
+		for state in ["grabber","grabber_highlight","grabber_pressed"]:
+			var grip := box(p.SCROLLBAR_SLIDER_BACKGROUND,Color.TRANSPARENT,3,3)
+			grip.set_corner_radius_all(3)
+			style.set_stylebox(state,type,grip)
+	style.set_constant("scrollbar_h_separation","ScrollContainer",8)
+	var rule := StyleBoxLine.new()
+	rule.color = p.PANEL_SECTION_HEADER_BORDER
+	style.set_stylebox("separator","HSeparator",rule)
+	return style
+
 # Native controls in the HUD and Commit share a theme. Leave engine defaults
 # untouched in Original, including the default margins and focus indicators.
+# Tooltips are popups, so they never use those defaults.
 func control_theme() -> Theme:
 	var style := Theme.new()
 	style.default_font_size = Tokens.FONT_UI
+	style_tooltip(style,palette)
 	if current == ORIGINAL:
 		return style
 	style.set_color("font_color","Label",palette.HUD_FOREGROUND)

@@ -45,7 +45,7 @@ GitPal saves the selected name and recognized colors in `user://theme.json` in G
 - `scmGraph.foreground1` through `scmGraph.foreground5` map by position to the first five of eight graph lanes. Missing entries retain their positions. Lanes six through eight keep GitPal's colors.
 - Mapped additions, removals and hunk backgrounds also update the corresponding `+`, `-` and `@` entries in `DIFF_LINE_BACKGROUNDS`.
 - The adapter copies a collection only when it has an override. Other entries use native defaults. Each call is independent.
-- The remaining 39 tokens are GitPal's type sizes, scaling, radii, shadow geometry, tints and opacity values. Workbench color settings cannot change them.
+- The remaining 45 tokens are GitPal's type sizes, scaling, radii, popup spacing, shadow geometry, tints and opacity values. Workbench color settings cannot change them.
 
 ## Focused verification
 

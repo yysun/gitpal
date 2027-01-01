@@ -56,6 +56,14 @@ func _initialize():
 	themes.restore(path)
 	check(themes.current == "Sample","Prior preference survived")
 	check(themes.choose(EngineTheme.ORIGINAL) == OK,"Reset")
+	for p in [EngineTheme.original(),EngineTheme.resolve({"editor.background":"#fff"})]:
+		var popup := EngineTheme.popup_theme(p)
+		for type in ["Button","PrimaryButton","RowButton","ActiveButton","QuietButton","LineEdit","TextEdit","ItemList","TooltipPanel"]:
+			var state := "panel" if type in ["ItemList","TooltipPanel"] else "normal"
+			check(popup.has_stylebox(state,type),"Popup "+type+" is styled")
+			if popup.has_stylebox(state,type):
+				var fill: Color = p.MENU_BACKGROUND.blend(popup.get_stylebox(state,type).bg_color)
+				check(EngineTheme.contrast(p.MENU_FOREGROUND,fill) >= 4.5,"Popup "+type+" is readable")
 	second.restore(path)
 	check(second.palette == original,"Exact default restored")
 	for invalid in ["not JSON","[]",'{"version":2,"name":"GitPal Light","colors":{}}',

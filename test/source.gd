@@ -141,8 +141,8 @@ func listed(conflicts, staged, unstaged, reason):
 	await until(func(): return groups() == [conflicts,staged,unstaged],reason+" "+str([conflicts,staged,unstaged]))
 
 func option(text):
-	for control in w.options.get_children():
-		if control is Button and control.text == text:
+	for control in w.options.find_children("*","Button",true,false):
+		if control.text == text:
 			return control
 	return null
 
@@ -483,14 +483,14 @@ func commit():
 	check(subject() == "killed helper" and git(["diff","--cached","--name-only"]) == "","declined")
 	press(s.submit)
 	git(["switch","-qc","other"])
-	await choose("Yes")
+	await choose("Stage and commit")
 	await idle()
 	check("now at other" in said() and subject() == "killed helper" and git(["diff","--cached","--name-only"]) == "","too late "+said())
 	await choose("Close")
 	await until(func(): return s.target.text == "to other","branch beside Commit")
 	check(s.message.text == "All","message kept")
 	press(s.submit)
-	await choose("Yes")
+	await choose("Stage and commit")
 	await idle()
 	check(subject() == "All" and git(["show","--name-only","--format="]) == "d\ne" and w.data.working == 0,"all")
 	type("Nothing")
@@ -537,7 +537,7 @@ func merge():
 	git(["merge","side"],config.a,1)
 	await until(func(): return s.message.text == "Merge branch 'side'" and not s.found.conflicts.is_empty(),"and returns")
 	# + on markers and Commit at once: the question ends the commit and can be answered.
-	for answer in ["Cancel","Yes"]:
+	for answer in ["Cancel","Stage anyway"]:
 		sign_of("conflicts","b.txt")
 		key(KEY_ENTER,true)
 		await until(func(): return "with merge conflicts?" in said(),"question")
@@ -833,7 +833,7 @@ func quick():
 	# Without Commit in the way, a slow read says so until it ends.
 	s.release()
 	slowly.call()
-	await until(func(): return "Reading…" in w.options.get_children().filter(func(c): return c is Button).map(func(c): return c.text),"notice")
+	await until(func(): return "Reading…" in w.options.get_children().filter(func(c): return c is Label).map(func(c): return c.text),"notice")
 	await idle()
 	check(not w.dialog.visible and w.data.lines == "late","the notice goes")
 	await show_view()

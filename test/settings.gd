@@ -25,8 +25,8 @@ func window(id):
 	return w
 
 func action(parent, text):
-	for b in parent.get_children():
-		if b is Button and text in b.text:
+	for b in parent.find_children("*","Button",true,false):
+		if text in b.text:
 			return b
 	check(false,"Missing "+text)
 
@@ -48,7 +48,7 @@ func frames():
 
 func font(w, amount):
 	w.viewer_font()
-	w.options.get_child(-3).get_line_edit().text = str(amount)
+	w.options.get_child(-2).get_line_edit().text = str(amount)
 	action(w.options,"Apply").pressed.emit()
 
 func run():
@@ -66,7 +66,7 @@ func run():
 	tap(a,action(a.settings.nav,"File viewer font"))
 	await frames()
 	check(a.settings.heading.text == "File viewer font","Projected sidebar")
-	a.options.get_child(-3).value = 28
+	a.options.get_child(-2).value = 28
 	action(a.options,"Cancel").pressed.emit()
 	check(a.panels[1].text_size != 28,"Font cancel")
 	a.theme_menu()

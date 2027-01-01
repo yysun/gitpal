@@ -29,8 +29,8 @@ func run():
 	orbit.go(camera)
 	var panel = viewer.panels[1]
 	viewer.viewer_font()
-	viewer.options.get_child(-3).get_line_edit().text = "15"
-	viewer.options.get_child(-2).pressed.emit()
+	viewer.options.get_child(-2).get_line_edit().text = "15"
+	viewer.options.get_child(-1).get_child(-1).pressed.emit()
 	if panel.editor.get_theme_font_size("font_size") != 15:
 		push_error("Viewer font dialog failed")
 		quit(1)

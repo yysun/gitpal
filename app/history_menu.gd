@@ -40,19 +40,9 @@ func setup(kind: int, active: Dictionary):
 	transparent_bg = true
 	disable_3d = true
 	size_2d_override_stretch = true
-	# Keep tooltip text at menu scale despite the double-resolution viewport.
 	gui_embed_subwindows = true
-	list.theme = Theme.new()
-	list.theme.set_font_size("font_size","TooltipLabel",Tokens.FONT_UI)
-	var face := StyleBoxFlat.new()
-	face.bg_color = palette.MENU_BACKGROUND
-	face.set_corner_radius_all(Tokens.MENU_RADIUS)
-	face.set_border_width_all(1)
-	face.border_color = palette.MENU_BORDER
-	face.set_content_margin_all(7)
-	face.shadow_color = palette.MENU_SHADOW
-	face.shadow_size = Tokens.MENU_SHADOW_SIZE
-	face.shadow_offset = Tokens.MENU_SHADOW_OFFSET
+	card.theme = ThemeEngine.popup_theme(palette)
+	var face := ThemeEngine.popup_surface(palette,Tokens.MENU_RADIUS,7)
 	card.add_theme_stylebox_override("panel",face)
 	card.position = Vector2(PAD,PAD)
 	add_child(card)
@@ -62,8 +52,7 @@ func setup(kind: int, active: Dictionary):
 	heading.text = "  LOCAL BRANCHES" if which == 0 else "  WORKTREES"
 	heading.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	heading.custom_minimum_size.y = 24
-	heading.add_theme_font_size_override("font_size",Tokens.FONT_CAPTION)
-	heading.add_theme_color_override("font_color",palette.DESCRIPTION_FOREGROUND)
+	heading.theme_type_variation = &"PopupSection"
 	stack.add_child(heading)
 	list.columns = 4
 	list.hide_root = true
@@ -80,17 +69,8 @@ func setup(kind: int, active: Dictionary):
 	list.add_theme_color_override("font_color",palette.MENU_FOREGROUND)
 	list.add_theme_color_override("font_selected_color",palette.MENU_FOREGROUND)
 	# Tree has independent hovered text roles, including on the selected row.
-	if not is_same(palette,ThemeEngine.original()):
-		for key in ["font_hovered_color","font_hovered_selected_color","font_hovered_dimmed_color"]:
-			list.add_theme_color_override(key,palette.MENU_FOREGROUND)
-		var tooltip := StyleBoxFlat.new()
-		tooltip.bg_color = palette.MENU_BACKGROUND
-		tooltip.border_color = palette.MENU_BORDER
-		tooltip.set_border_width_all(1)
-		tooltip.set_corner_radius_all(Tokens.CONTROL_RADIUS)
-		tooltip.set_content_margin_all(6)
-		list.theme.set_stylebox("panel","TooltipPanel",tooltip)
-		list.theme.set_color("font_color","TooltipLabel",palette.MENU_FOREGROUND)
+	for key in ["font_hovered_color","font_hovered_selected_color","font_hovered_dimmed_color"]:
+		list.add_theme_color_override(key,palette.MENU_FOREGROUND)
 	for key in ["panel","focus","cursor","cursor_unfocused"]:
 		list.add_theme_stylebox_override(key,StyleBoxEmpty.new())
 	for key in ["selected","selected_focus","hovered","hovered_selected","hovered_selected_focus"]:

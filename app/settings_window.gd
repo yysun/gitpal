@@ -3,6 +3,7 @@
 extends SubViewport
 
 const Tokens = preload("res://design_tokens.gd")
+const ThemeEngine = preload("res://theme_engine.gd")
 const PAD := 14
 const DEPTH := 300.0
 var plane := MeshInstance3D.new()
@@ -61,13 +62,14 @@ func setup(camera_rig):
 	margins.add_child(content)
 	var header := HBoxContainer.new()
 	content.add_child(header)
-	heading.add_theme_font_size_override("font_size",Tokens.FONT_TITLE)
+	heading.theme_type_variation = &"PopupTitle"
 	header.add_child(heading)
+	detail.theme_type_variation = &"PopupDetail"
 	detail.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	detail.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	detail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(detail)
-	close.flat = true
+	close.theme_type_variation = &"QuietButton"
 	close.text = "×"
 	close.tooltip_text = "Close settings (Esc)"
 	close.custom_minimum_size.x = 32
@@ -83,74 +85,45 @@ func setup(camera_rig):
 	scroll.add_child(body)
 	set_process_priority(5)
 
-func face(color: Color, radius: int, padding: int) -> StyleBoxFlat:
-	var style := StyleBoxFlat.new()
-	style.bg_color = color
-	style.set_corner_radius_all(radius)
-	style.set_content_margin_all(padding)
-	return style
-
-func label(parent, text: String, pixels: int, color: Color) -> Label:
+func label(parent, text: String, variation: StringName) -> Label:
 	var caption := Label.new()
 	caption.text = text
-	caption.add_theme_font_size_override("font_size",pixels)
-	caption.add_theme_color_override("font_color",color)
+	caption.theme_type_variation = variation
 	parent.add_child(caption)
 	return caption
 
 func group(text: String):
-	var caption = label(body,text,Tokens.FONT_CAPTION,palette.DESCRIPTION_FOREGROUND)
-	caption.custom_minimum_size.y = 22
+	var caption := label(body,text,&"PopupSection")
+	caption.custom_minimum_size.y = 24
 	caption.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 
-func style_button(b: Button, active := false, sidebar := false):
-	b.flat = false
-	b.focus_mode = Control.FOCUS_ALL
-	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	b.clip_text = true
-	var normal: Color = palette.LIST_ACTIVE_SELECTION_BACKGROUND if active else palette.INPUT_BACKGROUND
-	if sidebar and not active:
-		normal = Color.TRANSPARENT
-	for state in ["normal","hover","pressed","hover_pressed"]:
-		var fill: Color = normal if state == "normal" else palette.LIST_HOVER_BACKGROUND
-		var style := face(fill,Tokens.CONTROL_RADIUS,6)
-		style.content_margin_left = 12
-		b.add_theme_stylebox_override(state,style)
-		b.add_theme_color_override("font_color" if state == "normal" else "font_"+state+"_color",palette.FOREGROUND)
-	b.add_theme_color_override("font_focus_color",palette.FOREGROUND)
-	var focus := face(Color.TRANSPARENT,Tokens.CONTROL_RADIUS,0)
-	focus.set_border_width_all(1)
-	focus.border_color = palette.FOCUS_BORDER
-	b.add_theme_stylebox_override("focus",focus)
+# The current setting, at the right edge of its row.
+func value(b: Button, text: String) -> Label:
+	var caption := label(b,text,&"PopupSection")
+	caption.add_theme_color_override("font_color",palette.TEXT_LINK_FOREGROUND)
+	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	caption.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	caption.offset_right = -Tokens.CONTROL_PADDING_X
+	return caption
 
-func tab(text: String, action: Callable, active: bool):
+func tab(text: String, action: Callable, active: bool) -> Button:
 	var b := Button.new()
 	b.text = text
+	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	b.theme_type_variation = &"ActiveButton" if active else &"QuietButton"
 	b.pressed.connect(action)
 	nav.add_child(b)
-	style_button(b,active,true)
-	if active:
-		var edge := ColorRect.new()
-		edge.color = palette.TEXT_LINK_FOREGROUND
-		edge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		b.add_child(edge)
-		edge.set_anchors_preset(Control.PRESET_LEFT_WIDE)
-		edge.offset_right = 3
-		edge.offset_top = 5
-		edge.offset_bottom = -5
 	return b
 
 func open(w, page: String):
 	palette = w.palette
-	card.theme = w.theme
-	var frame := face(palette.PANEL_BACKGROUND,Tokens.PANEL_RADIUS,1)
-	frame.set_border_width_all(1)
-	frame.border_color = palette.PANEL_BORDER
-	frame.shadow_color = palette.MENU_SHADOW
-	frame.shadow_size = Tokens.MENU_SHADOW_SIZE
-	frame.shadow_offset = Tokens.MENU_SHADOW_OFFSET
-	card.add_theme_stylebox_override("panel",frame)
-	var side := face(palette.PANEL_SECTION_HEADER_BACKGROUND,Tokens.PANEL_RADIUS-1,10)
+	card.theme = ThemeEngine.popup_theme(palette)
+	# The sidebar reaches the edge, so the card itself has no padding.
+	card.add_theme_stylebox_override("panel",ThemeEngine.popup_surface(palette,Tokens.HUD_RADIUS,1))
+	var side := ThemeEngine.box(palette.PANEL_SECTION_HEADER_BACKGROUND,Color.TRANSPARENT,10,14)
+	side.corner_radius_top_left = Tokens.HUD_RADIUS-1
+	side.corner_radius_bottom_left = Tokens.HUD_RADIUS-1
 	side.corner_radius_top_right = 0
 	side.corner_radius_bottom_right = 0
 	side.border_width_right = 1
@@ -159,23 +132,16 @@ func open(w, page: String):
 	for child in nav.get_children():
 		nav.remove_child(child)
 		child.queue_free()
-	label(nav," Settings",Tokens.FONT_TITLE,palette.FOREGROUND)
+	label(nav,"  Settings",&"PopupTitle")
 	tab("Workspace",w.menu,page == "Workspace")
-	label(nav,"  APPEARANCE",Tokens.FONT_CAPTION,palette.DESCRIPTION_FOREGROUND)
+	label(nav,"   APPEARANCE",&"PopupSection")
 	tab("Theme",w.theme_menu,page == "Theme")
 	tab("Background",w.background_menu,page == "Background")
 	tab("File viewer font",w.viewer_font,page == "File viewer font")
 	var motion = tab("Reduced motion",w.toggle_motion,false)
-	motion_state = label(motion,"On" if orbit.reduced else "Off",Tokens.FONT_CAPTION,palette.TEXT_LINK_FOREGROUND)
-	motion_state.custom_minimum_size.x = 26
-	motion_state.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	motion_state.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)
-	motion_state.position.x -= 8
+	motion_state = value(motion,"On" if orbit.reduced else "Off")
 	heading.text = page
-	heading.add_theme_color_override("font_color",palette.FOREGROUND)
 	detail.text = w.themes.current if page == "Theme" else w.snapshot.get("label","") if page == "Workspace" else ""
-	detail.add_theme_color_override("font_color",palette.DESCRIPTION_FOREGROUND)
-	close.add_theme_color_override("font_color",palette.FOREGROUND)
 	scroll.scroll_vertical = 0
 	fit(w.size)
 	card.show()
