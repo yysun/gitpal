@@ -221,7 +221,6 @@ func mixed():
 		rest()
 		check(g.offset == 0,"a visible selection moves nothing")
 	# Files was put in the middle. Reading a file and going back leaves it there.
-	w.back.clear()
 	w.focus(-1)
 	o.drop([1,0,2])
 	rest()
@@ -236,7 +235,7 @@ func mixed():
 	key(KEY_F)
 	rest()
 	check(o.place == [1,0,2] and o.stable.panel == -1,"leaving from Files keeps the order")
-	for k in [KEY_F,KEY_2]:
+	for k in [KEY_F,KEY_4]:
 		o.drop([1,0,2])
 		w.expand(0)
 		rest()
@@ -247,11 +246,9 @@ func mixed():
 		check(d.mode == "File" and w.panels[1].wide() and not o.stable.fill,"leaving on a file keeps it readable")
 		key(KEY_0)
 		w.head()
-		w.back.clear()
 		w.focus(-1)
 	# The file that is already open still leads back to the list.
 	for i in [0,2]:
-		w.back.clear()
 		d.select(d.head)
 		w.refresh()
 		o.drop([0,1,2])
@@ -267,7 +264,6 @@ func mixed():
 		click(at(1,40,73))
 		rest()
 		filled(i)
-	w.back.clear()
 	w.focus(-1)
 	o.drop([0,1,2])
 	graph_to(0)
@@ -279,7 +275,6 @@ func wide_mode():
 		for i in [0,2]:
 			for twice in [false,true]:
 				w.data.select(w.data.revision)
-				w.back.clear()
 				w.refresh()
 				o.drop([0,1,2])
 				w.focus(start)
@@ -354,7 +349,6 @@ func wide_mode():
 				w.expand(1)
 				rest()
 				break
-	w.back.clear()
 	w.focus(-1)
 	rest()
 
@@ -457,7 +451,6 @@ func titles():
 			again(link)
 			rest()
 			check(o.place == [0,1,2] and o.stable.panel == 1 and d.mode == "Graph","double clicking Back ends at the Viewer")
-			w.back.clear()
 	w.focus(-1)
 	rest()
 	click(title(2))
@@ -489,7 +482,6 @@ func titles():
 			rest()
 			check(o.place == [0,1,2] and o.stable.panel == 1 and w.panels[1].wide(),"content opens in the middle: "+act)
 			framed(1)
-			w.back.clear()
 			d.select(d.revision)
 			w.refresh()
 	o.drop([2,1,0])
@@ -502,6 +494,131 @@ func titles():
 	w.previous()
 	rest()
 	check(o.place == [0,1,2] and d.mode == "Graph" and o.stable.panel == 1,"back also shows the Viewer")
+	w.focus(-1)
+	rest()
+
+# Runs with and without animation. History and File share the center.
+func centers():
+	w.switch_tree()
+	w.switch_tree()
+	rest()
+	key(KEY_4)
+	rest()
+	w._process(0)
+	check(d.mode == "Graph" and o.stable.panel == -1 and w.views.get_child(5).disabled,"nothing to show while no file is open")
+	var editor = w.panels[1].editor
+	click(row(1,200,3))
+	graph_to(2)
+	click(row(2,110,0))
+	rest()
+	var files = d.changes()
+	check(d.content.listed and d.content.label == d.hash_for(3),"a diff knows its commit")
+	editor.scroll_vertical = 20
+	editor.select(22,0,22,3)
+	var kept = func(): return d.mode == "Diff" and d.file == files[0] and editor.visible and editor.scroll_vertical == 20 and editor.get_selected_text().length() == 3
+	# [view before, panel that shows after]
+	for from in [o.view(-1),o.view(1),o.view(0),o.view(2),o.view(1,1,Vector2(0.5,0.5),true),o.view(0,1,Vector2(0.5,0.5),true),o.view(2,1,Vector2(0.5,0.5),true)]:
+		for order in [[0,1,2],[1,0,2],[2,1,0]]:
+			o.drop(order.duplicate())
+			o.go(from.duplicate())
+			rest()
+			for k in [KEY_2,KEY_4]:
+				key(k)
+				rest()
+				check(o.stable.panel == (-1 if from.panel < 0 else 1) and o.stable.fill == from.fill,"showing a view keeps the framing")
+				check(d.mode == ("Graph" if k == KEY_2 else "Diff"),"the key shows its view")
+				check(from.fill or o.place[1] == 1,"the view is in the middle")
+				w._process(0)
+				var lit = range(1,6).filter(func(i): return not w.views.get_child(i).flat)
+				check(lit == [1 if from.panel < 0 else 3 if k == KEY_2 else 5],"its button is lit")
+			check(kept.call(),"the place in the file is kept")
+			check(d.revision == 3 and w.panels[1].offset == 2*w.panels[1].ROW,"the place in the graph is kept")
+			key(KEY_4)
+			rest()
+			check(o.stable.panel == 1 and not o.stable.fill,"pressing again faces it")
+			framed(1)
+	o.drop([0,1,2])
+	# Reading the same file from full-width Changes leads back there.
+	w.expand(2)
+	rest()
+	key(KEY_4)
+	rest()
+	key(KEY_LEFT,false,true)
+	rest()
+	filled(2)
+	key(KEY_LEFT,false,true)
+	rest()
+	filled(1)
+	check(d.mode == "Graph","then to History")
+	key(KEY_4)
+	rest()
+	key(KEY_LEFT,false,true)
+	rest()
+	filled(1)
+	check(d.mode == "Graph" and not d.content.is_empty(),"Back from File goes to History")
+	w.focus(-1)
+	rest()
+	# Another commit does not change what is open.
+	click(row(1,200,8))
+	check(d.revision == 10 and d.file == files[0] and not d.follows(),"the file stays open")
+	key(KEY_4)
+	rest()
+	check(kept.call() and d.content.label == d.hash_for(3),"it still names its commit")
+	for n in [1,2,3,3]:
+		key(KEY_BRACKETRIGHT)
+		check(d.file == files[n] and editor.text.contains(files[n]) and editor.text.contains(d.hash_for(3)),"next "+str(n))
+	check(editor.scroll_vertical == 0 and not editor.has_selection(),"another file starts at its top")
+	check(d.revision == 10 and o.stable.panel == -1,"stepping moves nothing else")
+	for n in [2,1,0,0]:
+		key(KEY_BRACKETLEFT)
+		check(d.file == files[n],"previous "+str(n))
+	# Quick clicks on next arrive as double clicks.
+	for order in [[0,1,2],[1,0,2]]:
+		o.drop(order)
+		rest()
+		var panel = w.panels[1]
+		var next = panel.step_area(1).get_center()
+		check(panel.step_area(-1).position.x > 180 and panel.step_at(next) == 1,"steps fit")
+		click(at(1,next.x,next.y),true)
+		check(d.file == files[2] and o.stable.panel == -1,"two clicks step twice")
+		click(at(1,next.x,next.y),true)
+		check(d.file == files[3] and o.stable.panel == -1,"a click at the end does nothing")
+		var before = panel.step_area(-1).get_center()
+		click(at(1,before.x,before.y),true)
+		click(at(1,before.x,before.y))
+		check(d.file == files[0],"and back")
+	o.drop([0,1,2])
+	rest()
+	var spot = sky()
+	mouse(spot)
+	move(spot+Vector2(60,0))
+	key(KEY_BRACKETRIGHT)
+	mouse(spot+Vector2(60,0),1,false)
+	key(KEY_2)
+	rest()
+	check(d.mode == "Graph" and w.gesture.is_empty() and not o.moving,"keys during a turn")
+	w.focus(-1)
+	rest()
+	# The same path in another commit is another diff.
+	key(KEY_BRACKETRIGHT)
+	check(d.file == files[1] and d.mode == "Graph","no stepping in History")
+	w.select_revision(2)
+	w.open(files[1],"Diff",true)
+	check(d.content.label == d.hash_for(2) and editor.text.contains(d.hash_for(2)) and d.follows(),"the same path in another commit")
+	# Where it was opened from last decides.
+	editor.scroll_vertical = 20
+	w.open(files[1],"Diff")
+	check(editor.scroll_vertical == 20 and d.beside(1) == "" and w.panels[1].step_at(w.panels[1].step_area(1).get_center()) == 0,"no steps without a list")
+	key(KEY_BRACKETRIGHT)
+	check(d.file == files[1],"next does nothing without a list")
+	w.open(files[1],"Diff",true)
+	check(editor.scroll_vertical == 20 and d.beside(1) != "","the list is back")
+	w.head()
+	check(d.mode == "Graph" and d.file == files[1],"HEAD keeps the file")
+	w.select_revision(0)
+	w.switch_tree()
+	check(d.mode == "Graph" and d.content.is_empty() and editor.text == "","another worktree closes it")
+	w.switch_tree()
 	w.focus(-1)
 	rest()
 
@@ -604,6 +721,7 @@ func run():
 	leaning()
 	smooth()
 	titles()
+	centers()
 	w.toggle_motion()
 	for cycle in 100:
 		for i in 3:
@@ -676,6 +794,7 @@ func run():
 		check(o.turn==Vector2.ZERO,"escape straightens a list drag")
 	w.select_revision(0)
 	titles()
+	centers()
 	w.select_revision(0)
 	swaps()
 	click(w.size/2,false,2)
@@ -742,7 +861,7 @@ func run():
 	var other = row(2,35,1)
 	check(Rect2(Vector2.ZERO,w.size).has_point(other),"accessible change")
 	click(other)
-	check(d.file==d.changes()[1] and w.back.size()==1,"change diff")
+	check(d.file==d.changes()[1],"change diff")
 	for i in 3:
 		await process_frame
 	var editor = graph.editor
@@ -778,15 +897,15 @@ func run():
 	w.head()
 	check(graph.offset==0 and d.revision==d.head,"HEAD")
 	framed(1)
-	var old = d.request("README.md","File")
+	var old = d.request(d.entry("README.md","File"))
 	w.switch_tree()
 	d.receive(old,"stale")
-	check(d.file=="" and d.lines!="stale" and w.back.is_empty(),"old worktree")
-	old = d.request("README.md","Diff")
+	check(d.file=="" and d.lines!="stale" and d.mode=="Graph" and d.content.is_empty(),"old worktree")
+	old = d.request(d.entry("README.md","Diff"))
 	d.select(4)
 	d.receive(old,"stale")
 	check(d.lines!="stale","old revision")
-	old = d.request("README.md","File")
+	old = d.request(d.entry("README.md","File"))
 	w.open("src/preview.gd","File")
 	d.receive(old,"stale")
 	check(d.lines!="stale","old file")
@@ -808,6 +927,10 @@ func run():
 	for i in 3:
 		bounds(i)
 	check(w.top.get_parent().get_combined_minimum_size().x <= w.size.x-32,"narrow controls")
+	root.size = Vector2i(900,650)*density
+	for frame in 8:
+		await process_frame
+	check(w.top.get_parent().get_combined_minimum_size().x <= w.size.x-32,"full controls %s" % w.top.get_parent().get_combined_minimum_size().x)
 	await sizes()
 	print("PASS ",checks," checks")
 	quit()

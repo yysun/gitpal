@@ -181,8 +181,8 @@ func lift(i: int, from: Vector2, to: Vector2, order: Array):
 	if reduced:
 		surfaces[i].transform = carry
 
-# Trade places with the Viewer in the usual order, so clicks never scramble the sides.
-# Bringing the Viewer itself restores that order.
+# Trade places with the center panel in the usual order, so clicks never scramble the sides.
+# Bringing that panel itself restores that order.
 func bring(i: int):
 	if i != 1 and place[i] == 1:
 		return

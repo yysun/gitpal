@@ -2,7 +2,8 @@
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { execFileSync, spawn } from 'node:child_process'
+import { execFile, execFileSync, spawn } from 'node:child_process'
+import { promisify } from 'node:util'
 import { once } from 'node:events'
 import { setTimeout as wait } from 'node:timers/promises'
 import { realpathSync, mkdtempSync, mkdirSync, rmSync, writeFileSync, symlinkSync, existsSync } from 'node:fs'
@@ -181,14 +182,18 @@ if (process.env.GITPAL_TEST_ENGINE) test('Godot lane layout', () => {
     { encoding: 'utf8', timeout: 30000, windowsHide: true }), /PASS lanes/)
 })
 
-if (process.env.GITPAL_TEST_ENGINE) test('Godot live repositories', t => {
-  const { base, root, other, path, git } = fixture(t)
-  const config = join(base, 'launch.json')
-  const snapshot = { ...initial(base, git), git, watcher: watcherPath(), version: 'test', node: process.execPath,
-    helper: fileURLToPath(new URL('../bin/reader.mjs', import.meta.url)) }
-  writeFileSync(config, JSON.stringify({ snapshot, a: root, b: other, base, path }))
-  const output = execFileSync(process.env.GITPAL_TEST_ENGINE,
-    ['--headless', '--path', 'app', '--script', '../test/live.gd', '--', config],
-    { encoding: 'utf8', timeout: 60000, windowsHide: true })
-  assert.match(output, /PASS live repositories/)
+// Both mostly wait for file notifications, so they run side by side on their own repositories.
+if (process.env.GITPAL_TEST_ENGINE) test('Godot live repositories', { concurrency: true }, async t => {
+  const live = part => t.test(part, async t => {
+    const { base, root, other, path, git } = fixture(t)
+    const config = join(base, 'launch.json')
+    const snapshot = { ...initial(base, git), git, watcher: watcherPath(), version: 'test', node: process.execPath,
+      helper: fileURLToPath(new URL('../bin/reader.mjs', import.meta.url)) }
+    writeFileSync(config, JSON.stringify({ snapshot, a: root, b: other, base, path }))
+    const { stdout } = await promisify(execFile)(process.env.GITPAL_TEST_ENGINE,
+      ['--headless', '--path', 'app', '--script', '../test/live.gd', '--', config, part],
+      { encoding: 'utf8', timeout: 60000, windowsHide: true })
+    assert.match(stdout, /PASS live repositories/)
+  })
+  await Promise.all(['refresh', 'steps'].map(live))
 })

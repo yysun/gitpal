@@ -47,12 +47,12 @@ func watch_changes():
 	editor.select(41,0,41,3)
 	editor.scroll_vertical = 40
 	var pose = w.orbit.target.duplicate()
-	var history = w.back.duplicate()
+	var opened = w.data.content
 	write("000","x")
 	write(config.path,body+"updated")
 	await until(func(): return editor.text.ends_with("updated"),"same status edit")
 	check(editor.scroll_vertical == 40 and editor.get_selected_text() == "tex","editor position")
-	check(w.back == history and w.orbit.target == pose and w.panels[0].expanded.has("keep"),"view state")
+	check(w.data.content == opened and w.orbit.target == pose and w.panels[0].expanded.has("keep"),"view state")
 	check(w.panels[0].offset == 5*w.panels[0].ROW,"list anchor")
 	check(DirAccess.remove_absolute(config.a.path_join(config.path)) == OK,"delete")
 	await until(func(): return editor.text.contains("Missing file"),"missing preview")
@@ -256,12 +256,128 @@ func graph_rows():
 	w.dialog.hide()
 	w.data.trees = trees
 
+func steps():
+	w.read_repo("inspect",config.a)
+	await loaded()
+	git(["add","-A"])
+	git(["commit","-q","-m","Settle"])
+	git(["worktree","add","-q","-b","linked",config.base.path_join("linked tree")])
+	var long = "line\r\n".repeat(200)
+	for name in ["s1","s2","s3","s4","s5"]:
+		write(name,"one "+name)
+	git(["add","-A"])
+	git(["commit","-q","-m","Five"])
+	for name in ["s1","s2"]:
+		write(name,"two "+name)
+	git(["commit","-q","-a","-m","Two"])
+	await until(func(): return w.data.head >= 0 and w.data.commits[w.data.head].subject == "Two","commits")
+	await until(func(): return w.data.codes.is_empty(),"clean")
+	var editor = w.panels[1].editor
+	var row = func(subject): return w.data.commits.find_custom(func(c): return c.subject == subject)
+	w.select_revision(row.call("Five"))
+	await loaded()
+	w.open("s1","Diff",true)
+	await loaded()
+	var five = w.data.content.source
+	check(editor.text.contains("+one s1") and w.data.listing() == ["s1","s2","s3","s4","s5"],"first of five")
+	# Another selection and a new commit both move the rows. The open diff keeps its own commit.
+	w.show_center(false)
+	w.select_revision(row.call("Two"))
+	await loaded()
+	git(["commit","-q","--allow-empty","-m","Later"])
+	await until(func(): return row.call("Later") >= 0,"later commit")
+	w.show_center(true)
+	check(editor.text.contains("+one s1") and w.data.content.label == five.left(8),"its own commit")
+	# The old diff stays whole until the next one is read, without a dialog.
+	var before = editor.text
+	w.step(1)
+	check(w.worker.is_started() and not w.dialog.visible and w.data.file == "s1" and editor.text == before,"old diff during the read")
+	w.step(1)
+	await loaded()
+	check(w.data.file == "s2" and editor.text.contains("+one s2") and w.data.content.source == five,"next in the same commit")
+	check(w.data.codes.size() == 2 and not w.data.follows(),"Changes keeps the selection")
+	w.open("s2","Diff",true)
+	await loaded()
+	check(editor.text.contains("+two s2") and w.data.follows(),"the same path in the selected commit")
+	# A slow read says so.
+	w.step(-1)
+	w.slow = 1
+	w._process(0)
+	check(w.dialog.visible or not w.worker.is_started(),"slow read")
+	await loaded()
+	check(not w.dialog.visible and w.data.file == "s1" and w.slow == 0,"slow read ends")
+	# A failed read is tried again.
+	var node = w.snapshot.node
+	w.snapshot.node = "/missing"
+	w.step(1)
+	await loaded()
+	check(w.data.file == "s2" and editor.text.contains("Could not start"),"failed read")
+	w.snapshot.node = node
+	w.open("s2","Diff",true)
+	await loaded()
+	check(editor.text.contains("+two s2"),"read again")
+	# A hidden local file with Windows line endings follows its edits and keeps its place.
+	w.working_tree()
+	for name in ["s1","s2","s3","s4","s5"]:
+		write(name,long+name)
+	await until(func(): return w.data.codes.size() == 5,"five changed")
+	w.open("s2","File",true)
+	await loaded()
+	var place = func(): return editor.scroll_vertical == 40 and editor.get_selected_text() == "lin"
+	editor.select(41,0,41,3)
+	editor.scroll_vertical = 40
+	w.show_center(false)
+	w.show_center(true)
+	check(place.call(),"place kept with carriage returns")
+	w.show_center(false)
+	write("s2",long+"edited")
+	await until(func(): return editor.text.ends_with("edited"),"hidden file follows")
+	w.show_center(true)
+	check(place.call(),"place kept while hidden")
+	w.show_center(false)
+	write("s2",long+"clicked")
+	w.open("s2","File",true)
+	await loaded()
+	check(editor.text.ends_with("clicked") and place.call(),"a click reads again and keeps the place")
+	# The list it was opened from last decides.
+	w.open("s2","File")
+	await loaded()
+	check(w.data.beside(1) == "" and not w.data.follows(),"opened from Files")
+	w.open("s2","File",true)
+	await loaded()
+	check(w.data.beside(1) == "s3" and place.call(),"opened from Changes")
+	# The open file and the one before it are committed together. None after it is skipped.
+	git(["commit","-q","-m","Partial","--","s1","s2"])
+	await until(func(): return w.data.codes.size() == 3,"partial commit")
+	check(w.data.beside(1) == "s3" and w.data.beside(-1) == "","neighbors of a file that left")
+	w.step(1)
+	await loaded()
+	check(w.data.file == "s3" and w.data.beside(-1) == "" and w.data.beside(1) == "s4","next remaining file")
+	git(["commit","-q","-a","-m","Rest"])
+	await until(func(): return w.data.codes.is_empty(),"all committed")
+	w.step(1)
+	check(w.data.file == "s3" and w.data.beside(1) == "" and not w.worker.is_started(),"nothing left")
+	# Opening another worktree closes the file, and a failed switch does not.
+	w.read_repo("inspect",config.base)
+	await loaded()
+	check(w.data.file == "s3","failed switch keeps the file")
+	w.dialog.hide()
+	await until(func(): return w.data.trees.size() == 2,"two worktrees")
+	w.open_tree(1)
+	await loaded()
+	check(w.data.mode == "Graph" and w.data.content.is_empty(),"another worktree closes the file")
+
 func run():
 	root.size = Vector2i(1000,650)
 	config = JSON.parse_string(FileAccess.get_file_as_string(OS.get_cmdline_user_args()[0]))
 	w.snapshot = config.snapshot
 	root.add_child(w)
 	await process_frame
+	if OS.get_cmdline_user_args()[1] == "steps":
+		await steps()
+		print("PASS live repositories")
+		quit()
+		return
 	check(w.dialog.visible and w.data.files().is_empty(),"startup chooser")
 	w.read_repo("inspect",config.a)
 	await loaded()
@@ -286,12 +402,11 @@ func run():
 	w.open(config.path,"File")
 	await loaded()
 	w.panels[1].editor.scroll_vertical = 40
+	w.previous()
+	check(w.data.mode == "Graph","Back to History")
+	w.show_center(true)
+	check(w.data.mode == "File" and w.panels[1].editor.scroll_vertical == 40,"restore file position")
 	w.open(config.path,"Diff")
-	await loaded()
-	w.previous()
-	await loaded()
-	check(w.panels[1].editor.scroll_vertical == 40,"restore file position")
-	w.previous()
 	await loaded()
 	w.switch_tree()
 	w.pick(false)
@@ -310,7 +425,7 @@ func run():
 	list.item_selected.emit(0 if list.get_item_text(0) == config.b else 1)
 	await loaded()
 	check(root.title.contains(config.b) and w.data.commits.is_empty() and w.data.files()==["new.txt"],"B")
-	check(w.query.text.is_empty() and w.back.is_empty() and w.data.file.is_empty(),"reset")
+	check(w.query.text.is_empty() and w.data.mode == "Graph" and w.data.file.is_empty(),"reset")
 	var file = FileAccess.open(config.b.path_join("extra"),FileAccess.WRITE)
 	file.close()
 	w.read_repo("inspect",w.snapshot.root)

@@ -14,7 +14,7 @@ const CODE = preload("res://code.tres")
 const ROW = 24
 const TOP = 92
 var index: int
-var returns := false # Changes fills the window, so it offers a way back to the graph
+var returns := false # Changes fills the window, so it offers a way back to History
 var data
 var rows := []
 var folders := {}
@@ -84,7 +84,8 @@ func refresh():
 	elif index == 1:
 		editor.visible = data.mode != "Graph"
 		get_viewport().render_target_update_mode = SubViewport.UPDATE_ALWAYS if editor.visible else SubViewport.UPDATE_ONCE
-		if editor.visible and editor.text != data.lines:
+		# A hidden file follows its changes too, so its place can be kept.
+		if editor.text != data.lines:
 			editor.text = data.lines
 			for i in editor.get_line_count():
 				var prefix := editor.get_line(i).left(1)
@@ -106,6 +107,12 @@ func scroll(amount: float):
 	wanted = offset
 	set_process(false)
 	redraw()
+
+# Scroll only as far as needed to show a row.
+func seek(row: int):
+	var y := row*ROW
+	if row >= 0:
+		scroll(minf(0,y-offset)+maxf(0,y+ROW-offset-(size.y-TOP-12)))
 
 # Wheel steps are coarse, so ease to where they lead.
 func glide(amount: float):
@@ -142,8 +149,8 @@ func box(rect: Rect2, color: Color, radius := 7, outline := Color.TRANSPARENT):
 func sized(px: int) -> int:
 	return px if wide() else roundi(px*0.88)
 
-func label(x: float,y: float,s: String,c := INK,px := 14,width := -1,face: Font = font):
-	draw_string(face,Vector2(x,y),s,HORIZONTAL_ALIGNMENT_LEFT,width,sized(px),c)
+func label(x: float,y: float,s: String,c := INK,px := 14,width := -1,face: Font = font,align := HORIZONTAL_ALIGNMENT_LEFT):
+	draw_string(face,Vector2(x,y),s,align,width,sized(px),c)
 
 # Crowded graphs squeeze their lanes. Sharing one would join unrelated branches.
 func lane_x(lane: int) -> float:
@@ -201,6 +208,29 @@ func tab_at(p: Vector2) -> int:
 		if tab.rect.has_point(p):
 			return tab.tree
 	return -1
+
+# Previous and next sit at the right of the File header, around the position.
+func step_area(way: int) -> Rect2:
+	var width := 166.0 if wide() else 126.0
+	return Rect2(size.x-46 if way > 0 else size.x-width,52,36,TOP-52)
+
+# -1 on previous, 1 on next, 0 elsewhere. Includes the ends, where they do nothing.
+func step_at(p: Vector2) -> int:
+	if index == 1 and data.mode != "Graph" and data.content.listed:
+		for way in [-1,1]:
+			if step_area(way).has_point(p):
+				return way
+	return 0
+
+func draw_steps():
+	for way in [-1,1]:
+		var area := step_area(way)
+		label(area.position.x,73,"‹" if way < 0 else "›",CYAN if data.beside(way) != "" else Color(MUTED,0.4),18,int(area.size.x),font,HORIZONTAL_ALIGNMENT_CENTER)
+	var list: Array = data.listing()
+	var spot := list.find(data.file)+1
+	if spot:
+		var left := step_area(-1).end.x
+		label(left,73,("%d of %d" if wide() else "%d/%d") % [spot,list.size()],MUTED,13,int(step_area(1).position.x-left),font,HORIZONTAL_ALIGNMENT_CENTER)
 
 # Worktrees are blue here and on commits. The working tree row below is gold.
 func draw_tabs():
@@ -272,7 +302,7 @@ func _draw():
 		for r in range(floori(offset/ROW),mini(rows.size(),ceili((offset+size.y-TOP)/ROW))):
 			var y := TOP+r*ROW-offset
 			var value = rows[r]
-			var selected: bool = value == data.revision if index == 1 else value == data.file
+			var selected: bool = value == data.revision if index == 1 else value == data.file and (index == 0 or data.follows())
 			if selected or r == hover:
 				var gold: bool = index == 1 and data.live and value == -1
 				box(Rect2(10,y+1,size.x-24,ROW-2),Color(GOLD,0.2 if selected else 0.1) if gold else Color("164665" if selected else "103451"))
@@ -295,21 +325,24 @@ func _draw():
 			box(Rect2(size.x-13,TOP+offset/limit()*(track-thumb),6,thumb),Color("47829d"),3)
 	box(Rect2(5,5,size.x-10,TOP-5),Color("09233c"),12)
 	draw_line(Vector2(5,TOP-1),Vector2(size.x-5,TOP-1),Color("22516a"),1)
-	label(20,36,["Files","Viewer","Changes"][index],INK,18)
-	label(size.x-42,36,"[ %d ]" % (index+1),CYAN,13)
+	var reading: bool = index == 1 and editor.visible
+	label(20,36,"File" if reading else ["Files","History","Changes"][index],INK,18)
+	label(size.x-42,36,"[ %d ]" % (4 if reading else index+1),CYAN,13)
 	if index == 1:
 		if editor.visible:
 			label(20,73,"‹ Back",CYAN)
-			label(110,73,data.mode+"    /    "+data.file,CYAN,14,int(size.x-130))
+			label(110,36,("Diff" if data.mode == "Diff" else "Text")+"   /   "+data.content.label,MUTED,14,int(size.x-160))
+			var room := size.x-130
+			if data.content.listed:
+				room = step_area(-1).position.x-114
+				draw_steps()
+			label(110,73,shorten(data.file,14,room),CYAN)
 		else:
 			# Worktree tabs take the second line, so the count moves up beside the title.
 			var tabbed := not tabs().is_empty()
-			label(110,36 if tabbed else 73,"History   /   %d commits" % (data.commits.size() if data.live else rows.size()),MUTED)
+			label(110 if tabbed else 20,36 if tabbed else 73,"%d commits" % (data.commits.size() if data.live else rows.size()),MUTED)
 			if tabbed:
 				draw_tabs()
-			else:
-				label(20,73,"Graph",CYAN)
-				draw_line(Vector2(18,89),Vector2(62,89),CYAN,3)
 	elif index == 2:
 		if returns:
 			label(20,73,"‹ Back",CYAN)

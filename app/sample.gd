@@ -21,6 +21,12 @@ var paths := []
 var codes := {}
 var branch := ""
 var pinned_oid := ""
+var local := [] # the paths that differ in the working tree, whichever commit is selected
+# The open file or diff. It stays open while the graph shows, and remembers its own
+# commit and the list it came from, because the selection can move on.
+var content := {}
+var reading := false
+var wanted := {} # what the last request asked for
 
 func _init():
 	relayout()
@@ -58,6 +64,7 @@ func search_text(id: int) -> String:
 
 func attach(snapshot):
 	live = true
+	close()
 	select(-1)
 	update_repo(snapshot)
 
@@ -67,7 +74,11 @@ func update_repo(snapshot):
 	paths = snapshot.files
 	branch = snapshot.label
 	chooser = snapshot.get("chooser",false)
-	working = snapshot.working.size()
+	local = snapshot.working.map(func(pair): return pair[0])
+	working = local.size()
+	# The last list that held the open file tells what comes next once it is gone.
+	if content.get("listed",false) and content.source == "" and file in local:
+		content.files = local
 	head = commits.find_custom(func(c): return c.oid == snapshot.get("head",""))
 	relayout()
 	if pinned_oid.is_empty():
@@ -89,8 +100,10 @@ func end_id():
 var tree := 0
 var head := 0
 var revision := 0
-var file := ""
-var mode := "Graph"
+var file: String:
+	get: return content.get("file","")
+var mode: String:
+	get: return content.kind if reading else "Graph"
 var missing := ""
 var generation := 0
 var lines := ""
@@ -133,9 +146,7 @@ func switch_tree():
 	head = 0
 	revision = 0
 	missing = ""
-	file = ""
-	mode = "Graph"
-	lines = ""
+	close()
 	relayout()
 
 func select(id: int):
@@ -143,19 +154,63 @@ func select(id: int):
 	if live and id < commits.size():
 		pinned_oid = "" if id < 0 else commits[id].oid
 	revision = id
-	mode = "Graph"
-	file = ""
+	reading = false
 
-func request(path: String, tab: String) -> int:
+func close():
 	generation += 1
-	file = path
-	mode = tab
-	lines = "Loading…"
+	content = {}
+	reading = false
+	lines = ""
+
+# The selected commit, empty for the working tree. Rows shift, so never keep one.
+func selected() -> String:
+	return pinned_oid if live else str(revision)
+
+func entry(path: String, kind: String, listed := false) -> Dictionary:
+	var diff := kind == "Diff"
+	return {"file":path, "kind":kind, "source":selected() if diff else "", "label":hash_for(revision) if diff else "Working tree",
+		"listed":listed, "files":changes() if listed else [], "failed":false}
+
+func request(item: Dictionary) -> int:
+	generation += 1
+	wanted = item
 	return generation
 
-func receive(ticket: int, body: String):
+# Name and text change together, so an old diff never shows under a new name.
+func receive(ticket: int, body: String, failed := false):
 	if ticket == generation:
-		lines = body
+		content = wanted
+		content.failed = failed and content.kind == "Diff"
+		reading = true
+		lines = clean(body)
+
+# The editor drops carriage returns. Drop them first, or its text never equals this one.
+func clean(body: String) -> String:
+	return body.replace("\r","")
+
+func holds(item: Dictionary) -> bool:
+	return not content.is_empty() and not content.failed and ["file","kind","source"].all(func(k): return content[k] == item[k])
+
+# What previous and next walk: a commit's files as opened, or the working tree's as they are now.
+func listing() -> Array:
+	return local if live and content.source == "" else content.files
+
+# The closest file before or after the open one that is still listed.
+func beside(way: int) -> String:
+	if not content.get("listed",false):
+		return ""
+	var now := listing()
+	var order: Array = now if file in now else content.files
+	var i := order.find(file)+way
+	while i >= 0 and i < order.size():
+		if order[i] in now:
+			return order[i]
+		i += way
+	return ""
+
+# Changes lists the same commit that the open file was picked from.
+func follows() -> bool:
+	return content.get("listed",false) and content.source == selected()
 
 func remove_local():
 	if mode == "File":
@@ -164,17 +219,17 @@ func remove_local():
 		lines = "Missing file · " + file
 
 func sample() -> String:
-	if mode == "File" and file == missing:
-		return "Missing file · " + file
+	if wanted.kind == "File" and wanted.file == missing:
+		return "Missing file · " + missing
 	var body := PackedStringArray()
 	for i in 24:
-		if mode == "Diff":
-			body.append("@@ -%d,3 +%d,3 @@  %s   %s" % [i*3+1, i*3+1, file, hash_for(revision)])
+		if wanted.kind == "Diff":
+			body.append("@@ -%d,3 +%d,3 @@  %s   %s" % [i*3+1, i*3+1, wanted.file, wanted.label])
 			body.append("  func show_row_%d():" % i)
 			body.append("-     scroll_to(0)")
 			body.append("+     scroll_to(selected_row + %d)" % i)
 		else:
-			body.append("# %s  /  section %d" % [file, i+1])
+			body.append("# %s  /  section %d" % [wanted.file, i+1])
 			body.append("func show_row_%d():" % i)
 			body.append("    scroll_to(selected_row + %d)" % i)
 		body.append("")
