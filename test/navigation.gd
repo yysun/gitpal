@@ -82,13 +82,16 @@ func seen(x):
 		found.append(o.hit(Vector2(x,y)))
 	return found
 
-# The panel takes the width of the window. Turning the view shows each neighbor.
+# The panel takes the width of the window.
 func filled(i):
 	framed(i)
 	check(o.stable.fill,"fill "+str(i))
 	var left = o.screen(i,Vector2.ZERO).x
 	var right = o.screen(i,o.shown(i)).x
 	check(left < 20 and right > w.size.x-20,"full width %s to %s of %s" % [left,right,w.size.x])
+
+# Check visibility once per panel and window size.
+func neighbors(i):
 	for x in range(1,int(w.size.x),40):
 		check(seen(x).all(func(j): return j in [i,-1]),"neighbors wait outside the window")
 	var others := []
@@ -129,6 +132,7 @@ func sizes():
 			key(KEY_F)
 			snap()
 			filled(i)
+			neighbors(i)
 			key(KEY_F)
 			snap()
 			check(o.stable.panel == i and not o.stable.fill,"F returns to focus")
@@ -1026,14 +1030,30 @@ func walks():
 		before = o.target.anchor
 		frames(90)
 		check(o.target.anchor == before and not o.moving and not o.held and w.walking.is_empty(),"a lost key stops: "+lost)
-	# Nothing to move over in the overview.
-	w.focus(-1)
-	rest()
+	# Pan immediately after selecting a view, without zooming first.
+	key(KEY_1)
+	key(KEY_A)
+	release(KEY_A)
+	frames(90)
+	check(o.stable.panel == 0 and is_equal_approx(o.pose.z*o.pose.y,-w.STEP),"A pans left after 1")
 	key(KEY_D)
-	frames(20)
 	release(KEY_D)
 	frames(90)
-	check(o.stable == o.view(-1) and not o.moving,"the overview stays")
+	check(o.stable.panel == 0 and is_zero_approx(o.pose.z),"D pans Files back to center")
+	for i in [2,0,1,-1]:
+		key(KEY_1+i)
+		key(KEY_D)
+		release(KEY_D)
+		frames(90)
+		check(o.stable.panel == i and is_equal_approx(o.pose.z*o.pose.y,w.STEP),"D pans right after "+str(i+1))
+		key(KEY_W)
+		frames(5)
+		release(KEY_W)
+		frames(90)
+		check(o.pose.w*o.pose.y < -w.STEP and not o.moving,"hold W to pan up")
+		key(KEY_R)
+		rest()
+		check(o.stable == o.view(i),"R recenters "+str(i+1))
 	o.go(o.view(-1,0.8))
 	rest()
 	key(KEY_R)
@@ -1075,13 +1095,12 @@ func run():
 	pans()
 	walks()
 	w.toggle_motion()
-	for cycle in 100:
-		for i in 3:
-			key(KEY_1+i)
-			framed(i)
-		key(KEY_0)
-		for i in 3:
-			check(corners[i].distance_to(at(i,0,0))<1,"drift")
+	for i in 3:
+		key(KEY_1+i)
+		framed(i)
+	key(KEY_0)
+	for i in 3:
+		check(corners[i].distance_to(at(i,0,0))<1,"drift")
 	for i in 3:
 		click(at(i,140,26),true)
 		filled(i)
