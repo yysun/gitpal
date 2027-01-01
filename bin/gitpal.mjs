@@ -5,17 +5,36 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { launch } from 'godotpal'
-import { findGit, initial, supported, watcherPath } from './repo.mjs'
+import { findGit, initial, repository, supported, watcherPath } from './repo.mjs'
 import { serialized, openWindow } from './window.mjs'
 
 const local = process.send && process.argv[2] === '--local'
 // Ctrl+C also reaches the fork on a shared terminal. Let its supervisor disconnect it.
 if (local) process.on('SIGINT', () => {})
 
-try {
+async function main() {
   supported()
-  const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url)))
+  if (process.argv[2] === '--add-to-desktop') {
+    if (process.argv.length !== 3) throw Error('Usage: gitpal --add-to-desktop')
+    const { addToDesktop } = await import('./desktop.mjs')
+    console.log(addToDesktop())
+    return
+  }
+  if (process.argv[2] === '--add-to-claude') {
+    if (process.argv.length !== 3) throw Error('Usage: gitpal --add-to-claude')
+    const { addToClaude } = await import('./claude.mjs')
+    console.log(addToClaude())
+    return
+  }
   const git = findGit()
+  if (process.argv[2] === '--add-to-codex') {
+    if (process.argv.length !== 3) throw Error('Usage: gitpal --add-to-codex')
+    const { addToCodex } = await import('./codex.mjs')
+    const { root } = repository(process.cwd(), git)
+    console.log(addToCodex(root))
+    return
+  }
+  const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url)))
   const snapshot = { version, git, watcher: watcherPath(), node: process.execPath, helper: fileURLToPath(new URL('reader.mjs', import.meta.url)),
     ...initial(process.cwd(), git) }
   const base = process.platform === 'win32' ? process.env.LOCALAPPDATA : join(homedir(), 'Library', 'Caches')
@@ -45,8 +64,12 @@ try {
       console.log('Existing window focused. Close it and restart GitPal Local to enable reload.')
     }
   }
+}
+
+try {
+  await main()
 } catch (error) {
   console.error('GitPal: ' + error.message)
-  console.error('Check permissions, free space and file locks before retrying.')
+  if (error.code) console.error('Check permissions, free space and file locks before retrying.')
   process.exitCode = 1
 }

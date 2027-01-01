@@ -800,12 +800,55 @@ func previews():
 	await loaded()
 	check(panel.preview.visible and panel.preview.get_parsed_text() == "Changed\n\nshot","historical preview uses commit")
 
+func menu_item(title):
+	for item in w.options.get_children():
+		if item is Button and item.text == title:
+			return item
+	check(false,"Missing menu item: "+title)
+
+func shortcuts():
+	w.menu()
+	menu_item("Add GitPal to…").pressed.emit()
+	check(menu_item("Codex toolbar (current project)").disabled,"chooser needs a project")
+	check(not menu_item("Desktop").disabled,"desktop available without a project")
+	var home := OS.get_environment("CLAUDE_CONFIG_DIR").replace("\\","/")
+	check(home == config.base.replace("\\","/").path_join("claude"),"temporary Claude config")
+	menu_item("Claude Code").pressed.emit()
+	await loaded()
+	check(w.options.get_child(-2).text.contains("Installed /gitpal"),"Claude success")
+	w.read_repo("inspect",config.a)
+	await loaded()
+	w.read_repo("inspect",config.b)
+	await loaded()
+	for expected in ["Added Run","already configured"]:
+		w.menu()
+		menu_item("Add GitPal to…").pressed.emit()
+		var codex = menu_item("Codex toolbar (current project)")
+		check(not codex.disabled,"Codex enabled")
+		codex.pressed.emit()
+		await loaded()
+		check(w.options.get_child(-2).text.contains(expected),"Codex result: "+expected)
+	var file := ".codex/environments/environment.toml"
+	check(FileAccess.file_exists(config.b.path_join(file)) and not FileAccess.file_exists(config.a.path_join(file)),"Codex uses current repository")
+	var custom = FileAccess.open(config.b.path_join(file),FileAccess.WRITE)
+	custom.store_string("[[actions]]\nname = 'GitPal'\ncommand = 'custom'\n")
+	custom.close()
+	w.install_menu()
+	menu_item("Codex toolbar (current project)").pressed.emit()
+	await loaded()
+	check(w.options.get_child(-2).text.contains("different command"),"show install conflict")
+
 func run():
 	root.size = Vector2i(1000,650)
 	config = JSON.parse_string(FileAccess.get_file_as_string(OS.get_cmdline_user_args()[0]))
 	w.snapshot = config.snapshot
 	root.add_child(w)
 	await process_frame
+	if OS.get_cmdline_user_args()[1] == "shortcuts":
+		await shortcuts()
+		print("PASS live repositories")
+		quit()
+		return
 	if OS.get_cmdline_user_args()[1] == "remote":
 		await remote_actions()
 		print("PASS live repositories")

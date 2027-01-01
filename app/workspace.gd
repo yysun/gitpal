@@ -399,6 +399,8 @@ func menu():
 			button(options,"Last auto-fetch failed…",source.explain.bind(fetch_error,"Auto-fetch failed"))
 		button(options,"Refresh repository",read_repo.bind("inspect",snapshot.root))
 		button(options,"Show working tree changes",working_tree)
+	if data.live:
+		button(options,"Add GitPal to…",install_menu)
 	button(options,"Theme…",theme_menu)
 	button(options,"File viewer font…",viewer_font)
 	button(options,"Reduced motion   /   "+("On" if orbit.reduced else "Off"),toggle_motion)
@@ -413,6 +415,20 @@ func menu():
 					face.set_content_margin(SIDE_TOP,1)
 					face.set_content_margin(SIDE_BOTTOM,1)
 					item.add_theme_stylebox_override(state,face)
+	center_dialog()
+
+func install_menu():
+	prompt()
+	var heading := Label.new()
+	heading.text = "Add GitPal to…"
+	heading.add_theme_font_size_override("font_size",Tokens.FONT_HEADING)
+	options.add_child(heading)
+	button(options,"Desktop",read_repo.bind("add-desktop",snapshot.root))
+	var codex := button(options,"Codex toolbar (current project)",read_repo.bind("add-codex",snapshot.root))
+	codex.disabled = snapshot.get("chooser",false)
+	codex.tooltip_text = "Open a repository first" if codex.disabled else snapshot.root
+	button(options,"Claude Code",read_repo.bind("add-claude",snapshot.root))
+	button(options,"Back",menu)
 	center_dialog()
 
 func theme_menu():
@@ -912,7 +928,7 @@ func read_repo(action,root_path,revision = -1,path = ""):
 		cancel_pointer()
 		slow = Time.get_ticks_msec()+300
 	else:
-		notice()
+		notice("Installing…" if action.begins_with("add-") else "Reading…")
 	pending = {"action":action,"git":snapshot.git,"root":root_path,"path":path,"id":revision,"ticket":data.generation}
 	if action in ["file","diff"]:
 		pending.oid = data.wanted.source
@@ -921,11 +937,11 @@ func read_repo(action,root_path,revision = -1,path = ""):
 	if worker.start(execute.bind(snapshot.node,snapshot.helper,pending.duplicate())) != OK:
 		complete({"error":"Could not start reader"})
 
-func notice():
+func notice(caption := "Reading…"):
 	slow = 0
 	prompt()
 	noticed = true
-	button(options,"Reading…",func(): pass)
+	button(options,caption,func(): pass)
 	center_dialog()
 
 var browser := {}
@@ -977,6 +993,12 @@ func complete(result):
 	# Commit can have opened a dialog of its own meanwhile.
 	if noticed:
 		dialog.hide()
+	if pending.action.begins_with("add-"):
+		if result.has("error"):
+			source.explain(result.error,"Could not add GitPal")
+		else:
+			source.explain(result.message,"GitPal shortcuts")
+		return
 	if result.has("error") and pending.action not in ["file","diff"]:
 		prompt()
 		var message := Label.new()

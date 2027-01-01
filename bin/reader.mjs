@@ -1,6 +1,6 @@
 // One short-lived request per process. Watch notifications stay in the native helper.
 import { readFileSync } from 'node:fs'
-import { inspect, detail, discover, write } from './repo.mjs'
+import { inspect, detail, discover, repository, write } from './repo.mjs'
 import { preview } from './preview.mjs'
 
 const explain = error => error.code === 'ENOENT' ? 'Missing file or folder' : error.message.slice(0, 320)
@@ -22,7 +22,18 @@ try {
   const [source, file] = process.argv.slice(2)
   const request = JSON.parse(source === '--file' ? readFileSync(file, 'utf8') : Buffer.from(source, 'base64').toString())
 
-  if (request.action === 'scan') respond(discover(request.root))
+  if (request.action === 'add-desktop') {
+    const { addToDesktop } = await import('./desktop.mjs')
+    respond({ message: addToDesktop() })
+  } else if (request.action === 'add-claude') {
+    const { addToClaude } = await import('./claude.mjs')
+    respond({ message: addToClaude() })
+  } else if (request.action === 'add-codex') {
+    const { addToCodex } = await import('./codex.mjs')
+    const { root } = repository(request.root, request.git)
+    if (root !== request.root) throw Error('Repository changed. Reopen it before adding GitPal.')
+    respond({ message: addToCodex(root) })
+  } else if (request.action === 'scan') respond(discover(request.root))
   else if (['stage', 'unstage', 'commit', 'switch', 'fetch', 'pull', 'push', 'remove'].includes(request.action)) {
     let result
     try { result = write(request, request.git) }

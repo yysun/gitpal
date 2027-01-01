@@ -4,6 +4,7 @@ config_version=5
 
 [application]
 config/name="GitPal"
+config/icon="res://gitpal.png"
 run/main_scene="res://main.tscn"
 run/low_processor_mode=true
 

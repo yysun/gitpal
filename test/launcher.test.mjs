@@ -5,6 +5,9 @@ import { execFileSync } from 'node:child_process'
 import { mkdtempSync, mkdirSync, rmSync, readFileSync, writeFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, delimiter } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { parse } from 'smol-toml'
+import { addToCodex } from '../bin/codex.mjs'
 import { setTimeout as wait } from 'node:timers/promises'
 import { findGit, inspect, supported } from '../bin/repo.mjs'
 import { serialized, openWindow, acknowledge } from '../bin/window.mjs'
@@ -14,6 +17,75 @@ function temp(t) {
   t.after(() => rmSync(path, { recursive: true, force: true, maxRetries: 4 }))
   return path
 }
+
+test('Claude setup installs a manual personal skill outside Git and protects custom commands', {
+  skip: !['win32', 'darwin'].includes(process.platform)
+}, t => {
+  const cwd = temp(t)
+  const config = join(cwd, 'Claude config')
+  const cli = fileURLToPath(new URL('../bin/gitpal.mjs', import.meta.url))
+  const run = (...args) => execFileSync(process.execPath, [cli, '--add-to-claude', ...args], {
+    cwd, env: { ...process.env, CLAUDE_CONFIG_DIR: config }, windowsHide: true,
+    encoding: 'utf8', timeout: 10000, stdio: 'pipe'
+  })
+  assert.throws(() => run('extra'), /Usage/)
+  assert.equal(existsSync(config), false)
+  assert.match(run(), /Installed/)
+  const file = join(config, 'skills', 'gitpal', 'SKILL.md')
+  const first = readFileSync(file, 'utf8')
+  assert.match(first, /^---\nname: gitpal\n/)
+  assert.match(first, /^disable-model-invocation: true$/m)
+  assert.match(first, /^npx --yes "github:yysun\/gitpal"$/m)
+  assert.match(run(), /already installed/)
+  assert.equal(readFileSync(file, 'utf8'), first)
+  writeFileSync(file, 'custom skill')
+  assert.throws(() => run(), /different .* skill/)
+  assert.equal(readFileSync(file, 'utf8'), 'custom skill')
+  mkdirSync(join(config, 'commands'))
+  const legacy = join(config, 'commands', 'gitpal.md')
+  writeFileSync(legacy, 'custom command')
+  assert.throws(() => run(), /command already exists/)
+  assert.equal(readFileSync(legacy, 'utf8'), 'custom command')
+})
+
+test('Codex setup from a subdirectory adds one action without launching the viewer', {
+  skip: !['win32', 'darwin'].includes(process.platform)
+}, t => {
+  const root = temp(t)
+  const cwd = join(root, 'nested')
+  mkdirSync(cwd)
+  execFileSync(findGit(), ['init', '-q'], { cwd: root, windowsHide: true })
+  const cli = fileURLToPath(new URL('../bin/gitpal.mjs', import.meta.url))
+  const run = () => execFileSync(process.execPath, [cli, '--add-to-codex'], {
+    cwd, windowsHide: true, encoding: 'utf8', timeout: 10000
+  })
+  assert.match(run(), /Added/)
+  const file = join(root, '.codex', 'environments', 'environment.toml')
+  const first = readFileSync(file, 'utf8')
+  const { actions } = parse(first)
+  assert.equal(actions.length, 1)
+  assert.deepEqual({ ...actions[0] }, { name: 'GitPal', icon: 'run', command: 'npx --yes "github:yysun/gitpal"' })
+  assert.match(run(), /already configured/)
+  assert.equal(readFileSync(file, 'utf8'), first)
+})
+
+test('Codex setup preserves existing content and refuses conflicts or invalid TOML', t => {
+  const root = temp(t)
+  const dir = join(root, '.codex', 'environments')
+  mkdirSync(dir, { recursive: true })
+  const file = join(dir, 'environment.toml')
+  const original = '# custom\r\n[setup]\r\nscript = "npm ci"\r\n[[actions]]\r\nname = "Test"\r\ncommand = "npm test"'
+  writeFileSync(file, original)
+  addToCodex(root)
+  const updated = readFileSync(file, 'utf8')
+  assert.ok(updated.startsWith(original + '\r\n'))
+  assert.deepEqual(parse(updated).actions.map(a => a.name), ['Test', 'GitPal'])
+  for (const input of [original.replace('Test', 'GitPal'), '[broken', 'actions = []']) {
+    writeFileSync(file, input)
+    assert.throws(() => addToCodex(root))
+    assert.equal(readFileSync(file, 'utf8'), input)
+  }
+})
 
 test('preflight rejects unsupported hosts, missing Git and nonrepositories', t => {
   supported('win32', 'x64')

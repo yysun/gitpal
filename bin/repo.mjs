@@ -28,7 +28,7 @@ export function findGit(paths = process.env.PATH ?? '', cwd = process.cwd()) {
   throw Error('Install Git and add it to PATH, then retry.')
 }
 
-function repository(cwd, git) {
+export function repository(cwd, git) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^GIT_/i.test(key)))
   env.LC_ALL = 'C'
   env.GIT_OPTIONAL_LOCKS = '0'

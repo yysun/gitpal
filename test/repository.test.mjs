@@ -332,7 +332,10 @@ if (process.env.GITPAL_TEST_ENGINE) test('Godot live repositories', { concurrenc
     const { base, root, other, path, git } = fixture(t)
     if (part === 'previews') {
       mkdirSync(join(root, 'docs'))
-      for (const file of ['README.md', 'docs/gitpal.png']) writeFileSync(join(root, file), readFileSync(new URL('../' + file, import.meta.url)))
+      // Leave room to scroll past the screenshot even when the quick start is short.
+      const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8')
+      writeFileSync(join(root, 'README.md'), readme + '\n\nMore text for scrolling.'.repeat(30))
+      writeFileSync(join(root, 'docs/gitpal.png'), readFileSync(new URL('../docs/gitpal.png', import.meta.url)))
     }
     const config = join(base, 'launch.json')
     const snapshot = { ...initial(base, git), git, watcher: watcherPath(), version: 'test', node: process.execPath,
@@ -340,8 +343,9 @@ if (process.env.GITPAL_TEST_ENGINE) test('Godot live repositories', { concurrenc
     writeFileSync(config, JSON.stringify({ snapshot, a: root, b: other, base, path }))
     const { stdout } = await promisify(execFile)(process.env.GITPAL_TEST_ENGINE,
       ['--headless', '--log-file', join(base, 'godot.log'), '--path', 'app', '--script', '../test/live.gd', '--', config, part],
-      { encoding: 'utf8', timeout: 60000, windowsHide: true })
+      { encoding: 'utf8', timeout: 60000, windowsHide: true,
+        env: { ...process.env, CLAUDE_CONFIG_DIR: join(base, 'claude') } })
     assert.match(stdout, /PASS live repositories/)
   })
-  await Promise.all(['refresh', 'steps', 'previews', 'fetch', 'remote'].map(live))
+  await Promise.all(['refresh', 'steps', 'previews', 'fetch', 'remote', 'shortcuts'].map(live))
 })

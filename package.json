@@ -21,7 +21,8 @@
   "dependencies": {
     "godotpal": "github:yysun/godotpal#1.0.3",
     "image-size": "^2.4.0",
-    "markdown-it": "^15.3.0"
+    "markdown-it": "^15.3.0",
+    "smol-toml": "^1.9.1"
   },
   "license": "MIT"
 }
