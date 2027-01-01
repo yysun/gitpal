@@ -33,6 +33,7 @@ function repository(cwd, git) {
   env.GIT_OPTIONAL_LOCKS = '0'
   env.GIT_NO_LAZY_FETCH = '1'
   const options = ['--no-pager', '--literal-pathspecs', '-C', resolve(cwd), '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=' + dirname(git),
+    '-c', 'diff.autoRefreshIndex=false',
     '-c', 'color.ui=false', '-c', 'core.quotePath=false']
   function run(...args) {
     return execFileSync(git, [...options, ...args], {
@@ -239,15 +240,13 @@ function change(run, git, root, input, args, timeout = 5 * 60000) {
   // A file, because a pipe stays open for as long as anything a hook left running.
   const dir = mkdtempSync(join(tmpdir(), 'gitpal-'))
   try {
-    for (let attempt = 0; ; attempt++) {
-      const output = openSync(join(dir, 'output'), 'w')
-      const result = spawnSync(git, args, { cwd: root, env, input, windowsHide: true, stdio: ['pipe', output, output], timeout })
-      closeSync(output)
-      const text = readFileSync(join(dir, 'output'), 'utf8').trim().slice(-4000)
-      // Agents lock the index briefly. Git takes the lock before it runs any hook.
-      if (result.status === 0 || attempt === 5 || !/index\.lock'/.test(text)) return { ...result, text }
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200)
-    }
+    // Agents lock the index briefly. Wait first, because running Git again would repeat hooks.
+    const lock = run('rev-parse', '--path-format=absolute', '--git-path', 'index.lock')
+    for (let i = 0; i < 20 && existsSync(lock); i++) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50)
+    const output = openSync(join(dir, 'output'), 'w')
+    const result = spawnSync(git, args, { cwd: root, env, input, windowsHide: true, stdio: ['pipe', output, output], timeout })
+    closeSync(output)
+    return { ...result, text: readFileSync(join(dir, 'output'), 'utf8').trim().slice(-4000) }
   } finally {
     // Windows cannot delete a file that a hook's leftover process holds. Git's result matters more.
     try { rmSync(dir, { recursive: true, force: true }) } catch {}
@@ -321,20 +320,21 @@ const FROM_INPUT = ['--pathspec-from-file=-', '--pathspec-file-nul']
 
 function stage(root, run, act, paths, anyway) {
   // Git stages a nested repository as a bare link, which the status then hides.
-  const plain = paths.filter(path => !path.endsWith('/') && !existsSync(join(root, path, '.git')))
+  const kind = path => lstatSync(join(root, path), { throwIfNoEntry: false })
+  const plain = paths.filter(path => !path.endsWith('/') && !(kind(path)?.isDirectory() && existsSync(join(root, path, '.git'))))
   if (paths.length && !plain.length) throw Error(paths[0] + ' is a repository of its own. Add it from a terminal if you want a submodule.')
   const entries = run('ls-files', '-z', '--stage').split('\0').filter(Boolean)
   const name = line => line.slice(line.indexOf('\t') + 1)
   const tracked = new Set(entries.map(name))
   if (!anyway) {
     const unmerged = new Set(entries.filter(line => /^\d+ \S+ [123]\t/.test(line)).map(name))
-    const marked = plain.filter(path => unmerged.has(path) && lstatSync(join(root, path), { throwIfNoEntry: false })?.isFile() &&
+    const marked = plain.filter(path => unmerged.has(path) && kind(path)?.isFile() &&
       /^(<{7}|>{7}) /m.test(readFileSync(join(root, path), 'utf8')))
     if (marked.length) return { question: 'Are you sure you want to stage ' + (marked.length > 1 ? marked.length + ' files' : marked[0]) + ' with merge conflicts?' }
   }
   // Staging a file by name would otherwise take in a folder that replaced it, even ignored files.
   const known = plain.filter(path => tracked.has(path))
-  const fresh = plain.filter(path => !tracked.has(path) && lstatSync(join(root, path), { throwIfNoEntry: false }))
+  const fresh = plain.filter(path => !tracked.has(path) && kind(path))
   if (known.length) outcome(act(known.join('\0'), ['--literal-pathspecs', 'add', '--update', ...FROM_INPUT]))
   if (fresh.length) outcome(act(fresh.join('\0'), ['--literal-pathspecs', 'add', ...FROM_INPUT]))
   return {}

@@ -27,7 +27,7 @@ var root_path := ""
 var drafts := {} # unsent messages by repository
 var given := {} # the last message Git prepared, by repository
 var found := {"conflicts":[], "staged":[], "unstaged":[]}
-var codes := {}
+var letters := {"conflicts":{}, "staged":{}, "unstaged":{}} # status by group and path
 var folded := {}
 var selected := [] # [group, path]
 var filling := false
@@ -58,6 +58,13 @@ func _ready():
 	submit.text = "✓  Commit"
 	submit.focus_mode = FOCUS_NONE
 	submit.pressed.connect(commit)
+	var fills := {"normal":"1b5c7d", "hover":"24759e", "pressed":"164665"}
+	for state in fills:
+		var face := field()
+		face.bg_color = Color(fills[state])
+		face.set_content_margin(SIDE_LEFT,14)
+		face.set_content_margin(SIDE_RIGHT,14)
+		submit.add_theme_stylebox_override(state,face)
 	row.add_child(submit)
 	target.size_flags_horizontal = SIZE_EXPAND_FILL
 	target.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -111,10 +118,13 @@ func fit(window: Vector2):
 	position = Vector2(16,62)
 	size = window-Vector2(32,72)
 	side.custom_minimum_size.x = clampf(size.x*0.34,210,460)
+	# A narrow list needs its width for names. The tooltip has the folder.
+	list.set_column_expand(1,side.custom_minimum_size.x > 300)
 
 func open():
 	if not w.data.live or w.data.chooser:
 		return
+	w.cancel_pointer()
 	show()
 	update()
 	read()
@@ -123,28 +133,25 @@ func open():
 
 # Sort status codes (index, then worktree) into groups. Partly staged files are in two.
 func sort():
-	found = {"conflicts":[], "staged":[], "unstaged":[]}
-	codes = {}
+	letters = {"conflicts":{}, "staged":{}, "unstaged":{}}
 	for pair in w.snapshot.working:
 		var code: String = pair[1]
 		# Git lists a nested repository as a folder and would stage it as a bare link.
 		if pair[0].ends_with("/"):
 			continue
-		codes[pair[0]] = code
 		if "U" in code or code in ["AA","DD"]:
-			found.conflicts.append(pair[0])
+			letters.conflicts[pair[0]] = "!"
 			continue
+		# A file staged as deleted and then created again has two entries, D. and ??.
 		if code[0] not in ".?":
-			found.staged.append(pair[0])
+			letters.staged[pair[0]] = code[0]
 		if code[1] != ".":
-			found.unstaged.append(pair[0])
+			letters.unstaged[pair[0]] = "U" if code == "??" else code[1]
 	# Git lists untracked files last. VS Code sorts all of them by path.
-	for group in found:
+	found = {}
+	for group in letters:
+		found[group] = letters[group].keys()
 		found[group].sort()
-
-func letter(group: String, path: String) -> String:
-	var code: String = codes[path]
-	return "!" if group == "conflicts" else "U" if code == "??" else code[0 if group == "staged" else 1]
 
 # Follow the snapshot. Nothing here may disturb what is being typed.
 func update():
@@ -161,9 +168,9 @@ func update():
 		given[root_path] = prepared
 		if message.text.strip_edges().is_empty() or message.text == before:
 			message.text = prepared
-	var old := [found,codes]
+	var old := letters
 	sort()
-	if old != [found,codes] or list.get_root() == null:
+	if old != letters or list.get_root() == null:
 		fill()
 	var branch := branch_name()
 	target.text = "to "+branch
@@ -171,6 +178,9 @@ func update():
 	var enter := "⌘Enter" if OS.get_name() == "macOS" else "Ctrl+Enter"
 	message.placeholder_text = 'Message (%s to commit on "%s")' % [enter,branch]
 	describe()
+	# Staging a new file turns its text into a diff.
+	if visible and wanted() != asked:
+		read()
 
 func branch_name() -> String:
 	return w.snapshot.label.left(w.snapshot.label.rfind(" · ")) if " · " in w.snapshot.label else w.snapshot.label
@@ -196,10 +206,11 @@ func fill():
 		sign_cell(heading,group,"All ")
 		for path in found[group]:
 			var item := list.create_item(heading)
-			var code := letter(group,path)
+			var code: String = letters[group][path]
 			item.set_metadata(0,[group,path])
 			item.set_text(0,path.get_file())
 			item.set_tooltip_text(0,path)
+			item.set_custom_color(0,INK)
 			item.set_text(1,path.get_base_dir())
 			item.set_tooltip_text(1,path)
 			item.set_custom_color(1,MUTED)
@@ -219,6 +230,7 @@ func sign_cell(item: TreeItem, group: String, all: String):
 	item.set_text(SIGN,"−" if group == "staged" else "+")
 	item.set_text_alignment(SIGN,HORIZONTAL_ALIGNMENT_CENTER)
 	item.set_custom_color(SIGN,CYAN)
+	item.set_custom_font_size(SIGN,17)
 	item.set_tooltip_text(SIGN,("Unstage " if group == "staged" else "Stage ")+all+"Changes")
 
 # --- The diff of the selected row
@@ -248,7 +260,7 @@ func describe():
 func wanted() -> Dictionary:
 	if selected.is_empty():
 		return {}
-	var half: String = "staged" if selected[0] == "staged" else "file" if codes.get(selected[1]) == "??" else "unstaged"
+	var half: String = "staged" if selected[0] == "staged" else "file" if letters.unstaged.get(selected[1]) == "U" else "unstaged"
 	return {"path":selected[1], "side":half, "root":w.snapshot.root}
 
 func read():
@@ -260,6 +272,7 @@ func read():
 
 func follow(request: Dictionary, text: String):
 	if request == wanted():
+		asked = request
 		show_patch(text)
 
 func show_patch(text: String):
@@ -299,7 +312,8 @@ func poll():
 			show_patch(result.get("text",result.get("error","")))
 		else:
 			read()
-	if writer.is_started() and not writer.is_alive():
+	# The Viewer may be reading behind its own dialog. Let it finish first.
+	if writer.is_started() and not writer.is_alive() and not w.worker.is_started():
 		written(writer.wait_to_finish())
 
 func finish():
@@ -313,7 +327,7 @@ func toggle(value: Array):
 	next()
 
 func staged() -> Array:
-	return found.staged.map(func(path): return [path,codes[path][0]])
+	return found.staged.map(func(path): return [path,letters.staged[path]])
 
 func commit():
 	if blocked:

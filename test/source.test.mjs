@@ -4,7 +4,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { setTimeout as wait } from 'node:timers/promises'
-import { realpathSync, mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync, existsSync, unlinkSync } from 'node:fs'
+import { realpathSync, mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync, existsSync, unlinkSync, utimesSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { inspect, detail, findGit, initial, watcherPath, write } from '../bin/repo.mjs'
@@ -84,6 +84,9 @@ test('deletions, ignored folders and files that became folders', t => {
   put('b.txt/new', 'x')
   act('stage', 'b.txt', 'build/kept')
   assert.deepEqual(status(), ['?? b.txt/new', 'D. b.txt', 'M. build/kept'])
+  symlinkSync(root, join(root, 'link'), 'junction')
+  act('stage', 'link')
+  assert.ok(status().includes('A. link'), 'a link to a repository is only a link')
 })
 
 test('nested repositories are never staged', t => {
@@ -122,6 +125,8 @@ test('reading runs no filter or hook and keeps the index, staging applies the fi
   run('config', 'filter.mark.clean', "sh -c 'touch ran; sed s/body/pointer/'")
   put('a.big', 'body\n')
   for (const name of ['pre-commit', 'post-index-change', 'reference-transaction']) hook(name, 'touch ran')
+  // An untouched file with a new date tempts Git to refresh the index.
+  utimesSync(join(root, 'b.txt'), new Date(), new Date(Date.now() - 60000))
   const before = readFileSync(join(root, '.git', 'index'))
   inspect(root, git)
   detail({ root, action: 'diff', path: 'b.txt', side: 'unstaged' }, git)
@@ -134,7 +139,7 @@ test('reading runs no filter or hook and keeps the index, staging applies the fi
 })
 
 test('hooks decide as in a terminal', t => {
-  const { run, put, act, hook, commitNow } = fixture(t)
+  const { root, run, put, act, hook, commitNow } = fixture(t)
   const head = run('rev-parse', 'HEAD')
   put('bad.js', 'x')
   act('stage', 'bad.js')
@@ -144,6 +149,9 @@ test('hooks decide as in a terminal', t => {
   t.after(() => { delete process.env.npm_config_probe })
   assert.throws(() => commitNow('Bad'), /refused bad\.js/)
   assert.equal(run('rev-parse', 'HEAD'), head)
+  hook('pre-commit', 'echo run >> .git/runs; echo "Unable to create .git/index.lock\': File exists"; exit 1'.replace("\\'", "'"))
+  assert.throws(() => commitNow('Bad'), /File exists/)
+  assert.equal(readFileSync(join(root, '.git', 'runs'), 'utf8'), 'run\n', 'a hook runs once')
   hook('pre-commit', 'exit 0')
   assert.deepEqual(commitNow('Good'), {})
   assert.equal(run('log', '-1', '--format=%s %an'), 'Good Tester')

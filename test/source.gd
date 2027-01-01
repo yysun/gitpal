@@ -237,6 +237,33 @@ func stage():
 	await idle()
 	check(groups() == [[],["b.txt","gone.txt"],["a 1.txt","a [1].txt"]],"queued presses")
 	check(s.message.text == "Keep f0" and w.orbit.target.panel == -1,"typed letters are no shortcuts")
+	# A new file shows its text, and once staged no stale text.
+	click(cell("unstaged","a 1.txt",0))
+	await until(func(): return s.patch.text == "x","text")
+	sign_of("unstaged","a 1.txt")
+	await idle()
+	await until(func(): return s.patch.text == "No unstaged changes","stale text")
+	# Staged as deleted, then created again: both halves are listed and the commit goes through.
+	put("gone.txt","again")
+	await until(func(): return "gone.txt" in s.found.unstaged,"created again")
+	check(item("staged","gone.txt").get_text(3) == "D" and item("unstaged","gone.txt").get_text(3) == "U","two entries")
+	click(cell("staged","gone.txt",0))
+	await until(func(): return s.patch.text.contains("deleted file"),"staged half")
+	click(cell("unstaged","gone.txt",0))
+	await until(func(): return s.patch.text == "again","new half")
+	key(KEY_ENTER,true)
+	await idle()
+	check(subject() == "Keep f0" and git(["show","--name-status","--format=","--","gone.txt"]) == "D\tgone.txt","commit "+said())
+	# Opening the view in the middle of a drag must not stop refreshes.
+	key(KEY_ESCAPE)
+	key(KEY_0)
+	w.orbit.finish()
+	mouse(Vector2(600,780),true)
+	check(not w.gesture.is_empty(),"dragging")
+	await show_view()
+	mouse(Vector2(600,780),false)
+	put("later","x")
+	await until(func(): return "later" in s.found.unstaged,"refresh after a drag")
 
 func commit():
 	put("b.txt","2\n")
@@ -438,6 +465,17 @@ func slow():
 	w.read_repo("inspect",config.b)
 	await idle()
 	check("Git could not stage" in said() and w.snapshot.root == config.a,"failure cancels the switch "+said())
+	await choose("Close")
+	# A failure that arrives while the Viewer reads is still explained.
+	sign_of("unstaged","d.slow")
+	key(KEY_ESCAPE)
+	key(KEY_1)
+	w.pending = {"action":"file"}
+	w.worker.start(func():
+		OS.delay_msec(2500)
+		return {"text":"read"})
+	await idle()
+	check("Git could not stage" in said(),"explanation survives the read")
 
 func many():
 	for i in 20000:
