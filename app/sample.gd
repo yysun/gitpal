@@ -167,8 +167,9 @@ func selected() -> String:
 	return pinned_oid if live else str(revision)
 
 func entry(path: String, kind: String, listed := false) -> Dictionary:
-	var diff := kind == "Diff"
-	return {"file":path, "kind":kind, "source":selected() if diff else "", "label":hash_for(revision) if diff else "Working tree",
+	# From Files it is the local file. From Changes it belongs to the commit listed there.
+	var pinned := listed or kind == "Diff"
+	return {"file":path, "kind":kind, "source":selected() if pinned else "", "label":hash_for(revision) if pinned else "Working tree",
 		"listed":listed, "files":changes() if listed else [], "failed":false}
 
 func request(item: Dictionary) -> int:
@@ -180,7 +181,7 @@ func request(item: Dictionary) -> int:
 func receive(ticket: int, body: String, failed := false):
 	if ticket == generation:
 		content = wanted
-		content.failed = failed and content.kind == "Diff"
+		content.failed = failed and content.source != ""
 		reading = true
 		lines = clean(body)
 
@@ -210,6 +211,10 @@ func beside(way: int) -> String:
 		if way > 0:
 			i += 1
 	return now[i] if i >= 0 and i < now.size() else ""
+
+# The same file as full text or as a diff. An unchanged local file has no diff.
+func has_other() -> bool:
+	return content.kind == "Diff" or content.source != "" or file in local
 
 # Changes lists the same commit that the open file was picked from.
 func follows() -> bool:

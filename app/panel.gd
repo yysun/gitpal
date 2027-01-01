@@ -24,6 +24,7 @@ var wanted := 0.0
 var hover := -1
 var over := -1 # the worktree tab under the pointer
 var editor := TextEdit.new()
+var colors := CodeHighlighter.new() # for diffs
 var font := ThemeDB.fallback_font
 
 func _ready():
@@ -33,7 +34,6 @@ func _ready():
 		add_child(editor)
 		editor.position = Vector2(12,TOP)
 		editor.editable = false
-		var colors := CodeHighlighter.new()
 		# These default to black, which hides them on the dark background.
 		colors.number_color = INK
 		colors.symbol_color = INK
@@ -42,7 +42,6 @@ func _ready():
 		colors.add_color_region("@@", "", CYAN)
 		colors.add_color_region("+", "", GREEN)
 		colors.add_color_region("-", "", Color("ff938e"))
-		editor.syntax_highlighter = colors
 		editor.context_menu_enabled = false
 		editor.add_theme_color_override("font_readonly_color", INK)
 		editor.add_theme_color_override("background_color",Color("061629"))
@@ -93,7 +92,10 @@ func refresh():
 		# A hidden file follows its changes too, so its place can be kept.
 		if editor.text != data.lines:
 			editor.text = data.lines
-			for i in editor.get_line_count():
+			# Only a diff gives a leading plus or minus a meaning.
+			var diff: bool = data.content.get("kind") == "Diff"
+			editor.syntax_highlighter = colors if diff else null
+			for i in editor.get_line_count() if diff else 0:
 				var prefix := editor.get_line(i).left(1)
 				var tint := {"+":"123838", "-":"392331", "@":"0c304c"}
 				if tint.has(prefix):
@@ -214,6 +216,25 @@ func tab_at(p: Vector2) -> int:
 		if tab.rect.has_point(p):
 			return tab.tree
 	return -1
+
+func kind_area(kind: String) -> Rect2:
+	return Rect2(110 if kind == "Text" else 158,14,46,32)
+
+# Text or Diff under the pointer, or nothing.
+func kind_at(p: Vector2) -> String:
+	if index == 1 and data.mode != "Graph":
+		for kind in ["Text","Diff"]:
+			if kind_area(kind).has_point(p):
+				return kind
+	return ""
+
+func draw_kinds():
+	for kind in ["Text","Diff"]:
+		var area := kind_area(kind)
+		var current: bool = (kind == "Diff") == (data.mode == "Diff")
+		if current:
+			box(area.grow_individual(0,-4,0,-4),Color("1b5c7d"),6)
+		label(area.position.x,36,kind,INK if current else CYAN if data.has_other() else Color(MUTED,0.4),14,int(area.size.x),font,HORIZONTAL_ALIGNMENT_CENTER)
 
 # Previous and next sit at the right of the File header, around the position.
 func step_area(way: int) -> Rect2:
@@ -337,7 +358,8 @@ func _draw():
 	if index == 1:
 		if editor.visible:
 			label(20,73,"‹ Back",CYAN)
-			label(110,36,("Diff" if data.mode == "Diff" else "Text")+"   /   "+data.content.label,MUTED,14,int(size.x-160))
+			draw_kinds()
+			label(216,36,shorten(data.content.label,13,size.x-264),MUTED,13)
 			var room := size.x-130
 			if data.content.listed:
 				room = step_area(-1).position.x-114

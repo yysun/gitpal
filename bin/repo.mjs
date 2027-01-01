@@ -164,29 +164,62 @@ function watchRoots(root, run) {
 }
 
 const limit = 512 * 1024
+const tooLarge = 'File exceeds 512 KiB preview limit'
 
-function localText(root, path) {
+// Local text, or a note about why there is none.
+function local(root, path) {
   if (realpathSync.native(root) !== root) throw Error('Repository location changed. Reopen the repository.')
   let file = root
   for (const part of path.split('/')) {
     if (!part || part === '.' || part === '..' || /^\.git$/i.test(part) ||
         (process.platform === 'win32' && /[\\:]/.test(part))) throw Error('Invalid file path')
     file = join(file, part)
-    if (lstatSync(file).isSymbolicLink()) return 'Symbolic link · preview disabled'
+    if (lstatSync(file).isSymbolicLink()) return { note: 'Symbolic link · preview disabled' }
   }
   const stat = lstatSync(file)
-  if (!stat.isFile()) return 'Not a regular file'
-  if (stat.size > limit) return 'File exceeds 512 KiB preview limit'
+  if (!stat.isFile()) return { note: 'Not a regular file' }
+  if (stat.size > limit) return { note: tooLarge }
   const bytes = readFileSync(file)
-  return bytes.includes(0) ? 'Binary file' : bytes.toString('utf8')
+  return bytes.includes(0) ? { note: 'Binary file' } : { text: bytes.toString('utf8') }
 }
 
+const quiet = ['--no-ext-diff', '--no-textconv', '--no-renames', '--ignore-submodules=all']
+
+// Staged and unstaged edits together, against HEAD. A file that HEAD lacks is all additions.
+function localDiff(root, path, git) {
+  const { run } = repository(root, git)
+  let known = ''
+  try { known = run('ls-tree', '--name-only', 'HEAD', '--', path) } catch { /* no commits yet */ }
+  if (known) return run('diff', ...quiet, 'HEAD', '--', path) || 'No changes'
+  const { text, note } = local(root, path)
+  if (note) return note
+  const lines = text.split('\n')
+  if (lines.at(-1) === '') lines.pop()
+  return ['new file', `@@ -0,0 +1,${lines.length} @@`, ...lines.map(line => '+' + line)].join('\n')
+}
+
+function committedText(run, oid, path) {
+  const blob = oid + ':' + path
+  let size
+  try { size = Number(run('cat-file', '-s', blob)) } catch { return 'This commit has no such file' }
+  if (size > limit) return tooLarge
+  const text = run('cat-file', 'blob', blob)
+  return text.includes('\0') ? 'Binary file' : text
+}
+
+const shortPatch = text => text.length > limit ? 'Patch exceeds preview limit' : text
+
+// Without a commit, read the working tree.
 export function detail({ root, action, path, oid }, git) {
-  if (action === 'file') return { text: localText(root, path) }
+  if (!oid && action === 'file') {
+    const { text, note } = local(root, path)
+    return { text: note ?? text }
+  }
+  if (!oid && action === 'diff') return { text: shortPatch(localDiff(root, path, git)) }
   if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(oid)) throw Error('Invalid revision')
   const { run } = repository(root, git)
-  const args = ['show', '--format=', '--no-show-signature', '--no-notes', '--no-ext-diff', '--no-textconv',
-    '--diff-merges=first-parent', '--root', '--no-renames', '--ignore-submodules=all']
+  if (action === 'file') return { text: committedText(run, oid, path) }
+  const args = ['show', '--format=', '--no-show-signature', '--no-notes', '--diff-merges=first-parent', '--root', ...quiet]
   if (action === 'changes') {
     const fields = run(...args, '--name-status', '-z', oid, '--').split('\0')
     const changes = []
@@ -194,8 +227,7 @@ export function detail({ root, action, path, oid }, git) {
     return { changes }
   }
   if (action !== 'diff') throw Error('Unknown action')
-  const text = run(...args, '--patch', oid, '--', path)
-  return { text: text.length > limit ? 'Patch exceeds preview limit' : text || 'No patch available' }
+  return { text: shortPatch(run(...args, '--patch', oid, '--', path)) || 'No patch available' }
 }
 
 export function initial(cwd, git) {

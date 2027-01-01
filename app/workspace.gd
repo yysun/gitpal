@@ -10,6 +10,7 @@ var led := false # content picked at full width led to the center
 var origin := -1 # the list that Back returns to at full width
 var slow := 0 # when a read has taken long enough to say so
 const NONE := -2
+const TOP_LEFT := {"scroll":Vector2.ZERO, "selection":[]}
 const HERE := -3
 var titled := NONE # what the second press of a double-click fills, -1 to leave fill or HERE for nothing
 var gesture := {}
@@ -366,14 +367,15 @@ func watch_repo(delta,minimized):
 			backup = BACKUP_INTERVAL
 			merge_repo(result)
 	if dirty and cooldown <= 0:
-		var path = data.file if data.content.get("kind") == "File" else ""
-		var request = {"action":"refresh","git":snapshot.git,"root":snapshot.root,"path":path}
+		# Only what comes from the working tree can change.
+		var path = data.file if data.content.get("source") == "" else ""
+		var request = {"action":"refresh","git":snapshot.git,"root":snapshot.root,"path":path,"kind":data.content.get("kind","").to_lower()}
 		obsolete = false
 		dirty = background.start(execute.bind(snapshot.node,snapshot.helper,request)) != OK
 		cooldown = 2.0
 
 func merge_repo(info):
-	var lines = data.clean(info.get("preview",data.lines)) if data.content.get("kind") == "File" else data.lines
+	var lines = data.clean(info.get("preview",data.lines)) if data.content.get("source") == "" else data.lines
 	info.erase("preview")
 	if lines == data.lines and info.keys().all(func(k): return info[k] == snapshot[k]):
 		return
@@ -489,7 +491,7 @@ func read_repo(action,root_path,revision = -1,path = ""):
 	else:
 		notice()
 	pending = {"action":action,"git":snapshot.git,"root":root_path,"path":path,"id":revision,"ticket":data.generation}
-	if action == "diff":
+	if action in ["file","diff"]:
 		pending.oid = data.wanted.source
 	elif revision >= 0:
 		pending.oid = data.commits[revision].oid
@@ -541,7 +543,7 @@ func complete(result):
 
 # Reading the same file again keeps the place in it.
 func arrived(ticket, text, failed := false):
-	var spot = spotted() if data.holds(data.wanted) else {"scroll":Vector2.ZERO, "selection":[]}
+	var spot = spotted() if data.holds(data.wanted) else data.wanted.get("spot",TOP_LEFT)
 	data.receive(ticket,text,failed)
 	refresh()
 	put_back(spot)
@@ -620,7 +622,7 @@ func open(path, mode, listed := false):
 		data.reading = true
 		refresh()
 	# Writes can outrun the watcher, so read a local file again.
-	if not held or mode == "File":
+	if not held or entry.source == "":
 		read(entry)
 	face_viewer()
 
@@ -647,7 +649,19 @@ func step(way):
 		var entry = data.content.duplicate()
 		entry.file = path
 		entry.files = data.listing()
+		entry.erase("spot")
+		entry.erase("other")
 		read(entry)
+
+# Show the open file as full text or as a diff. Each keeps its place while this file is open.
+func toggle_kind():
+	if data.mode == "Graph" or worker.is_started() or not data.has_other():
+		return
+	var entry = data.content.duplicate()
+	entry.kind = "File" if data.mode == "Diff" else "Diff"
+	entry.spot = entry.get("other",TOP_LEFT)
+	entry.other = spotted()
+	read(entry)
 
 # History and File share the center. Put the hidden one there, or face the one that shows.
 func show_center(content: bool):
@@ -805,6 +819,11 @@ func activate(i,p,double):
 	if way:
 		step(way)
 		return
+	var kind: String = panel.kind_at(p)
+	if kind != "":
+		if (kind == "Diff") != (data.mode == "Diff"):
+			toggle_kind()
+		return
 	var leaving: bool = (filled(2) if i == 2 else i == 1 and data.mode != "Graph") and p.y >= 52 and p.y < panel.TOP and p.x < 100
 	if double and p.y < panel.TOP and not leaving:
 		if filled(i):
@@ -842,7 +861,7 @@ func activate(i,p,double):
 					panel.refresh()
 			1:
 				select_revision(value,orbit.target.fill)
-			2: open(value,"File" if data.live and data.revision < 0 else "Diff",true)
+			2: open(value,"Diff",true)
 
 func key(event):
 	if event.keycode == KEY_ESCAPE:
@@ -858,6 +877,7 @@ func key(event):
 			KEY_0, KEY_1, KEY_3: focus(event.keycode-KEY_1)
 			KEY_2: show_center(false)
 			KEY_4: show_center(true)
+			KEY_D: toggle_kind()
 			KEY_BRACKETLEFT: step(-1)
 			KEY_BRACKETRIGHT: step(1)
 			KEY_LEFT, KEY_RIGHT:
@@ -913,7 +933,7 @@ func _input(event):
 			panels[i].over = panels[i].tab_at(p)
 			panels[i].redraw()
 		# Show what a drag would do: turn the view or pick up a panel.
-		Input.set_default_cursor_shape(Input.CURSOR_MOVE if i < 0 else Input.CURSOR_POINTING_HAND if panels[i].over >= 0 or panels[i].step_at(p) else Input.CURSOR_DRAG if p.y < panels[i].TOP else Input.CURSOR_ARROW)
+		Input.set_default_cursor_shape(Input.CURSOR_MOVE if i < 0 else Input.CURSOR_POINTING_HAND if panels[i].over >= 0 or panels[i].step_at(p) or panels[i].kind_at(p) != "" else Input.CURSOR_DRAG if p.y < panels[i].TOP else Input.CURSOR_ARROW)
 		if editing:
 			forward(event,p)
 		return

@@ -34,7 +34,7 @@ test('literal paths, root changes, guarded previews and external diff isolation'
   const { root, other, git, path, run } = fixture(t)
   run('config', 'diff.external', 'touch sentinel')
   const snapshot = inspect(root)
-  const read = (action, name = path) => detail({ root, action, path: name, oid: snapshot.commits[0].oid }, git)
+  const read = (action, name = path) => detail({ root, action, path: name, oid: action === 'file' ? '' : snapshot.commits[0].oid }, git)
   assert.deepEqual(snapshot.working, [[path, '.M']])
   assert.deepEqual(read('changes').changes, [[path, 'A']])
   assert.match(read('diff').text, /\+original/)
@@ -48,6 +48,43 @@ test('literal paths, root changes, guarded previews and external diff isolation'
   writeFileSync(join(root, path), Buffer.alloc(8))
   assert.match(read('file').text, /Binary/)
   assert.throws(() => detail({ root, action: 'changes', oid: '--help' }, git))
+})
+
+test('text at a commit and diffs of the working tree', t => {
+  const { root, other, git, path, run } = fixture(t)
+  run('config', 'diff.external', 'touch sentinel')
+  const save = message => run('-c', 'user.name=Tester', '-c', 'user.email=test@example.org', '-c', 'commit.gpgsign=false', 'commit', '-m', message)
+  const first = inspect(root).commits[0].oid
+  const text = (name, oid) => detail({ root, action: 'file', path: name, oid }, git).text
+  const diff = (name = path) => detail({ root, action: 'diff', path: name, oid: '' }, git).text
+  assert.equal(text(path, first), 'original')
+  assert.equal(text('absent', first), 'This commit has no such file')
+  // Staged and unstaged edits show together.
+  writeFileSync(join(root, path), 'original\nstaged\n')
+  run('add', '.')
+  writeFileSync(join(root, path), 'original\nstaged\nlater\n')
+  assert.match(diff(), /\+staged\n\+later/)
+  assert.equal(existsSync(join(root, 'sentinel')), false)
+  // New files, tracked or not, are all additions.
+  for (const name of ['-new', 'added']) writeFileSync(join(root, name), 'one\ntwo\n')
+  run('add', 'added')
+  for (const name of ['-new', 'added']) assert.equal(diff(name), 'new file\n@@ -0,0 +1,2 @@\n+one\n+two')
+  writeFileSync(join(root, 'raw'), Buffer.alloc(8))
+  assert.match(diff('raw'), /^Binary/)
+  assert.throws(() => diff('../B/new.txt'))
+  writeFileSync(join(root, 'big'), 'x'.repeat(600 * 1024))
+  assert.match(diff('big'), /limit/)
+  run('add', '.')
+  save('Second')
+  const second = inspect(root).commits[0].oid
+  assert.equal(diff(), 'No changes')
+  assert.match(text('raw', second), /^Binary/)
+  assert.match(text('big', second), /limit/)
+  rmSync(join(root, path))
+  assert.match(diff(), /-original/)
+  assert.match(text(path, second), /later/)
+  // Before the first commit everything is new.
+  assert.equal(detail({ root: other, action: 'diff', path: 'new.txt' }, git).text, 'new file\n@@ -0,0 +1,1 @@\n+new')
 })
 
 test('history relates local branches and always includes HEAD', t => {

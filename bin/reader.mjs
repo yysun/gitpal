@@ -8,7 +8,7 @@ try {
   else if (request.action === 'inspect' || request.action === 'refresh') {
     const result = inspect(request.root, request.git, request.action === 'inspect')
     if (request.path && result.root === request.root) {
-      try { result.preview = detail({ ...request, action: 'file' }).text }
+      try { result.preview = detail({ ...request, action: request.kind }, request.git).text }
       catch (error) { result.preview = error.code === 'ENOENT' ? 'Missing file or folder' : error.message.slice(0, 320) }
     }
     respond(result)
