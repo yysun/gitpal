@@ -244,10 +244,44 @@ func menu():
 			button(options,"Last auto-fetch failed…",source.explain.bind(fetch_error,"Auto-fetch failed"))
 		button(options,"Refresh repository",read_repo.bind("inspect",snapshot.root))
 		button(options,"Show working tree changes",working_tree)
+	button(options,"File viewer font…",viewer_font)
 	button(options,"Reduced motion   /   "+("On" if orbit.reduced else "Off"),toggle_motion)
 	button(options,"View Git snapshot",show_snapshot)
 	button(options,"Close",dialog.hide)
 	center_dialog()
+
+func viewer_font():
+	prompt()
+	var panel = panels[1]
+	var heading := Label.new()
+	heading.text = "File viewer font"
+	options.add_child(heading)
+	var families := OS.get_system_fonts()
+	families.sort()
+	var list := ItemList.new()
+	list.custom_minimum_size.y = minf(220,size.y-170)
+	list.add_item("Default monospace")
+	for family in families:
+		list.add_item(family)
+	list.select(families.find(panel.viewer_family)+1)
+	options.add_child(list)
+	var pixels := SpinBox.new()
+	pixels.min_value = 8
+	pixels.max_value = 40
+	pixels.value = roundi(panel.text_size)
+	pixels.suffix = "px"
+	options.add_child(pixels)
+	button(options,"Apply",func():
+		pixels.apply()
+		var index := list.get_selected_items()[0] if list.is_anything_selected() else 0
+		var spot = spotted()
+		panel.set_viewer_font(list.get_item_text(index) if index else "",pixels.value)
+		put_back(spot)
+		dialog.hide())
+	button(options,"Cancel",dialog.hide)
+	center_dialog()
+	list.grab_focus()
+	list.ensure_current_is_visible.call_deferred()
 
 func toggle_auto_fetch():
 	auto_fetch = not auto_fetch
@@ -1391,14 +1425,14 @@ func _input(event):
 		var direction := -1 if button_id == MOUSE_BUTTON_WHEEL_UP else 1
 		if i < 0 or event.alt_pressed:
 			zoom(pow(1.15,-direction*event.factor),pos)
-		elif i == 1 and panels[i].editor.visible and event.is_command_or_control_pressed():
+		elif i == 1 and (panels[i].editor.visible or panels[i].preview.visible) and event.is_command_or_control_pressed():
 			var panel = panels[i]
 			var previous := roundi(panel.text_size)
 			# Accumulate fractional ticks from high-resolution wheels.
 			panel.text_size = clampf(panel.text_size-direction*event.factor,8,40)
 			if roundi(panel.text_size) != previous:
 				var spot = spotted()
-				panel.editor.add_theme_font_size_override("font_size",roundi(panel.text_size))
+				panel.apply_text_size()
 				put_back(spot)
 			get_viewport().set_input_as_handled()
 		elif scrolls:

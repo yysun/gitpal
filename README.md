@@ -76,7 +76,7 @@ Everywhere else GitPal skips submodule changes, disables clean filters (so some 
 - Double-click a header or press F to give that panel the full width of the window, and again to go back. Rotate the view to see the other two. Opening a file, a diff or a search result keeps the full width. Selecting a commit there opens its changes, and Back returns list by list. Press the number of another panel or an arrow key to face it with its neighbors beside it, and 0 for overview.
 - Use `=` or `+` to zoom in and `-` or `_` to zoom out. Tap for one step or hold to zoom continuously. The number pad's `+` and `-` work too.
 - Scroll inside a panel. Use Alt+wheel, pinch, the background wheel or the zoom buttons to change framing.
-- In file text and diffs, use Ctrl+wheel (Command+wheel on macOS) to change the font size.
+- Use **••• → File viewer font…** to choose a font for file text, diffs and Markdown code. Ctrl+wheel (Command+wheel on macOS) changes the text size, including in Markdown previews. GitPal remembers the font and size for each launch folder.
 - Ctrl-drag, Cmd-drag, or middle-drag to pan in the overview or on any panel. Drag left to look right, just like pressing D. Zoom and rotation stay. Press Escape during a drag to undo it.
 - Hold W, A, S or D to pan up, left, down or right in the overview or on any panel, even before zooming. Tap for a small step. You can rotate with the mouse at the same time. Press R to recenter and straighten the view at its usual size.
 - Select a commit, then a changed file for its diff. Back or Alt+Left returns to History. Ctrl+K (Cmd+K on Mac) searches commits and files. Escape dismisses a dialog, cancels movement, leaves fill or returns to overview, one step at a time.

@@ -647,6 +647,25 @@ func previews():
 	bar.value = panel.preview.get_paragraph_offset(12)+3
 	var place = w.spotted().preview
 	check(place.x == 12,"reading after the screenshot")
+	var wheel := InputEventMouseButton.new()
+	wheel.position = w.orbit.screen(1,Vector2(120,210))
+	wheel.pressed = true
+	wheel.ctrl_pressed = OS.get_name() != "macOS"
+	wheel.meta_pressed = not wheel.ctrl_pressed
+	wheel.button_index = MOUSE_BUTTON_WHEEL_UP
+	var normal = panel.preview.get_theme_font_size("normal_font_size")
+	var mono = panel.preview.get_theme_font_size("mono_font_size")
+	var heading = panel.preview.get_paragraph_offset(1)
+	var texture = panel.illustrations[0]
+	w._input(wheel)
+	await process_frame
+	check(panel.preview.get_theme_font_size("normal_font_size") > normal and panel.preview.get_theme_font_size("mono_font_size") > mono,"zoom Markdown text and code")
+	check(panel.preview.get_paragraph_offset(1) > heading and panel.illustrations[0] == texture,"zoom headings and reuse image")
+	check(w.spotted().preview.is_equal_approx(place),"same paragraph after zoom")
+	wheel.button_index = MOUSE_BUTTON_WHEEL_DOWN
+	w._input(wheel)
+	await process_frame
+	check(panel.preview.get_theme_font_size("normal_font_size") == normal and w.spotted().preview.is_equal_approx(place),"restore Markdown zoom")
 	var replacement := Image.create_empty(48,32,false,Image.FORMAT_RGBA8)
 	check(replacement.save_png(path) == OK,"replace screenshot in fixture")
 	await until(func(): return panel.illustrations.size() == 1 and panel.illustrations[0].get_width() == 48,"image-only refresh")

@@ -27,8 +27,18 @@ func run():
 	camera.offset = Vector2(12,-30)
 	camera.turn = Vector2(0.1,-0.2)
 	orbit.go(camera)
+	var panel = viewer.panels[1]
+	viewer.viewer_font()
+	viewer.options.get_child(-3).get_line_edit().text = "15"
+	viewer.options.get_child(-2).pressed.emit()
+	if panel.editor.get_theme_font_size("font_size") != 15:
+		push_error("Viewer font dialog failed")
+		quit(1)
+		return
+	panel.set_viewer_font("Consolas",17.25)
 	viewer.auto_fetch = false
 	session.save(viewer)
+	panel.set_viewer_font("",12)
 	viewer.auto_fetch = true
 	viewer.snapshot.root = "other"
 	viewer.restore = {}
@@ -36,6 +46,13 @@ func run():
 	orbit.go(orbit.view(-1))
 	session.restore(viewer,file)
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(file))
+	var face = panel.editor.get_theme_font("font")
+	if (panel.text_size != 17.25 or panel.editor.get_theme_font_size("font_size") != 17
+		or face.font_names[0] != "Consolas" or panel.preview.get_theme_font("mono_font") != face
+		or panel.preview.get_theme_font_size("normal_font_size") <= panel.preview_sizes.normal_font_size):
+		push_error("Failed to restore viewer font and Markdown zoom")
+		quit(1)
+		return
 	if viewer.auto_fetch or viewer.requested != repo or orbit.place != [2,0,1] or orbit.stable != camera:
 		push_error("Failed to restore repository, panel order or camera")
 		quit(1)

@@ -24,7 +24,11 @@ var wanted := 0.0
 var hover := -1
 var over := -1 # the History dropdown under the pointer
 var editor := CodeEdit.new()
-var text_size := 12.0
+const BASE_TEXT_SIZE := 12.0
+var text_size := BASE_TEXT_SIZE
+var viewer_family := ""
+var preview_sizes := {}
+var heading_size := RegEx.create_from_string("\\[font_size=(\\d+)\\]")
 var preview: RichTextLabel
 var picture: TextureRect
 var rendered = null
@@ -63,6 +67,8 @@ func _ready():
 		preview.position = editor.position
 		preview.bbcode_enabled = true
 		preview.selection_enabled = true
+		for key in ["normal_font_size","bold_font_size","italics_font_size","bold_italics_font_size","mono_font_size"]:
+			preview_sizes[key] = preview.get_theme_font_size(key)
 		preview.add_theme_color_override("default_color",INK)
 		preview.add_theme_font_override("mono_font",CODE)
 		preview.add_theme_constant_override("line_separation",4)
@@ -127,29 +133,75 @@ func decode_picture(item) -> Texture2D:
 func fit_images():
 	for i in illustrations.size():
 		var texture: Texture2D = illustrations[i]
+		if not texture:
+			continue
 		var width := mini(texture.get_width(),maxi(1,int(preview.size.x)-48))
 		preview.update_image(i,RichTextLabel.UPDATE_SIZE,texture,width,0)
+
+func set_viewer_font(family: String, pixels: float):
+	viewer_family = family
+	var face: SystemFont = CODE
+	if not family.is_empty():
+		face = CODE.duplicate()
+		face.font_names = PackedStringArray([family])+CODE.font_names
+	editor.add_theme_font_override("font",face)
+	preview.add_theme_font_override("mono_font",face)
+	text_size = clampf(pixels,8,40)
+	apply_text_size()
+
+func apply_text_size():
+	var pixels := roundi(text_size)
+	editor.add_theme_font_size_override("font_size",pixels)
+	preview.begin_bulk_theme_override()
+	for key in preview_sizes:
+		preview.add_theme_font_size_override(key,roundi(preview_sizes[key]*pixels/BASE_TEXT_SIZE))
+	preview.end_bulk_theme_override()
+	if rendered is Array:
+		layout_markdown()
+
+# Headings have explicit pixel sizes. Always scale from the original Markdown markup.
+func scaled_markup(part: String) -> String:
+	var pixels := roundi(text_size)
+	if pixels == BASE_TEXT_SIZE:
+		return part
+	var result := ""
+	var start := 0
+	for tag in heading_size.search_all(part):
+		result += part.substr(start,tag.get_start()-start)
+		result += "[font_size=%d]" % roundi(tag.get_string(1).to_int()*pixels/BASE_TEXT_SIZE)
+		start = tag.get_end()
+	return result+part.substr(start)
 
 func render_document():
 	rendered = data.markup
 	picture.texture = null
 	illustrations.clear()
-	preview.clear()
-	if rendered is Dictionary and rendered.has("data"):
-		picture.texture = decode_picture(rendered)
-	elif rendered is Array:
+	if rendered is Array:
+		# Keep one slot per image, including failed decodes, across zoom changes.
 		for part in rendered:
-			if part is String:
-				preview.append_text(part)
+			if not part is String:
+				illustrations.append(decode_picture(part))
+		layout_markdown()
+	else:
+		preview.clear()
+		if rendered is Dictionary and rendered.has("data"):
+			picture.texture = decode_picture(rendered)
+
+func layout_markdown():
+	preview.clear()
+	var image := 0
+	for part in rendered:
+		if part is String:
+			preview.append_text(scaled_markup(part))
+		else:
+			var texture: Texture2D = illustrations[image]
+			if texture:
+				preview.add_image(texture,0,0,Color.WHITE,INLINE_ALIGNMENT_CENTER,Rect2(),image)
 			else:
-				var texture := decode_picture(part)
-				if texture:
-					preview.add_image(texture,0,0,Color.WHITE,INLINE_ALIGNMENT_CENTER,Rect2(),illustrations.size())
-					illustrations.append(texture)
-				else:
-					preview.add_text(part.alt)
-		fit_images()
-		preview.scroll_to_line(0)
+				preview.add_text(part.alt)
+			image += 1
+	fit_images()
+	preview.scroll_to_line(0)
 
 func refresh():
 	rows.clear()

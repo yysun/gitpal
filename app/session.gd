@@ -11,6 +11,8 @@ func save(workspace) -> void:
 	var state := {
 		"root": workspace.snapshot.root,
 		"auto_fetch": workspace.auto_fetch,
+		"viewer_family": workspace.panels[1].viewer_family,
+		"viewer_size": workspace.panels[1].text_size,
 		"place": orbit.place,
 		"camera": orbit.target,
 		"before_fill": workspace.restore if orbit.target.fill else {}
@@ -43,6 +45,10 @@ func restore(workspace, file: String) -> void:
 	if not state is Dictionary:
 		return
 	workspace.auto_fetch = state.get("auto_fetch",true) != false
+	var family = state.get("viewer_family","")
+	var pixels = state.get("viewer_size",workspace.panels[1].BASE_TEXT_SIZE)
+	if family is String and (pixels is int or pixels is float) and is_finite(pixels):
+		workspace.panels[1].set_viewer_font(family,pixels)
 	var orbit = workspace.orbit
 	var order = state.get("place")
 	if order is Array and order.size() == 3 and order.has(0) and order.has(1) and order.has(2):
