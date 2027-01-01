@@ -1186,12 +1186,15 @@ func history_input(event):
 	if event is InputEventKey:
 		if event.pressed and event.keycode == KEY_ESCAPE:
 			close_history_menu()
+		elif event.pressed and event.keycode in [KEY_UP,KEY_DOWN]:
+			history_menu.step(event.keycode == KEY_DOWN)
 		else:
 			history_menu.push_input(event.duplicate(),true)
 	elif event is InputEventMouse or event is InputEventPanGesture:
 		var plane = history_menu.plane
 		var point := orbit.project_pixel(plane.global_transform,plane.mesh.size,event.position)
 		var inside := history_menu.card.get_rect().has_point(point)
+		history_menu.track_pointer(inside)
 		if not inside and event is InputEventMouseButton and event.pressed:
 			var which: int = panels[1].picker_at(orbit.pixel(1,event.position))
 			var previous := history_menu.which

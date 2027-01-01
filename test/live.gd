@@ -235,6 +235,14 @@ func graph_rows():
 	check(graph.offset == 9 and graph.rows[0] == -1,"pickers keep the view")
 	var menu = picker.call(1)
 	check(menu.get_child_count() == 2 and menu.get_child(1).get_text(2) == "linked","two worktrees")
+	var arrow := InputEventKey.new()
+	arrow.pressed = true
+	arrow.keycode = KEY_DOWN
+	w._input(arrow)
+	check(w.history_menu.list.get_selected() == menu.get_child(1) and menu.get_child(0).get_text(0) == "✓","cursor moves independently of current worktree")
+	arrow.keycode = KEY_UP
+	w._input(arrow)
+	check(w.history_menu.list.get_selected() == menu.get_child(0),"return to current worktree")
 	w.history_menu.list.item_activated.emit()
 	check(not w.worker.is_started(),"current worktree does nothing")
 	var label = func(name): return w.data.commits.find_custom(func(c): return c.refs.any(func(ref): return ref.name == name))

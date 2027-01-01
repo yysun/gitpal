@@ -11,6 +11,24 @@ var accent: Color
 var muted: Color
 var which: int
 var count_width := 0
+var pointer_inside := false
+
+# A projected viewport gets no window-level mouse entry or exit events.
+func track_pointer(inside: bool):
+	if inside != pointer_inside:
+		pointer_inside = inside
+		if inside:
+			notify_mouse_entered()
+		else:
+			notify_mouse_exited()
+
+func step(down: bool):
+	var row := list.get_selected()
+	if row:
+		var neighbor := row.get_next() if down else row.get_prev()
+		if neighbor:
+			neighbor.select(0)
+			list.ensure_cursor_is_visible()
 
 func setup(panel, kind: int):
 	which = kind
