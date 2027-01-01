@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // Launch only the packaged project. The worktree is an input to Git, never Godot's cwd.
+import { spawn } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -11,6 +12,28 @@ import { serialized, openWindow } from './window.mjs'
 const local = process.send && process.argv[2] === '--local'
 // Ctrl+C also reaches the fork on a shared terminal. Let its supervisor disconnect it.
 if (local) process.on('SIGINT', () => {})
+
+// On Windows the engine attaches to its parent's console and keeps that window open until it exits.
+// Launch from a copy of this process that has no console, and pass on its messages.
+const detached = process.env.GITPAL_DETACHED === '1'
+delete process.env.GITPAL_DETACHED
+function launchDetached() {
+  return new Promise((ok, fail) => {
+    const child = spawn(process.execPath, [fileURLToPath(import.meta.url)], {
+      env: { ...process.env, GITPAL_DETACHED: '1' }, detached: true, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe']
+    })
+    child.stdout.pipe(process.stdout)
+    child.stderr.pipe(process.stderr)
+    // Ctrl+C reaches only this console.
+    process.once('SIGINT', () => { child.kill(); process.exit(130) })
+    child.once('error', fail).once('exit', code => {
+      process.exitCode = code ?? 1
+      // The last messages normally arrive at once. Never wait longer for a pipe something else holds.
+      setTimeout(() => process.exit(), 1000).unref()
+      ok()
+    })
+  })
+}
 
 async function main() {
   supported()
@@ -34,6 +57,7 @@ async function main() {
     console.log(addToCodex(root))
     return
   }
+  if (process.platform === 'win32' && !local && !detached) return launchDetached()
   const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url)))
   const snapshot = { version, git, watcher: watcherPath(), node: process.execPath, helper: fileURLToPath(new URL('reader.mjs', import.meta.url)),
     ...initial(process.cwd(), git) }
