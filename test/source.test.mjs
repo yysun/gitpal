@@ -147,7 +147,9 @@ test('nested repositories are never staged', t => {
 })
 
 test('a request larger than a command line goes through the reader', t => {
-  const { base, root, git, put } = fixture(t)
+  const { base, root, git, put, run } = fixture(t)
+  // A deep Windows temp directory can push these fixture paths past MAX_PATH.
+  if (windows) run('config', 'core.longpaths', 'true')
   const paths = Array.from({ length: 6000 }, (_, i) => 'many/' + 'long-name-'.repeat(18) + i)
   paths.forEach(path => put(path, ''))
   const file = join(base, 'request.json')
