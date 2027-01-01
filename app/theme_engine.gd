@@ -25,6 +25,7 @@ const LIGHT_COLORS = {
 	"scmGraph.foreground3":"#915100", "scmGraph.foreground4":"#7342aa", "scmGraph.foreground5":"#b32741",
 }
 
+static var _original := build_original()
 var path := ""
 var current := ORIGINAL
 var palette := original()
@@ -39,6 +40,7 @@ func control_theme() -> Theme:
 	style.set_color("font_color","Label",palette.HUD_FOREGROUND)
 	for control in ["Button","Tree","ItemList","LineEdit","TextEdit","SpinBox"]:
 		for key in ["font_color","font_selected_color","font_hover_color","font_pressed_color",
+				"font_hovered_color","font_hovered_selected_color","font_hovered_dimmed_color",
 				"font_hover_pressed_color","font_readonly_color","caret_color"]:
 			style.set_color(key,control,palette.FOREGROUND)
 		style.set_color("font_disabled_color",control,palette.DESCRIPTION_FOREGROUND)
@@ -62,6 +64,9 @@ func control_theme() -> Theme:
 	return style
 
 static func original() -> Dictionary:
+	return _original
+
+static func build_original() -> Dictionary:
 	var script: Script = Tokens
 	var defaults := script.get_script_constant_map()
 	defaults.make_read_only()

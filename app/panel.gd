@@ -218,7 +218,7 @@ func apply_palette(active: Dictionary):
 		colors.add_color_region("+", "", palette.GIT_DECORATION_ADDED_RESOURCE_FOREGROUND)
 		colors.add_color_region("-", "", palette.GIT_DECORATION_DELETED_RESOURCE_FOREGROUND)
 		# The diff highlighter takes its unstyled text from font_color.
-		if palette == ThemeEngine.original():
+		if is_same(palette,ThemeEngine.original()):
 			editor.remove_theme_color_override("font_color")
 		else:
 			editor.add_theme_color_override("font_color",palette.EDITOR_FOREGROUND)

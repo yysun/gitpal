@@ -62,6 +62,11 @@ func run():
 		w.history_picker(i)
 		check(w.history_menu.card.get_theme_stylebox("panel").bg_color == w.palette.MENU_BACKGROUND,"Menu surface")
 		check(w.history_menu.accent == (w.palette.BRANCH_ACCENT if i == 0 else w.palette.WORKTREE_ACCENT),"Picker accents")
+		var tree: Tree = w.history_menu.list
+		for state in ["hovered","hovered_selected","selected"]:
+			var fill: Color = tree.get_theme_stylebox(state).bg_color
+			var ink := tree.get_theme_color("font_"+state+"_color")
+			check(Themes.contrast(ink,w.palette.MENU_BACKGROUND.blend(fill)) >= 4.5,"Rendered Tree colors "+state)
 		w.close_history_menu()
 	w.menu()
 	press("Theme…")

@@ -4,6 +4,7 @@ extends SubViewport
 signal chosen(value)
 
 const Tokens = preload("res://design_tokens.gd")
+const ThemeEngine = preload("res://theme_engine.gd")
 const PAD := 10
 var plane := MeshInstance3D.new()
 var list := Tree.new()
@@ -78,6 +79,18 @@ func setup(kind: int, active: Dictionary):
 	list.add_theme_constant_override("inner_item_margin_right",4)
 	list.add_theme_color_override("font_color",palette.MENU_FOREGROUND)
 	list.add_theme_color_override("font_selected_color",palette.MENU_FOREGROUND)
+	# Tree has independent hovered text roles, including on the selected row.
+	if not is_same(palette,ThemeEngine.original()):
+		for key in ["font_hovered_color","font_hovered_selected_color","font_hovered_dimmed_color"]:
+			list.add_theme_color_override(key,palette.MENU_FOREGROUND)
+		var tooltip := StyleBoxFlat.new()
+		tooltip.bg_color = palette.MENU_BACKGROUND
+		tooltip.border_color = palette.MENU_BORDER
+		tooltip.set_border_width_all(1)
+		tooltip.set_corner_radius_all(Tokens.CONTROL_RADIUS)
+		tooltip.set_content_margin_all(6)
+		list.theme.set_stylebox("panel","TooltipPanel",tooltip)
+		list.theme.set_color("font_color","TooltipLabel",palette.MENU_FOREGROUND)
 	for key in ["panel","focus","cursor","cursor_unfocused"]:
 		list.add_theme_stylebox_override(key,StyleBoxEmpty.new())
 	for key in ["selected","selected_focus","hovered","hovered_selected","hovered_selected_focus"]:
