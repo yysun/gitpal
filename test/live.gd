@@ -276,6 +276,11 @@ func graph_rows():
 		var list = picker.call(0)
 		for row in list.get_children():
 			if row.get_metadata(0) == branch:
+				if branch == "main":
+					check(row.get_text(2) == "↗" and row.get_text_alignment(2) == HORIZONTAL_ALIGNMENT_RIGHT,"right-aligned worktree icon")
+					check(row.get_tooltip_text(2) == "Open existing worktree\n"+w.data.trees[0].name,"worktree action and destination")
+				else:
+					check(row.get_text(2) == "" and row.get_tooltip_text(2) == branch,"unoccupied branch")
 				row.select(0)
 				w.history_menu.list.item_activated.emit()
 				return

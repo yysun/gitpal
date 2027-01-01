@@ -1312,8 +1312,7 @@ func history_picker(which: int):
 		for branch in snapshot.branches:
 			if branch == active:
 				continue
-			var holder: int = holders.get(branch,-1)
-			var detail: String = "Open "+data.trees[holder].name if holder >= 0 else ""
+			var detail: String = data.trees[holders[branch]].name if holders.has(branch) else ""
 			history_menu.add_row(branch,detail,data.branch_counts(branch),branch,false,branch)
 	history_menu.chosen.connect(func(value):
 		close_history_menu()

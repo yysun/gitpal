@@ -38,6 +38,10 @@ func setup(panel, kind: int):
 	transparent_bg = true
 	disable_3d = true
 	size_2d_override_stretch = true
+	# Keep tooltip text at menu scale despite the double-resolution viewport.
+	gui_embed_subwindows = true
+	list.theme = Theme.new()
+	list.theme.set_font_size("font_size","TooltipLabel",13)
 	var face := StyleBoxFlat.new()
 	face.bg_color = panel.MENU
 	face.set_corner_radius_all(11)
@@ -101,14 +105,17 @@ func add_row(title: String, detail: String, counts: String, value, active: bool,
 	row.set_custom_minimum_height(26)
 	row.set_metadata(0,value)
 	row.set_text(1,title)
-	row.set_text(2,detail)
+	var linked := which == 0 and not detail.is_empty()
+	row.set_text(2,"↗" if linked else detail)
+	if linked and counts.is_empty():
+		row.set_expand_right(2,true)
 	if not counts.is_empty():
 		var text := counts.strip_edges()
 		var width := list.get_theme_font("font").get_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,-1,13).x
 		count_width = maxi(count_width,ceili(width)+20)
 		row.set_text(3,text)
 	for col in 4:
-		row.set_tooltip_text(col,hint)
+		row.set_tooltip_text(col,"Open existing worktree\n"+detail if linked and col == 2 else hint)
 	for col in [2,3]:
 		row.set_text_alignment(col,HORIZONTAL_ALIGNMENT_RIGHT)
 		row.set_custom_font_size(col,13)
