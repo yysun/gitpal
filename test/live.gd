@@ -314,11 +314,59 @@ func remote_actions():
 	var press = func(): w.activate(1,graph.picker_rect(graph.REMOTE).get_center(),false)
 	git(["commit","--allow-empty","-m","Local"])
 	await until(func(): return w.data.remote_action == "Push","ahead shows Push")
+	check(w.quick_actions.get_child(0).text == "Push 1","header push")
+	await process_frame
+	check(not w.loop_actions.visible and w.reminder_offset == 0.0,"actions fit without scrolling")
+	check(w.quick_actions.position.x == 6,"reminders align left")
+	var glow = w.quick_actions.get_child(0).get_theme_stylebox("normal")
+	w.orbit.reduced = true
+	w.layout_reminders(0.8)
+	check(glow.shadow_color.is_equal_approx(Color("61edff",0.46)),"reduced motion keeps steady cyan")
+	w.orbit.reduced = false
+	w.layout_reminders(0.8)
+	check(glow.shadow_color.a > 0.6,"cyan halo pulses")
+	w.menu()
+	for option in w.options.get_children():
+		if option is Button and option.text == "Reminders…":
+			option.pressed.emit()
+			break
+	check(w.dialog.visible,"open reminders")
+	w.dismiss_reminder(w.reminders[0])
+	check(w.quick_actions.get_child_count() == 0 and w.reminders.is_empty(),"dismiss removes quick action")
+	w.options.get_child(-1).get_child(0).pressed.emit()
+	w.dialog.hide()
+	w.quick_actions.get_child(0).pressed.emit()
+	check(w.dialog.visible and not w.source.busy(),"quick push asks first")
+	w.options.get_child(-1).pressed.emit()
 	press.call()
 	check(w.dialog.visible and not w.source.busy(),"push waits for confirmation")
 	w.options.get_child(-2).pressed.emit()
 	await until(func(): return not w.source.busy(),"push completes")
+	check(w.reminders.is_empty() and w.quick_actions.get_child_count() == 0,"push clears reminders")
 	check(not w.dialog.visible and w.data.remote_action == "Fetch","pushed confirmed branch")
+	var linked = config.base.path_join("finished")
+	git(["worktree","add","-b","done",linked,"HEAD~1"])
+	await until(func(): return not w.reminders.is_empty(),"merged worktree appears")
+	check(w.quick_actions.get_child(0).text == "Remove finished","worktree shortcut")
+	await process_frame
+	var strip_size = w.reminder_strip.size
+	w.reminder_strip.size.x = 70
+	w.layout_reminders(0.03)
+	check(w.loop_actions.visible and w.reminder_offset > 0.0,"overflow scrolls")
+	w.reminder_offset = w.quick_actions.size.x+11.9
+	w.layout_reminders(0.03)
+	check(w.reminder_offset < 2.0,"overflow wraps")
+	w.reminder_strip.size = strip_size
+	w.layout_reminders(0.03)
+	check(not w.loop_actions.visible and w.reminder_offset == 0.0,"wide header stops scrolling")
+	w.quick_actions.get_child(0).pressed.emit()
+	check(w.dialog.visible and not w.source.busy() and w.options.get_child(-3).text.contains("done"),"confirm both removals")
+	w.options.get_child(-1).pressed.emit()
+	check(DirAccess.dir_exists_absolute(linked),"cancel keeps worktree")
+	w.quick_actions.get_child(0).pressed.emit()
+	w.options.get_child(-2).pressed.emit()
+	await until(func(): return not w.source.busy(),"cleanup completes")
+	check(not w.dialog.visible and w.reminders.is_empty() and not w.snapshot.branches.has("done"),"cleanup refresh")
 	git(["branch","incoming"])
 	git(["switch","incoming"])
 	git(["commit","--allow-empty","-m","Incoming"])

@@ -1,6 +1,7 @@
 // Inspect the caller through a fixed Git executable. Reads never run repository helpers.
 // Only write(), at the end, uses the repository's own filters and hooks.
 import { execFileSync, spawnSync } from 'node:child_process'
+import { reminders } from './reminders.mjs'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { chmodSync, existsSync, realpathSync, lstatSync, readFileSync, opendirSync, mkdtempSync, openSync, closeSync, rmSync } from 'node:fs'
@@ -85,10 +86,11 @@ function childrenFirst(commits) {
 
 // The worktrees of this repository in Git's order. Skip those whose folder was deleted.
 function worktrees(root, run) {
-  const trees = run('worktree', 'list', '--porcelain').split(/\n\n/).map(block => {
+  const trees = run('worktree', 'list', '--porcelain').split(/\n\n/).map((block, index) => {
     const lines = block.split('\n')
     const value = key => lines.find(line => line.startsWith(key + ' '))?.slice(key.length + 1) ?? ''
     return { path: value('worktree'), head: value('HEAD'), branch: value('branch').replace(/^refs\/heads\//, ''), detached: lines.includes('detached'), current: false,
+      linked: index > 0, locked: lines.some(line => /^locked( |$)/.test(line)),
       gone: lines.some(line => /^prunable( |$)/.test(line)) }
   })
   const real = path => { try { return realpathSync.native(path) } catch { return path } }
@@ -98,8 +100,9 @@ function worktrees(root, run) {
   // Tools often give every worktree the same folder name. Add the parent to those.
   const name = (tree, parts = 1) => tree.path.split(/[\\/]/).slice(-parts).join('/')
   const listed = trees.filter(tree => tree.current || (!tree.gone && tree.head))
-  return listed.map(({ gone, ...tree }) => ({ ...tree,
+  const visible = listed.map(({ gone, ...tree }) => ({ ...tree,
     name: name(tree, listed.filter(t => name(t) === name(tree)).length > 1 ? 2 : 1) }))
+  return { trees: visible, prunable: trees.some(tree => tree.gone && !tree.current) }
 }
 
 // Recent commits of every local branch and worktree, always including HEAD's newest 100.
@@ -144,14 +147,20 @@ export function inspect(cwd, git = findGit(undefined, cwd), opening = true) {
   const unborn = header.startsWith('## No commits yet on ') || header.startsWith('## Initial commit on ')
   const branch = header.replace(/^## (No commits yet on |Initial commit on )?/, '').split('...')[0]
   const head = unborn ? '' : run('rev-parse', '--verify', 'HEAD^{commit}')
-  const trees = worktrees(root, run)
+  const { trees, prunable } = worktrees(root, run)
   // Get every branch's comparison in one Git call, including tips outside the graph.
   const refs = run('for-each-ref', '--sort=-committerdate',
-    '--format=%(refname:strip=2)%09%(upstream)%09%(upstream:track,nobracket)%09%(upstream:remotename)%09%(upstream:remoteref)', 'refs/heads/')
+    '--format=%(refname)%09%(upstream)%09%(upstream:track,nobracket)%09%(upstream:remotename)%09%(upstream:remoteref)%09%(objectname)%09%(symref)',
+    'refs/heads/', 'refs/remotes/origin/HEAD')
   let destination = null
   const comparisons = Object.create(null)
-  const branches = refs.split('\n').filter(Boolean).map(line => {
-    const [name, upstream, counts, remote, ref] = line.split('\t')
+  const tips = new Map()
+  let base = ''
+  for (const line of refs.split('\n').filter(Boolean)) {
+    const [full, upstream, counts, remote, ref, oid, target] = line.split('\t')
+    if (full === 'refs/remotes/origin/HEAD') { base = target.replace(/^refs\/remotes\/origin\//, ''); continue }
+    const name = full.slice('refs/heads/'.length)
+    tips.set(name, { upstream, gone: counts === 'gone', oid })
     if (name === branch && remote && remote !== '.' && ref.startsWith('refs/heads/')) {
       destination = { remote, ref }
     }
@@ -159,8 +168,8 @@ export function inspect(cwd, git = findGit(undefined, cwd), opening = true) {
       behind: Number(counts.match(/behind (\d+)/)?.[1] ?? 0),
       ahead: Number(counts.match(/ahead (\d+)/)?.[1] ?? 0)
     }
-    return name
-  })
+  }
+  const branches = [...tips.keys()]
   const tracking = comparisons[branch] ?? null
   const commits = recent(run, head, trees)
   const label = unborn ? branch + ' · unborn' :
@@ -169,6 +178,7 @@ export function inspect(cwd, git = findGit(undefined, cwd), opening = true) {
   const status = working.map(([path, code]) => code + '  ' + path).join('\n')
   const files = [...new Set(run('ls-files', '-z', '--cached', '--others', '--exclude-standard').split('\0').filter(Boolean))].sort()
   const result = { root, label, head, ...progress(run), history, status, commits, trees, branches, comparisons, tracking, destination, hasRemote, working, files }
+  result.reminders = reminders(result, run, branch, tips, base, prunable)
   if (opening) result.watchDirs = watchRoots(root, run)
   return result
 }
@@ -384,7 +394,7 @@ const branchOf = label => label.slice(0, label.lastIndexOf(' · '))
 
 // Act only on what the window listed. Another program can change the repository meanwhile.
 // Answers with a question when the user has to decide, or a notice about a finished commit.
-export function write({ root, action, paths = [], message, staged, label, head, branch, anyway, destination, automatic }, git, timeout) {
+export function write({ root, action, paths = [], message, staged, label, head, branch, anyway, destination, automatic, cleanup }, git, timeout) {
   if (realpathSync.native(root) !== root) throw Error('Repository location changed. Reopen the repository.')
   if (paths.some(path => typeof path !== 'string' || !path || path.includes('\0'))) throw Error('Invalid file path')
   const { run } = repository(root, git)
@@ -396,6 +406,36 @@ export function write({ root, action, paths = [], message, staged, label, head, 
   const names = (...args) => {
     const fields = run('diff', '--cached', '--name-status', '-z', '--no-renames', '--ignore-submodules=none', ...args).split('\0')
     return fields.flatMap((field, i) => i % 2 || i + 1 >= fields.length ? [] : [[fields[i + 1], field]])
+  }
+  if (action === 'remove') {
+    const item = inspect(root, git, false).reminders.find(item => item.action === 'Remove' &&
+      item.path === cleanup?.path && item.branch === cleanup.branch && item.head === cleanup.head && item.base === cleanup.base)
+    if (!item) throw Error('The worktree or its merge status changed. Review the updated reminders.')
+    const target = repository(item.path, git)
+    const common = read => realpathSync.native(read('rev-parse', '--path-format=absolute', '--git-common-dir'))
+    if (target.root !== realpathSync.native(item.path) || common(target.run) !== common(run) ||
+        target.run('symbolic-ref', 'HEAD') !== 'refs/heads/' + item.branch || progress(target.run).operation)
+      throw Error('The worktree changed or has an operation in progress. Check it before removing it.')
+    const entries = target.run('status', '--porcelain=v1', '-z', '--untracked-files=normal',
+      '--ignored=matching', '--ignore-submodules=none').split('\0').filter(Boolean)
+    if (entries.some(entry => !entry.startsWith('!! ')))
+      throw Error('Nothing was removed. Review changes or untracked files in ' + item.path + ' first.')
+    const ignored = entries.map(entry => entry.slice(3))
+    if (ignored.length && JSON.stringify(ignored) !== JSON.stringify(cleanup.ignored)) {
+      const summary = ignored.slice(0, 5).join('\n') + (ignored.length > 5 ? '\n… and ' + (ignored.length - 5) + ' more' : '')
+      return { ignored, question: 'Removing ' + item.path + ' will also permanently delete ignored files and folders, including their contents:\n\n' +
+        summary + '\n\nRemove this worktree and local branch ' + item.branch + ' anyway?' }
+    }
+    outcome(act('', ['worktree', 'remove', '--', item.path]))
+    try {
+      const ref = 'refs/heads/' + item.branch
+      if (run('rev-parse', '--verify', ref) !== item.head) throw Error('The branch tip changed.')
+      run('merge-base', '--is-ancestor', item.head, 'refs/heads/' + item.base)
+      outcome(act('', ['branch', '-d', '--', item.branch]))
+    } catch (error) {
+      throw Error('Worktree removed. Could not delete local branch ' + item.branch + '.\n' + error.message)
+    }
+    return {}
   }
   if (action === 'fetch') {
     if (!run('remote')) throw Error('No remote is configured for this repository.')

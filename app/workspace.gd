@@ -39,7 +39,15 @@ var results := ItemList.new()
 
 var top := HBoxContainer.new()
 var tree_button: Button
-var search_button: Button
+var reminder_strip := Control.new()
+var loop_actions := HBoxContainer.new()
+var reminder_offset := 0.0
+var reminder_glow := reminder_style(false)
+var reminder_hover := reminder_style(true)
+var glow_phase := 0.0
+var quick_actions := HBoxContainer.new()
+var dismissed := {}
+var reminders := []
 var jump: Button
 var source := preload("res://commit.gd").new(self)
 var warning: Button # shows while the repository cannot be read
@@ -90,19 +98,12 @@ func _ready():
 	tree_button = button(top,"main  ▾",switch_tree)
 	tree_button.clip_text = true
 	tree_button.custom_minimum_size.x = 150
-	search_button = button(top,"Search commits or files",search)
-	search_button.size_flags_horizontal = SIZE_EXPAND_FILL
-	search_button.clip_text = true
-	search_button.flat = false
-	var field := skin()
-	field.bg_color = PanelView.FIELD
-	field.border_color = PanelView.BORDER
-	field.set_corner_radius_all(8)
-	field.set_content_margin_all(4)
-	search_button.add_theme_stylebox_override("normal",field)
-	search_button.add_theme_color_override("font_color",PanelView.INK)
-	button(top,"−",zoom.bind(ZOOM_OUT))
-	button(top,"+",zoom.bind(ZOOM_IN))
+	reminder_strip.clip_contents = true
+	reminder_strip.size_flags_horizontal = SIZE_EXPAND_FILL
+	top.add_child(reminder_strip)
+	for row in [quick_actions,loop_actions]:
+		reminder_strip.add_child(row)
+		row.add_theme_constant_override("separation",12)
 	warning = button(top,"Not updating",show_trouble)
 	warning.add_theme_color_override("font_color",PanelView.GOLD)
 	warning.hide()
@@ -182,6 +183,7 @@ func reset():
 		face(orbit.target.panel)
 
 func _process(delta):
+	layout_reminders(delta)
 	walk(PACE*minf(delta,0.034))
 	if not zoom_keys_down.is_empty():
 		hold_zoom(minf(delta,0.034))
@@ -206,6 +208,7 @@ func refit():
 	close_history_menu()
 	cancel()
 	orbit.sharpen()
+	tree_button.custom_minimum_size.x = clampf(size.x-540,60,150)
 	top.get_parent().position = Vector2(16,10)
 	top.get_parent().size = Vector2(size.x-32,44)
 	if dialog.visible:
@@ -233,6 +236,146 @@ func prompt():
 	results.hide()
 	dialog.show()
 
+func update_reminders():
+	var items: Array = snapshot.get("reminders",[])
+	var hidden: Array = dismissed.get(snapshot.root,[]).filter(func(item): return item in items)
+	dismissed[snapshot.root] = hidden
+	var active := items.filter(func(item): return item not in hidden)
+	if active == reminders:
+		return
+	reminders = active
+	reminder_offset = 0.0
+	for row in [quick_actions,loop_actions]:
+		for child in row.get_children():
+			row.remove_child(child)
+			child.queue_free()
+		for item in reminders:
+			add_reminder_button(row,item)
+		row.reset_size()
+
+func add_reminder_button(row,item):
+	var caption: String = item.action
+	if caption in ["Open","Remove"]:
+		caption += " "+item.path.replace("\\","/").get_file()
+	elif caption == "Push":
+		caption += " %d" % snapshot.tracking.ahead
+	else:
+		caption = item.title
+	var shortcut := button(row,caption,show_reminders if item.action == "" else act_on_reminder.bind(item))
+	shortcut.tooltip_text = item.title+"\n"+item.detail
+	shortcut.flat = false
+	shortcut.mouse_default_cursor_shape = CURSOR_POINTING_HAND
+	shortcut.add_theme_color_override("font_color",PanelView.CYAN)
+	shortcut.add_theme_color_override("font_hover_color",Color.WHITE)
+	shortcut.add_theme_stylebox_override("normal",reminder_glow)
+	shortcut.add_theme_stylebox_override("hover",reminder_hover)
+	shortcut.add_theme_stylebox_override("pressed",reminder_hover)
+
+func reminder_style(highlight: bool) -> StyleBoxFlat:
+	var glow := StyleBoxFlat.new()
+	glow.bg_color = PanelView.PANEL_BG.lerp(PanelView.CYAN,0.31 if highlight else 0.13)
+	glow.border_color = Color(PanelView.CYAN,0.85)
+	glow.set_border_width_all(1)
+	glow.set_corner_radius_all(12)
+	glow.set_content_margin_all(3)
+	glow.content_margin_left = 12
+	glow.content_margin_right = 12
+	glow.shadow_color = Color(PanelView.CYAN,0.8 if highlight else 0.46)
+	glow.shadow_size = 5
+	return glow
+
+# Two identical rows meet at the seam. Keep buttons still while aiming or clicking.
+func layout_reminders(delta: float):
+	if reminders.is_empty():
+		return
+	# Both rows share one halo. Keep the label and border steady for readability.
+	glow_phase = 0.0 if orbit.reduced else fposmod(glow_phase+delta*TAU/3.2,TAU)
+	var strength := snappedf(0.46+0.18*sin(glow_phase),0.01)
+	if not is_equal_approx(reminder_glow.shadow_color.a,strength):
+		reminder_glow.shadow_color = Color(PanelView.CYAN,strength)
+	var width := reminder_strip.size.x
+	var span := quick_actions.size.x+12.0
+	var overflow := span > width
+	loop_actions.visible = overflow and not orbit.reduced
+	if not loop_actions.visible:
+		reminder_offset = 0.0
+	elif not dialog.visible and not reminder_strip.get_global_rect().has_point(get_global_mouse_position()) and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+		reminder_offset = fposmod(reminder_offset+minf(delta,0.05)*36.0,span)
+	var x := 6.0-reminder_offset
+	quick_actions.position = Vector2(x,(reminder_strip.size.y-quick_actions.size.y)*0.5).round()
+	loop_actions.position = quick_actions.position+Vector2(span,0)
+
+func show_reminders():
+	prompt()
+	var heading := Label.new()
+	heading.text = "Repository reminders   ·   %d" % reminders.size()
+	heading.add_theme_font_size_override("font_size",16)
+	options.add_child(heading)
+	if reminders.is_empty():
+		var empty := Label.new()
+		empty.text = "No active reminders."
+		options.add_child(empty)
+	else:
+		var scroll := ScrollContainer.new()
+		scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		scroll.custom_minimum_size.y = minf(size.y-145,mini(4,reminders.size())*78)
+		options.add_child(scroll)
+		var rows := VBoxContainer.new()
+		rows.size_flags_horizontal = SIZE_EXPAND_FILL
+		scroll.add_child(rows)
+		for item in reminders:
+			rows.add_child(HSeparator.new())
+			var row := HBoxContainer.new()
+			rows.add_child(row)
+			var copy := VBoxContainer.new()
+			copy.size_flags_horizontal = SIZE_EXPAND_FILL
+			row.add_child(copy)
+			var title := Label.new()
+			title.text = item.title
+			title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			copy.add_child(title)
+			var detail := Label.new()
+			detail.text = item.detail
+			detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			detail.add_theme_color_override("font_color",Color("adc5da"))
+			copy.add_child(detail)
+			if item.action != "":
+				button(row,item.action,act_on_reminder.bind(item))
+			var hide_item := button(row,"×",dismiss_reminder.bind(item))
+			hide_item.tooltip_text = "Dismiss for this session"
+	var footer := HBoxContainer.new()
+	footer.alignment = BoxContainer.ALIGNMENT_END
+	options.add_child(footer)
+	if not dismissed[snapshot.root].is_empty():
+		button(footer,"Restore dismissed",func():
+			dismissed.erase(snapshot.root)
+			update_reminders()
+			show_reminders())
+	button(footer,"Close",dialog.hide)
+	center_dialog()
+
+func dismiss_reminder(item):
+	dismissed[snapshot.root].append(item)
+	update_reminders()
+	show_reminders()
+
+func act_on_reminder(item):
+	if item not in reminders or source.busy() or worker.is_started():
+		return
+	dialog.hide()
+	match item.action:
+		"Changes":
+			working_tree()
+			face(2)
+		"History": head()
+		"Open": read_tree(item.path)
+		"Remove":
+			source.ask("Remove the worktree at\n%s\n\nand delete local branch %s?\n\nGitPal will check that the worktree is clean and the branch is still merged into %s. Remote branches are unaffected." % [item.path,item.branch,item.base],
+				source.remove_worktree.bind(item))
+		"Push","Sync…":
+			if data.remote_action == item.action:
+				remote_action()
+
 func menu():
 	prompt()
 	if data.mode != "Graph" and selected_text() != "":
@@ -240,6 +383,7 @@ func menu():
 	button(options,"Switch repository…",switch_tree)
 	if data.live and not snapshot.get("chooser",false):
 		button(options,"Fetch",source.fetch)
+		button(options,"Reminders…",show_reminders)
 		button(options,"Auto-fetch every 3 minutes   /   "+("On" if auto_fetch else "Off"),toggle_auto_fetch)
 		if fetch_error != "":
 			button(options,"Last auto-fetch failed…",source.explain.bind(fetch_error,"Auto-fetch failed"))
@@ -416,6 +560,7 @@ func apply_repo(info, keep := false):
 	confirmed()
 	snapshot.merge(info,true)
 	data.attach(snapshot)
+	update_reminders()
 	get_window().title = "GitPal %s  |  %s  |  %s" % [snapshot.version,snapshot.label,snapshot.root]
 	tree_button.text = "Open repository…" if snapshot.get("chooser",false) else snapshot.root.replace("\\","/").get_file()+"  ▾"
 	tree_button.tooltip_text = snapshot.root
@@ -564,6 +709,7 @@ func merge_repo(info, asked = {}):
 	var spot = spotted()
 	snapshot.merge(info,true)
 	data.update_repo(snapshot)
+	update_reminders()
 	data.lines = lines
 	data.markup = markup
 	get_window().title = "GitPal %s  |  %s  |  %s" % [snapshot.version,snapshot.label,snapshot.root]

@@ -308,6 +308,11 @@ func transfer(action: String, head: String, label: String, destination: Dictiona
 	hold("Pulling…" if action == "pull" else "Pushing…")
 	next()
 
+func remove_worktree(item: Dictionary):
+	queue.append({"action":"remove","cleanup":item})
+	hold("Checking and removing worktree…")
+	next()
+
 func switch_branch(branch: String):
 	queue.append({"action":"switch", "branch":branch, "label":w.snapshot.label, "head":w.snapshot.head})
 	hold("Switching branches…")
@@ -410,6 +415,9 @@ func written(result: Dictionary):
 		w.fetch_error = result.get("error","")
 	elif result.has("question"):
 		halt()
+		if step.action == "remove":
+			ask(result.question,remove_worktree.bind(step.cleanup.merged({"ignored":result.ignored},true)))
+			return
 		ask(result.question,func():
 			queue.append({"action":step.action, "paths":step.paths, "anyway":true})
 			next())
@@ -419,7 +427,7 @@ func written(result: Dictionary):
 		# The commit may exist all the same. Then the text says what is known.
 		explain(result.error,"" if result.error.begins_with("Check the repository") else "Git could not "+step.action)
 		return
-	elif step.action in ["switch","fetch","pull","push"]:
+	elif step.action in ["switch","fetch","pull","push","remove"]:
 		if step.action == "fetch":
 			w.fetch_error = ""
 		blocked = false
