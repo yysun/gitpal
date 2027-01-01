@@ -77,11 +77,32 @@ function childrenFirst(commits) {
   return [...placed]
 }
 
-// Recent commits of every local branch, always including HEAD's newest 100.
+// The worktrees of this repository in Git's order. Skip those whose folder was deleted.
+function worktrees(root, run) {
+  const trees = run('worktree', 'list', '--porcelain').split(/\n\n/).map(block => {
+    const lines = block.split('\n')
+    const value = key => lines.find(line => line.startsWith(key + ' '))?.slice(key.length + 1) ?? ''
+    return { path: value('worktree'), head: value('HEAD'), detached: lines.includes('detached'), current: false,
+      gone: lines.some(line => /^prunable( |$)/.test(line)) }
+  })
+  const real = path => { try { return realpathSync.native(path) } catch { return path } }
+  // A submodule's main worktree is listed by its Git directory, so it can match no path.
+  const open = trees[Math.max(0, trees.findIndex(tree => real(tree.path) === root))]
+  Object.assign(open, { path: root, current: true })
+  // Tools often give every worktree the same folder name. Add the parent to those.
+  const name = (tree, parts = 1) => tree.path.split(/[\\/]/).slice(-parts).join('/')
+  const listed = trees.filter(tree => tree.current || (!tree.gone && tree.head))
+  return listed.map(({ gone, ...tree }) => ({ ...tree,
+    name: name(tree, listed.filter(t => name(t) === name(tree)).length > 1 ? 2 : 1) }))
+}
+
+// Recent commits of every local branch and worktree, always including HEAD's newest 100.
 // Before the first commit on a branch there is no HEAD to add.
-function recent(run, head) {
+function recent(run, head, trees) {
   const found = new Map()
-  for (const range of head ? [['-200', '--branches', head], ['-100', head]] : [['-200', '--branches']]) {
+  const tips = [...new Set(trees.filter(tree => tree.detached && !tree.current).map(tree => tree.head))]
+  const all = ['-200', '--ignore-missing', '--branches', ...tips]
+  for (const range of head ? [[...all, head], ['-100', head]] : [all]) {
     const log = run('log', ...range, '-z', '--no-show-signature', '--no-notes', '--decorate=full',
       '--no-patch', '--format=%H%x00%cs%x00%s%x00%an%x00%P%x00%D', '--').split('\0')
     for (let i = 0; i + 5 < log.length; i += 6) {
@@ -91,7 +112,8 @@ function recent(run, head) {
       // Git hides the parents where a shallow clone stops. Name one that is
       // never listed, so the commit does not look like the first.
       if (!known.length && refs.split(', ').includes('grafted')) known.push('shallow')
-      found.set(oid, { oid, date, subject, author, parents: known, refs: labels(refs) })
+      found.set(oid, { oid, date, subject, author, parents: known, refs: [...labels(refs),
+        ...trees.filter(tree => tree.head === oid && !tree.current).map(tree => ({ name: tree.name, kind: 'worktree' }))] })
     }
   }
   return childrenFirst([...found.values()])
@@ -105,13 +127,14 @@ export function inspect(cwd, git = findGit(undefined, cwd), opening = true) {
   const unborn = header.startsWith('## No commits yet on ') || header.startsWith('## Initial commit on ')
   const branch = header.replace(/^## (No commits yet on |Initial commit on )?/, '').split('...')[0]
   const head = unborn ? '' : run('rev-parse', '--verify', 'HEAD^{commit}')
-  const commits = recent(run, head)
+  const trees = worktrees(root, run)
+  const commits = recent(run, head, trees)
   const label = unborn ? branch + ' · unborn' :
     (branch === 'HEAD (no branch)' ? 'Detached HEAD' : branch) + ' · ' + head.slice(0, 10)
   const history = commits.map(c => c.oid.slice(0, 8) + '   ' + c.date + '   ' + c.subject + '   ·   ' + c.author).join('\n')
   const status = working.map(([path, code]) => code + '  ' + path).join('\n')
   const files = [...new Set(run('ls-files', '-z', '--cached', '--others', '--exclude-standard').split('\0').filter(Boolean))].sort()
-  const result = { root, label, head, history, status, commits, working, files }
+  const result = { root, label, head, history, status, commits, trees, working, files }
   if (opening) result.watchDirs = watchRoots(root, run)
   return result
 }
@@ -180,7 +203,7 @@ export function initial(cwd, git) {
   catch (error) {
     if (!/^fatal: not a git repository \(or /.test(error.cause?.stderr)) throw error
     return { root: realpathSync.native(cwd), chooser: true, label: 'Open a repository',
-      working: [], commits: [], files: [], history: '', status: '' }
+      working: [], commits: [], trees: [], files: [], history: '', status: '' }
   }
 }
 

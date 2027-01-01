@@ -4,6 +4,8 @@ Story `graph-deck` · 2026-12-31 · Requirements
 
 The row count and text sizes below are superseded by [denser-panels](../../../../done/2026/12/31/denser-panels.md), and the size of filled text by [full-width-mode](../../../../done/2026/12/31/full-width-mode.md).
 
+Later the same day the user asked for worktrees too. The graph also labels the repository's other worktrees by folder name, and lists the commits of detached ones. With more than one worktree, tabs above the graph show them all in a fixed order and switch the window between them, keeping the framing.
+
 ## Problem and outcome
 
 Someone checking a repository from Codex cannot see how branches relate. With real repositories the Viewer draws unconnected dots, reads only HEAD's history and labels nothing but HEAD. It shows 12 commits and leaves wide empty bands above and below.

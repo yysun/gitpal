@@ -256,7 +256,7 @@ func switch_tree():
 	tree_button.text = "preview  ▾" if data.tree else "main  ▾"
 	reset_view()
 
-func reset_view():
+func reset_view(keep := false):
 	jump.text = "Jump to HEAD"
 	jump.disabled = data.live and data.head < 0
 	back.clear()
@@ -265,23 +265,25 @@ func reset_view():
 	for panel in panels:
 		panel.offset = 0
 		panel.hover = -1
+		panel.over = -1
 	panels[0].expanded = ["src"]
 	panels[1].editor.text = ""
 	data.lines = ""
 	if data.live and data.head >= 0:
 		reveal(data.head)
 	refresh()
-	focus(-1)
+	if not keep:
+		focus(-1)
 
 var recent := []
 
-func apply_repo(info):
+func apply_repo(info, keep := false):
 	snapshot.merge(info,true)
 	data.attach(snapshot)
 	get_window().title = "GitPal %s  |  %s  |  %s" % [snapshot.version,snapshot.label,snapshot.root]
 	tree_button.text = "Open repository…" if snapshot.get("chooser",false) else snapshot.root.replace("\\","/").get_file()+"  ▾"
 	tree_button.tooltip_text = snapshot.root
-	reset_view()
+	reset_view(keep)
 	if snapshot.get("chooser",false):
 		chooser()
 	else:
@@ -417,7 +419,7 @@ func chooser(found = null):
 	button(options,"Find local repositories…",pick.bind(true))
 	var paths = recent if found == null else found.roots
 	var heading := Label.new()
-	heading.text = "Recent repositories" if found == null else "Found %d repositories" % paths.size()
+	heading.text = "Recent repositories" if found == null else "Worktrees" if found.has("worktrees") else "Found %d repositories" % paths.size()
 	if found != null and found.partial:
 		heading.text += "  ·  Partial scan"
 	if paths.is_empty() and found == null:
@@ -501,7 +503,7 @@ func complete(result):
 			chooser(result)
 		"inspect":
 			result.chooser = false
-			apply_repo(result)
+			apply_repo(result,pending.get("keep",false))
 		"changes":
 			back.clear()
 			data.select(pending.id)
@@ -727,8 +729,21 @@ func forward(event, local):
 	copy.global_position = local
 	panels[1].get_viewport().push_input(copy,true)
 
+# Opening a worktree keeps the framing, unlike opening another repository.
+func open_tree(i):
+	if i == data.trees.size():
+		chooser({"roots":data.trees.map(func(tree): return tree.path), "partial":false, "worktrees":true})
+	elif not data.trees[i].current:
+		read_repo("inspect",data.trees[i].path)
+		pending.keep = true
+
 func activate(i,p,double):
 	var panel = panels[i]
+	var tab: int = panel.tab_at(p)
+	if tab >= 0:
+		if not double:
+			open_tree(tab)
+		return
 	var leaving: bool = (filled(2) if i == 2 else i == 1 and data.mode != "Graph") and p.y >= 52 and p.y < panel.TOP and p.x < 100
 	if double and p.y < panel.TOP and not leaving:
 		if filled(i):
@@ -825,13 +840,15 @@ func _input(event):
 		orbit.point(pos)
 		if previous_hover >= 0 and previous_hover != i:
 			panels[previous_hover].hover = -1
+			panels[previous_hover].over = -1
 			panels[previous_hover].redraw()
 		previous_hover = i
 		if i >= 0:
 			panels[i].hover = panels[i].row_at(p)
+			panels[i].over = panels[i].tab_at(p)
 			panels[i].redraw()
 		# Show what a drag would do: turn the view or pick up a panel.
-		Input.set_default_cursor_shape(Input.CURSOR_MOVE if i < 0 else Input.CURSOR_DRAG if p.y < panels[i].TOP else Input.CURSOR_ARROW)
+		Input.set_default_cursor_shape(Input.CURSOR_MOVE if i < 0 else Input.CURSOR_POINTING_HAND if panels[i].over >= 0 else Input.CURSOR_DRAG if p.y < panels[i].TOP else Input.CURSOR_ARROW)
 		if editing:
 			forward(event,p)
 		return

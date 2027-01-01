@@ -8,7 +8,8 @@ const CYAN = Color("61edff")
 const GREEN = Color("69edb4")
 const GOLD = Color("ffd26d")
 const VIOLET = Color("bda4ff")
-const LANES = [CYAN, GREEN, GOLD, VIOLET, Color("ff938e"), Color("7fb2ff"), Color("f59fe0"), Color("9aa9b8")]
+const BLUE = Color("7fb2ff")
+const LANES = [CYAN, GREEN, GOLD, VIOLET, Color("ff938e"), BLUE, Color("f59fe0"), Color("9aa9b8")]
 const CODE = preload("res://code.tres")
 const ROW = 24
 const TOP = 92
@@ -21,6 +22,7 @@ var expanded := ["src"]
 var offset := 0.0
 var wanted := 0.0
 var hover := -1
+var over := -1 # the worktree tab under the pointer
 var editor := TextEdit.new()
 var font := ThemeDB.fallback_font
 
@@ -153,14 +155,71 @@ func link(from: Vector2, to: Vector2, lane: int, pending := false):
 	else:
 		draw_line(from,to,LANES[lane%LANES.size()],2,true)
 
-func chip(x: float,y: float,s: String,c: Color,widest := 130.0) -> float:
-	# Similar branches often differ only at the end, so shorten the middle.
+func width_of(s: String,px: int) -> float:
+	return font.get_string_size(s,HORIZONTAL_ALIGNMENT_LEFT,-1,sized(px)).x
+
+# Similar names often differ only at the end, so shorten the middle.
+func shorten(s: String,px: int,widest: float) -> String:
 	var text := s
 	var kept := s.length()
-	while kept > 2 and font.get_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,-1,sized(12)).x > widest-14:
+	while kept > 2 and width_of(text,px) > widest:
 		kept -= 1
 		text = s.left(kept/2)+"…"+s.right(kept-kept/2)
-	var width := font.get_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,-1,sized(12)).x+14
+	return text
+
+# One tab per worktree, in Git's order so they stay put when another is opened.
+# The open one always shows. A last tab counts those that do not fit.
+func tabs() -> Array:
+	if index != 1 or not data.live or data.mode != "Graph" or data.trees.size() < 2:
+		return []
+	var texts: Array = data.trees.map(func(tree): return shorten(tree.name,13,150 if wide() else 80))
+	var widths: Array = texts.map(func(text): return width_of(text,13)+26)
+	var room := size.x-28
+	if widths.reduce(func(sum,width): return sum+width+4,0.0) > room:
+		room -= 50
+	var order := range(texts.size())
+	order.sort_custom(func(a,b): return data.trees[a].current and not data.trees[b].current or data.trees[a].current == data.trees[b].current and a < b)
+	var shown := []
+	for i in order:
+		room -= widths[i]+4
+		if room < 0:
+			break
+		shown.append(i)
+	shown.sort()
+	var result := []
+	var x := 14.0
+	for i in shown:
+		result.append({"tree":i, "text":texts[i], "rect":Rect2(x,55,widths[i],TOP-63)})
+		x += widths[i]+4
+	if shown.size() < texts.size():
+		result.append({"tree":texts.size(), "text":"+%d" % (texts.size()-shown.size()), "rect":Rect2(x,55,46,TOP-63)})
+	return result
+
+# A worktree's position, their number for the last tab, or -1 outside the tabs.
+func tab_at(p: Vector2) -> int:
+	for tab in tabs():
+		if tab.rect.has_point(p):
+			return tab.tree
+	return -1
+
+# Worktrees are blue here and on commits. The working tree row below is gold.
+func draw_tabs():
+	var base := TOP-7.0
+	draw_line(Vector2(5,base),Vector2(size.x-5,base),Color(BLUE,0.55),1)
+	for tab in tabs():
+		var current: bool = tab.tree < data.trees.size() and data.trees[tab.tree].current
+		var style := StyleBoxFlat.new()
+		style.bg_color = Color("2c4f8c" if current else "1b3a66" if tab.tree == over else "112a4a")
+		style.corner_radius_top_left = 7
+		style.corner_radius_top_right = 7
+		draw_style_box(style,tab.rect)
+		label(tab.rect.position.x+13,75,tab.text,INK if current or tab.tree == over else BLUE,13)
+		if current:
+			draw_rect(Rect2(tab.rect.position.x,base-2,tab.rect.size.x,3),BLUE)
+
+func chip(x: float,y: float,s: String,c: Color,widest := 130.0) -> float:
+	var text := shorten(s,12,widest-14)
+	var width := width_of(text,12)+14
 	box(Rect2(x,y+3,width,18),Color(c,0.2),5)
 	label(x+7,y+16,text,c,12)
 	return x+width+6
@@ -173,7 +232,7 @@ func graph(id: int,y: float):
 			link(Vector2(lane_x(0),middle),Vector2(lane_x(0),y+ROW),0,true)
 		draw_circle(Vector2(lane_x(0),middle),5,Color("092644"))
 		draw_circle(Vector2(lane_x(0),middle),5,GOLD,false,2,true)
-		label(x,y+17,"Working tree")
+		label(x,y+17,"Working tree",GOLD)
 		chip(x+92,y,data.subject(id),GOLD if data.working else MUTED)
 		return
 	var row: Dictionary = data.lane_row(id)
@@ -199,7 +258,7 @@ func graph(id: int,y: float):
 			x = chip(x,y,"+%d" % (refs.size()-i),MUTED)
 			break
 		var title: String = data.KINDS[refs[i].kind]+refs[i].name
-		x = chip(x,y,title,{"branch":GREEN,"remote":VIOLET,"tag":GOLD}[refs[i].kind],minf(room,widest))
+		x = chip(x,y,title,{"branch":GREEN,"remote":VIOLET,"tag":GOLD,"worktree":BLUE}[refs[i].kind],minf(room,widest))
 	label(x,y+17,data.subject(id),INK,14,int(size.x-(188 if wide() else 18)-x))
 	if not wide():
 		return
@@ -215,7 +274,8 @@ func _draw():
 			var value = rows[r]
 			var selected: bool = value == data.revision if index == 1 else value == data.file
 			if selected or r == hover:
-				box(Rect2(10,y+1,size.x-24,ROW-2),Color("164665" if selected else "103451"))
+				var gold: bool = index == 1 and data.live and value == -1
+				box(Rect2(10,y+1,size.x-24,ROW-2),Color(GOLD,0.2 if selected else 0.1) if gold else Color("164665" if selected else "103451"))
 			match index:
 				0:
 					if folders.has(value):
@@ -242,9 +302,14 @@ func _draw():
 			label(20,73,"‹ Back",CYAN)
 			label(110,73,data.mode+"    /    "+data.file,CYAN,14,int(size.x-130))
 		else:
-			label(20,73,"Graph",CYAN)
-			label(110,73,"History   /   %d commits" % (data.commits.size() if data.live else rows.size()),MUTED)
-			draw_line(Vector2(18,89),Vector2(62,89),CYAN,3)
+			# Worktree tabs take the second line, so the count moves up beside the title.
+			var tabbed := not tabs().is_empty()
+			label(110,36 if tabbed else 73,"History   /   %d commits" % (data.commits.size() if data.live else rows.size()),MUTED)
+			if tabbed:
+				draw_tabs()
+			else:
+				label(20,73,"Graph",CYAN)
+				draw_line(Vector2(18,89),Vector2(62,89),CYAN,3)
 	elif index == 2:
 		if returns:
 			label(20,73,"‹ Back",CYAN)

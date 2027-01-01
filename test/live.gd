@@ -225,6 +225,36 @@ func graph_rows():
 	write("nudge","x")
 	await until(func(): return w.data.files().has("nudge"),"nudge")
 	check(graph.offset == 9,"working tree row anchor")
+	# A second worktree brings tabs, which switch between them and stay in order.
+	check(graph.tabs().is_empty(),"no tabs for one worktree")
+	git(["worktree","add","-b","linked",config.base.path_join("linked tree")])
+	await until(func(): return w.data.trees.size() == 2,"worktree appears")
+	check(graph.offset == 9 and graph.rows[0] == -1,"tabs keep the view")
+	var tab = func(i): return graph.tabs()[i].rect.get_center()
+	check(graph.tabs().map(func(t): return t.tree) == [0,1],"two tabs")
+	w.activate(1,tab.call(0),false)
+	check(not w.worker.is_started(),"open tab does nothing")
+	w.focus(1)
+	var pose = w.orbit.target.duplicate()
+	w.activate(1,tab.call(1),true)
+	check(not w.worker.is_started(),"second press of a double-click")
+	w.activate(1,tab.call(1),false)
+	await loaded()
+	check(w.snapshot.root.ends_with("linked tree") and w.data.working == 0 and w.data.trees[1].current,"tab opens worktree")
+	check(w.orbit.target == pose,"tab keeps the framing")
+	w.activate(1,tab.call(0),false)
+	await loaded()
+	check(w.snapshot.root == config.a and w.data.trees[0].current,"back to the first worktree")
+	# The open worktree stays visible when the tabs overflow. The last tab lists them all.
+	var trees = w.data.trees
+	w.data.trees = range(30).map(func(i): return {"name":"worktree number %d" % i,"path":trees[mini(i,1)].path,"current":i == 29})
+	var shown = graph.tabs()
+	check(shown.size() < 30 and shown[-2].tree == 29 and shown[-1].tree == 30 and shown[-1].text == "+%d" % (31-shown.size()),"overflow")
+	check(shown[-1].rect.end.x <= graph.size.x-10,"tabs fit")
+	w.activate(1,shown[-1].rect.get_center(),false)
+	check(w.dialog.visible and w.options.get_child(-2).item_count == 30,"all worktrees")
+	w.dialog.hide()
+	w.data.trees = trees
 
 func run():
 	root.size = Vector2i(1000,650)

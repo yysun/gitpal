@@ -98,6 +98,31 @@ test('history relates local branches and always includes HEAD', t => {
   assert.equal(view.ids[0], tip, 'an orphan checkout keeps the other branches')
 })
 
+test('history labels other worktrees and lists detached ones', t => {
+  const { base, root, git, run } = fixture(t)
+  const initialCommit = String(run('rev-parse', 'HEAD')).trim()
+  const user = ['-c', 'user.name=T', '-c', 'user.email=t@example.org', '-c', 'commit.gpgsign=false']
+  const [feature, one, two, gone] = ['feature é', '1/A', '2/A', 'gone'].map(name => join(base, name))
+  run('worktree', 'add', '-q', '-b', 'feature', feature)
+  for (const dir of [one, two, gone]) run('worktree', 'add', '-q', '--detach', dir)
+  execFileSync(git, ['-C', one, ...user, 'commit', '-q', '--allow-empty', '-m', 'Detached work'], { windowsHide: true })
+  rmSync(gone, { recursive: true })
+  const names = (dir, subject) => inspect(dir, git).commits.find(c => c.subject === subject).refs
+    .filter(ref => ref.kind === 'worktree').map(ref => ref.name).sort()
+  assert.deepEqual(names(root, 'Detached work'), ['1/A'])
+  assert.deepEqual(names(root, 'Initial'), ['2/A', 'feature é'])
+  assert.deepEqual(names(feature, 'Initial'), ['2/A', root.split(/[\\/]/).slice(-2).join('/')].sort())
+  assert.equal(inspect(one, git).commits.find(c => c.subject === 'Detached work').refs.length, 0, 'the open worktree is HEAD')
+  const { head, trees } = inspect(root, git)
+  assert.equal(head, initialCommit)
+  const main = root.split(/[\\/]/).slice(-2).join('/')
+  const listed = trees => trees.map(tree => [tree.name, tree.detached, tree.current])
+  assert.deepEqual(listed(trees)[0], [main, false, true])
+  assert.deepEqual(listed(trees).sort(), [['1/A', true, false], ['2/A', true, false], [main, false, true], ['feature é', false, false]].sort())
+  assert.deepEqual(inspect(one, git).trees.map(tree => tree.name), trees.map(tree => tree.name), 'the order does not depend on the open one')
+  assert.deepEqual(inspect(one, git).trees.filter(tree => tree.current).map(tree => tree.name), ['1/A'])
+})
+
 test('empty repositories and shallow clones', t => {
   const { base, root, other, git, run } = fixture(t)
   assert.deepEqual([inspect(other, git).head, inspect(other, git).commits], ['', []])

@@ -10,12 +10,13 @@ const SUBJECTS = ["Keep the selected commit in view", "Polish the worktree switc
 	"Refresh the alpine theme", "Group files by folder", "Handle empty branches", "Update documentation"]
 const AUTHORS = ["A. Chen", "S. Park", "M. Rivera", "Y. Sun"]
 const Lanes = preload("res://lanes.gd")
-const KINDS := {"branch":"", "remote":"", "tag":"tag: "}
+const KINDS := {"branch":"", "remote":"", "tag":"tag: ", "worktree":"worktree: "}
 var live := false
 var chooser := false
 var working := 0
 var graph := {"rows":[], "lanes":1}
 var commits := []
+var trees := []
 var paths := []
 var codes := {}
 var branch := ""
@@ -62,6 +63,7 @@ func attach(snapshot):
 
 func update_repo(snapshot):
 	commits = snapshot.commits
+	trees = snapshot.get("trees",[])
 	paths = snapshot.files
 	branch = snapshot.label
 	chooser = snapshot.get("chooser",false)
