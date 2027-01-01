@@ -357,6 +357,32 @@ func steps():
 	await until(func(): return w.data.codes.is_empty(),"all committed")
 	w.step(1)
 	check(w.data.file == "s3" and w.data.beside(1) == "" and not w.worker.is_started(),"nothing left")
+	write("s1","changed after the open file left")
+	await until(func(): return w.data.codes.size() == 1,"a later change")
+	check(w.data.beside(1) == "s1","a file that changes later is not skipped")
+	# Opening a low row makes Changes shorter. The row stays in view, also when others push it down.
+	for i in 60:
+		write("t%02d" % i,"x")
+	await until(func(): return w.data.codes.has("t59"),"a long list")
+	w.working_tree()
+	w.focus(-1)
+	await create_timer(0.8).timeout
+	var list = w.panels[2]
+	var low = list.row_at(Vector2(100,list.size.y-13-list.ROW))
+	w.activate(2,Vector2(100,list.size.y-13-list.ROW),false)
+	await loaded()
+	await create_timer(0.8).timeout
+	check(w.data.file == list.rows[low] and w.orbit.stable.panel == 1 and list.sees(low),"the open row stays in view")
+	for i in 5:
+		write("a%d" % i,"x")
+	await until(func(): return w.data.codes.has("a4"),"rows above")
+	check(list.sees(list.rows.find(w.data.file)),"in view after a refresh")
+	list.scroll(-9999)
+	write("a5","x")
+	await until(func(): return w.data.codes.has("a5"),"another row")
+	check(list.offset == 0,"a refresh leaves a list that was scrolled away")
+	w.open("s3","File",true)
+	await loaded()
 	# Opening another worktree closes the file, and a failed switch does not.
 	w.read_repo("inspect",config.base)
 	await loaded()

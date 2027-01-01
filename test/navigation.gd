@@ -597,6 +597,25 @@ func centers():
 	key(KEY_2)
 	rest()
 	check(d.mode == "Graph" and w.gesture.is_empty() and not o.moving,"keys during a turn")
+	# A key while a press holds a moving panel lets it finish.
+	for k in [KEY_2,KEY_BRACKETLEFT]:
+		w.show_center(true)
+		w.focus(-1)
+		rest()
+		key(KEY_4)
+		for n in 4:
+			o._process(1/60.0)
+		mouse(at(1,300,300))
+		key(k)
+		mouse(at(1,300,300),1,false)
+		rest()
+		check(o.stable.panel == 1 and not o.moving and o.pose.is_equal_approx(o.resolve(o.target)),"a held move goes on")
+	w.show_center(false)
+	w.step(1)
+	w.show_center(true)
+	while d.file != files[1]:
+		key(KEY_BRACKETRIGHT if files.find(d.file) < 1 else KEY_BRACKETLEFT)
+	w.show_center(false)
 	w.focus(-1)
 	rest()
 	# The same path in another commit is another diff.

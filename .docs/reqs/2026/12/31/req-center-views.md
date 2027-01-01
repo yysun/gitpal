@@ -18,7 +18,7 @@ The center becomes a place that shows one view at a time: History (the graph) or
 - [ ] Back goes from File to History in one step, however many files were read. At full width it still retraces list by list: diff, Changes, History, or file, Files.
 - [ ] A file opened from Changes shows its position, such as "2 of 7", with previous and next, also on `[` and `]`. They walk the Changes list it came from, even after another commit is selected, and stop at both ends. Changes highlights the file and keeps it in view while it lists the same commit. Files opened from Files or search have neither. The place a file was last opened from decides, even if it was already open.
 - [ ] While the next file is read, the previous one stays whole, header included. Nothing flashes unless the read is slow.
-- [ ] If the working tree changes while stepping, previous and next use the current list. When the open file has left it, next is the first remaining file after it and previous the last one before it, so none is skipped. There is then no count, and a direction with nothing left is disabled.
+- [ ] If the working tree changes while stepping, previous and next use the current list. When the open file has left it, its place is after the closest earlier file still listed, so files that stay or appear later are not skipped. There is then no count, and a direction with nothing left is disabled.
 - [ ] Existing navigation stays as it is, including dragging, full width, refresh and zero idle redraws.
 
 ## Constraints and scope

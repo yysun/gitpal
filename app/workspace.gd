@@ -378,6 +378,7 @@ func merge_repo(info):
 	if lines == data.lines and info.keys().all(func(k): return info[k] == snapshot[k]):
 		return
 	var anchors := []
+	var seen: bool = panels[2].sees(panels[2].marked())
 	for panel in panels:
 		# Commit positions shift on refresh, so remember ids from the top row down.
 		var row = floori(panel.offset/panel.ROW)
@@ -404,6 +405,8 @@ func merge_repo(info):
 			if places.has(key):
 				panel.scroll(places[key]*panel.ROW + anchor[1] - panel.offset)
 				break
+	if seen:
+		follow()
 	if changed:
 		put_back(spot)
 
@@ -659,13 +662,7 @@ func show_center(content: bool):
 	data.reading = content
 	panels[1].hover = -1
 	refresh()
-	if orbit.target.panel >= 0:
-		face_viewer()
-		return
-	cancel_pointer()
-	if orbit.place[1] != 1:
-		orbit.bring(1)
-	orbit.go(orbit.target)
+	face_viewer(orbit.target.panel < 0)
 
 func previous():
 	if filled(2):
@@ -680,8 +677,8 @@ func previous():
 		else:
 			face_viewer()
 
-# Content needs the wide middle position to be readable.
-func face_viewer():
+# Content needs the wide middle position to be readable. An overview can stay one.
+func face_viewer(overview := false):
 	titled = HERE
 	cancel_pointer()
 	if orbit.target.fill:
@@ -689,7 +686,7 @@ func face_viewer():
 	elif orbit.place[1] != 1:
 		orbit.bring(1)
 		orbit.go(orbit.target)
-	if orbit.target.panel != 1:
+	if orbit.target.panel != 1 and not overview:
 		face(1)
 
 func filled(i) -> bool:
@@ -773,6 +770,9 @@ func cancel_pointer():
 		forward(release,gesture.last)
 	elif gesture.get("kind") == "swap":
 		orbit.drop(gesture.order)
+	# A press on a moving panel holds it. Nothing else would let it go on.
+	if gesture.get("interrupted",false):
+		orbit.moving = true
 	gesture.clear()
 	orbit.held = false
 

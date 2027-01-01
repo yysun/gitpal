@@ -54,13 +54,19 @@ func _ready():
 	refresh()
 	resize(size)
 
+# The row to keep in view: the selected commit, or the open file in the list it came from.
+func marked() -> int:
+	return rows.find(data.revision) if index == 1 else rows.find(data.file) if index == 2 and data.follows() else -1
+
+func sees(row: int) -> bool:
+	return row >= 0 and row*ROW >= offset and TOP+(row+1)*ROW-offset <= size.y-12
+
 # A faced graph that gets shorter keeps its selected commit in view if it was.
+# Changes does so at any place, because opening a file from it can make it shorter.
 func resize(dim: Vector2, faced := false):
 	var hidden := 0.0
-	if index == 1 and faced:
-		var bottom: float = TOP+(rows.find(data.revision)+1)*ROW-offset
-		if bottom > TOP and bottom <= size.y-12:
-			hidden = maxf(0,bottom-dim.y+12)
+	if (faced or index == 2) and sees(marked()):
+		hidden = maxf(0,TOP+(marked()+1)*ROW-offset-dim.y+12)
 	size = dim
 	if index == 1:
 		editor.size = size - Vector2(24,TOP+12)

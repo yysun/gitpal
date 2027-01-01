@@ -8,7 +8,7 @@ Base d45433f. Implements [the requirements](../../../../reqs/2026/12/31/req-cent
 - **State.** `data.content` holds what is open (path, kind, full commit id, its short name, and the list it came from) and `data.reading` says whether it shows. `mode` and `file` are computed from them. Selecting a commit only clears `reading`.
 - **Opening is atomic.** A request holds the wanted content, and its result replaces content and text together. So an old diff never appears under a new name. Diff reads use the stored commit id, never a row or the selected commit. Reads for files and diffs show "Reading…" only after 300 ms.
 - **Back.** One number replaces the stack: the list to return to at full width.
-- **Lists.** A commit's list is copied on opening, as it cannot change. The working tree's is read from the latest status. The last list that held the open file is kept, and its order finds the neighbors still listed.
+- **Lists.** A commit's list is copied on opening, as it cannot change. The working tree's is read from the latest status. The last list that held the open file is kept, and its order finds the closest earlier file still listed. The neighbors follow from there in the current list.
 - **Same content.** Opening what is already open keeps its position but always replaces its origin: the list for previous and next, and the one for Back. The comparison includes the commit. An open diff is not read again unless its read failed. A local file is, because writes can outrun the watcher.
 - **Text.** The editor is updated while hidden, so refresh can restore its position. Carriage returns are dropped on arrival, because TextEdit drops them and the texts would never compare equal.
 

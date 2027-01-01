@@ -200,13 +200,16 @@ func beside(way: int) -> String:
 	if not content.get("listed",false):
 		return ""
 	var now := listing()
-	var order: Array = now if file in now else content.files
-	var i := order.find(file)+way
-	while i >= 0 and i < order.size():
-		if order[i] in now:
-			return order[i]
+	var i := now.find(file)
+	if i >= 0:
 		i += way
-	return ""
+	else:
+		# It has left the list. Its place is after the closest file before it that is still there.
+		var earlier: Array = content.files.slice(0,content.files.find(file)).filter(func(path): return path in now)
+		i = now.find(earlier.back()) if not earlier.is_empty() else -1
+		if way > 0:
+			i += 1
+	return now[i] if i >= 0 and i < now.size() else ""
 
 # Changes lists the same commit that the open file was picked from.
 func follows() -> bool:
