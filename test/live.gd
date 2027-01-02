@@ -771,9 +771,20 @@ func previews():
 	w.open("docs/gitpal.png","File")
 	await loaded()
 	check(panel.picture.visible and panel.picture.texture.get_size() == Vector2(48,32),"standalone image")
-	w.toggle_kind()
+	w.activate(1,panel.kind_area("Image").get_center(),false)
+	await loaded()
+	check(panel.picture.visible and w.data.mode == "File","Image keeps the open picture")
+	w.activate(1,panel.kind_area("Diff").get_center(),false)
 	await loaded()
 	check(panel.editor.visible and not panel.picture.visible and w.data.mode == "Diff","image diff")
+	check("Image" in panel.kinds() and "Text" not in panel.kinds(),"image diff offers Image")
+	var side = w.data.content.side
+	w.data.content.side = "staged"
+	check("Text" in panel.kinds() and "Image" not in panel.kinds(),"staged image diff offers Text")
+	w.data.content.side = side
+	w.activate(1,panel.kind_area("Image").get_center(),false)
+	await loaded()
+	check(panel.picture.visible and w.data.mode == "File","Image from an image diff")
 	write("invalid.png","not an image")
 	w.open("invalid.png","File")
 	await loaded()

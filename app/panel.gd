@@ -429,7 +429,10 @@ func kind_area(kind: String) -> Rect2:
 
 func kinds() -> Array:
 	var choices := ["Text","Diff"]
-	if picture.visible:
+	# A diff of a working tree image can show the picture next. Stored versions have no picture.
+	var image: bool = (data.live and data.mode == "Diff" and data.content.source == "" and data.content.side != "staged"
+		and data.file.get_extension().to_lower() in ["png","jpg","jpeg","webp"])
+	if picture.visible or image:
 		choices[0] = "Image"
 	# Diffs have no rendered body yet. The path identifies the available views.
 	if data.markup is Array or data.mode == "Diff" and markdown():
