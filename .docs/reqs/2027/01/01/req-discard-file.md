@@ -10,13 +10,13 @@ Decided by the user the same day: single-file discard, with a confirmation. The 
 
 ## Acceptance criteria
 
-- [ ] In Commit, each file under Changes has a discard sign beside +. Group headings, staged files and conflicts have none. The other signs, rows and keys work as before.
-- [ ] Pressing it always asks first and names the file and what will happen. Cancel changes nothing.
+- [x] In Commit, each file under Changes has a discard sign beside +. Group headings, staged files and conflicts have none. The other signs, rows and keys work as before.
+- [x] Pressing it always asks first and names the file and what will happen. Cancel changes nothing.
 - [ ] Confirming on an edited file returns it to its staged version, or else its last committed one. Staged changes stay staged. The file leaves Changes, also with Git LFS or another filter. The edited file is in the system Trash (Recycle Bin on Windows) before anything replaces it.
-- [ ] Confirming on a new file moves it to the Trash, including one marked with `git add -N`, which also leaves the list. Confirming on a deleted file brings it back.
-- [ ] Only the named file is touched, including names with spaces, brackets and accents, and a symbolic link rather than its target.
-- [ ] If the file or its staged version changed after the question appeared, or its open text or diff was out of date when the sign was pressed, nothing is discarded and the reason is given.
-- [ ] No sequence loses content: if the Trash refuses the file, it stays as it was. If another program writes the file again meanwhile, that version is not overwritten. If Git cannot restore the file afterwards, the message says that the edits are in the Trash. The file is then listed as deleted so the restore can be repeated, unless another program changed its staged version meanwhile. In that case nothing is restored and the message names the version that should have come back.
+- [x] Confirming on a new file moves it to the Trash, including one marked with `git add -N`, which also leaves the list. Confirming on a deleted file brings it back.
+- [x] Only the named file is touched, including names with spaces, brackets and accents, and a symbolic link rather than its target.
+- [x] If the file or its staged version changed after the question appeared, or its open text or diff was out of date when the sign was pressed, nothing is discarded and the reason is given.
+- [x] No sequence loses content: if the Trash refuses the file, it stays as it was. If another program writes the file again meanwhile, that version is not overwritten. If Git cannot restore the file afterwards, the message says that the edits are in the Trash. The file is then listed as deleted so the restore can be repeated, unless another program changed its staged version meanwhile. In that case nothing is restored and the message names the version that should have come back.
 - [ ] On Windows, a file on a drive without a Recycle Bin is refused, because Windows would delete it permanently.
 
 ## Constraints and scope
