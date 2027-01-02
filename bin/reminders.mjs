@@ -93,7 +93,7 @@ export function reminders(repo, run, branch, tips, base, prunable, edited) {
     const review = (kind, title, detail) => tree && !tree.current
       ? add(kind, title, detail + ' · ' + tree.name, 'Open', tree.path)
       : add(kind, title, detail)
-    if (tree?.linked && !tree.current && !tree.locked && !tree.detached && name !== base && merged.has(name) && tip.oid !== trunk.oid &&
+    if (tree?.linked && !tree.current && !tree.locked && !tree.detached && name !== base && merged.has(name) &&
         worked(name) && !edited(tree.path)) {
       items.push({ kind: 'mergedTree', title: name + ' is merged into ' + base, detail: tree.path,
         action: 'Remove', path: tree.path, head: tip.oid, branch: name, base, remote: copy(name, tip) })

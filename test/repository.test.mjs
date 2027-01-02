@@ -352,6 +352,24 @@ test('removing a merged worktree checks changes, locks and the confirmed tip bef
   assert.equal(readFileSync(join(root, path), 'utf8'), 'modified')
 })
 
+test('a worktree merged by fast-forward can be removed, and an unused one is left alone', t => {
+  const { root, base, git, run } = fixture(t)
+  const linked = join(base, 'linked')
+  const items = () => inspect(root, git).reminders.filter(item => item.kind === 'mergedTree')
+  run('worktree', 'add', '-b', 'topic', linked)
+  run('worktree', 'add', '-b', 'unused', join(base, 'unused'))
+  assert.deepEqual(items(), [])
+  run('-C', linked, '-c', 'user.name=Tester', '-c', 'user.email=test@example.org', '-c', 'commit.gpgsign=false',
+    'commit', '--allow-empty', '-m', 'Work')
+  assert.deepEqual(items(), [], 'not merged yet')
+  run('merge', '--ff-only', 'topic')
+  run('-C', join(base, 'unused'), 'merge', '--ff-only', 'main')
+  assert.deepEqual(items().map(item => item.branch), ['topic'], 'the unused one is at the same commit')
+  write({ root, action: 'remove', cleanup: items()[0] }, git)
+  assert.equal(existsSync(linked), false)
+  assert.ok(!inspect(root, git).branches.includes('topic'))
+})
+
 test('fetch forgets branches deleted on the remote but never prunes local branches or tags', t => {
   const { root, base, git, run } = fixture(t)
   const at = (dir, ...args) => execFileSync(git, ['-C', dir, '-c', 'user.name=Tester', '-c', 'user.email=test@example.org', '-c', 'commit.gpgsign=false', ...args], { windowsHide: true, stdio: 'pipe', encoding: 'utf8' }).trim()
