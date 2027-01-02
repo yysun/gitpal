@@ -515,7 +515,7 @@ func menu():
 	button(options,"Switch repository…",switch_tree)
 	if data.live and not snapshot.get("chooser",false):
 		button(options,"Refresh repository",read_repo.bind("inspect",snapshot.root))
-		button(options,"Show working tree changes",working_tree)
+		button(options,"Show uncommitted changes",working_tree)
 	button(options,"View Git snapshot",show_snapshot)
 	if data.live and not snapshot.get("chooser",false):
 		settings.group("UPDATES")

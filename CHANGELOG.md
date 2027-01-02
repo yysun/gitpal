@@ -4,6 +4,7 @@
 
 - Markdown and HTML files have an Open in browser button in place of the icon.
 - The File header names the version you are viewing only when it is not the file in your working tree.
+- Changes says how many uncommitted files you have, or that there are none.
 - Remove all merged worktrees at once, from the top bar or Reminders. Dismiss a worktree's reminder to keep it.
 - Worktrees whose branch was merged by fast-forward are now offered for removal too.
 - History shows the number of local branches and worktrees beside the number of commits.

@@ -715,7 +715,8 @@ func _draw():
 					var code = (data.group(value[0]).codes if away else data.codes)[path] if data.live else ("A" if r == 1 else "M")
 					label(16+inset,y+17,code,palette.GIT_DECORATION_ADDED_RESOURCE_FOREGROUND if "A" in code else palette.GIT_DECORATION_MODIFIED_RESOURCE_FOREGROUND,Tokens.FONT_UI)
 					label(44+inset,y+17,path)
-		if rows.is_empty() or (index == 1 and data.live and data.commits.is_empty()):
+		# The header of Changes already says when nothing is uncommitted.
+		if rows.is_empty() and not (index == 2 and data.live and data.revision < 0) or (index == 1 and data.live and data.commits.is_empty()):
 			label(20,TOP+30+rows.size()*ROW,["No files","No commits yet","No changes"][index],palette.DESCRIPTION_FOREGROUND)
 		if limit() > 0:
 			var track := size.y-TOP-12
@@ -754,7 +755,7 @@ func _draw():
 	elif index == 2:
 		if returns:
 			label(20,73,"‹ Back",palette.TEXT_LINK_FOREGROUND)
-		var place: String = "%d staged    /    %d not staged" % [data.found.staged.size(),data.found.unstaged.size()+data.found.conflicts.size()] if form.visible else data.hash_for(data.revision)+"    /    %d files" % rows.size()
+		var place: String = "%d staged    /    %d not staged" % [data.found.staged.size(),data.found.unstaged.size()+data.found.conflicts.size()] if form.visible else data.subject(-1) if data.live and data.revision < 0 else data.hash_for(data.revision)+"    /    %d files" % rows.size()
 		if data.grouped() and not form.visible:
 			var busy: Array = data.groups().filter(func(tree): return not tree.paths.is_empty())
 			var files: int = busy.reduce(func(sum,tree): return sum+tree.paths.size(),0)
