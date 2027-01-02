@@ -6,7 +6,8 @@ extends VBoxContainer
 
 const Tokens = preload("res://design_tokens.gd")
 const TITLES = {"conflicts":"Merge Changes", "staged":"Staged Changes", "unstaged":"Changes"}
-const SIGN = 2 # the column with + or −
+const DISCARD = 2 # the column with ↺
+const SIGN = 3 # the column with + or −
 
 var palette: Dictionary
 var w # the workspace
@@ -52,16 +53,17 @@ func _ready():
 	target.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	row.add_child(target)
 	list.size_flags_vertical = SIZE_EXPAND_FILL
-	list.columns = 4
+	list.columns = 5
 	list.hide_root = true
 	list.select_mode = Tree.SELECT_ROW
-	for i in 4:
+	for i in 5:
 		list.set_column_expand(i,i < 2)
 		list.set_column_clip_content(i,i < 2)
-	list.set_column_expand_ratio(0,3)
-	list.set_column_expand_ratio(1,2)
-	list.set_column_custom_minimum_width(2,28)
-	list.set_column_custom_minimum_width(3,26)
+	list.set_column_expand_ratio(0,2)
+	list.set_column_expand_ratio(1,1)
+	list.set_column_custom_minimum_width(DISCARD,24)
+	list.set_column_custom_minimum_width(SIGN,24)
+	list.set_column_custom_minimum_width(4,22)
 	list.add_theme_stylebox_override("focus",StyleBoxEmpty.new())
 	list.allow_reselect = true
 	list.auto_tooltip = false
@@ -159,7 +161,7 @@ func fill():
 		heading.set_metadata(0,[group,""])
 		heading.set_text(0,TITLES[group]+"   %d" % found[group].size())
 		heading.set_custom_color(0,palette.WARNING_FOREGROUND if group == "conflicts" else palette.TEXT_LINK_FOREGROUND)
-		for i in 4:
+		for i in 5:
 			heading.set_selectable(i,false)
 		sign_cell(heading,group)
 		for path in found[group]:
@@ -172,13 +174,18 @@ func fill():
 			item.set_custom_color(1,palette.DESCRIPTION_FOREGROUND)
 			item.set_custom_font_size(1,Tokens.FONT_CAPTION)
 			sign_cell(item,group)
-			item.set_text(3,code)
+			if group == "unstaged":
+				item.set_text(DISCARD,"↺")
+				item.set_text_alignment(DISCARD,HORIZONTAL_ALIGNMENT_CENTER)
+				item.set_custom_color(DISCARD,palette.TEXT_LINK_FOREGROUND)
+				item.set_custom_font_size(DISCARD,Tokens.FONT_COMMIT_ACTION)
+			item.set_text(4,code)
 			var status_color: Color = palette.GIT_DECORATION_MODIFIED_RESOURCE_FOREGROUND
 			if code in ["A","U"]:
 				status_color = palette.GIT_DECORATION_ADDED_RESOURCE_FOREGROUND
 			elif code in ["D","!"]:
 				status_color = palette.GIT_DECORATION_DELETED_RESOURCE_FOREGROUND
-			item.set_custom_color(3,status_color)
+			item.set_custom_color(4,status_color)
 			items[[group,path]] = item
 			if open == [group,path]:
 				item.select(0)
@@ -283,6 +290,43 @@ func toggle(value: Array):
 	queue.append({"action":"unstage" if value[0] == "staged" else "stage", "paths":paths})
 	next()
 
+# Ask, move the file to the Trash, then let Git bring back the staged version. Input is held
+# throughout, apart from the question, so that no other press gets between the steps.
+func discard(path: String):
+	var step := {"action":"discard", "paths":[path]}
+	# What is on screen may be older than the file.
+	if w.data.reading and w.data.content.get("source","-") == "" and w.data.content.file == path:
+		step.view = w.data.followed()
+		step.lines = w.data.lines
+	queue.append(step)
+	hold("Checking the file…")
+	next()
+
+var trash := func(path: String) -> Error:
+	return OS.move_to_trash(path.replace("/","\\") if OS.get_name() == "Windows" else path)
+
+# The helper checked the file just now. Nothing is lost if it changed since: the Trash gets what is there.
+func move_to_trash(step: Dictionary):
+	if trash.call(w.snapshot.root.path_join(step.paths[0])) == OK:
+		step.trashed = true
+		queue.push_front(step)
+		next()
+		return
+	halt()
+	w.dirty = true
+	w.cooldown = 0.0
+	explain("Nothing was discarded. %s could not be moved to the %s." % [step.paths[0],bin()],"Could not discard")
+
+func bin() -> String:
+	return "Recycle Bin" if OS.get_name() == "Windows" else "Trash"
+
+func explain_failure(step: Dictionary, error: String):
+	if step.get("trashed",false):
+		explain("%s is in the %s, with the edits you discarded.\n\n%s\n\nIf the file is listed as deleted, press ↺ on it to finish." % [step.paths[0],bin(),error],"Discarded, but not restored")
+	else:
+		# The commit may exist all the same. Then the text says what is known.
+		explain(error,"" if error.begins_with("Check the repository") else "Git could not "+step.action)
+
 func staged() -> Array:
 	return found.staged.map(func(path): return [path,letters.staged[path]])
 
@@ -352,12 +396,13 @@ func next():
 	w.obsolete = true
 	running.open = w.data.followed()
 	var request := running.merged({"root":w.snapshot.root, "git":w.snapshot.git}).merged(running.open)
-	request.erase("open")
+	for own in ["open","view","lines"]:
+		request.erase(own)
 	if writer.start(w.execute.bind(w.snapshot.node,w.snapshot.helper,request)) != OK:
-		var action: String = running.action
+		var step := running
 		running = {}
 		halt()
-		explain("Could not start Git. Nothing was changed.","Git could not "+action)
+		explain_failure(step,"Could not start Git."+("" if step.get("trashed",false) else " Nothing was changed."))
 
 # The presses before this one are done. Anything else that changed was never on screen.
 func ready_to_commit() -> bool:
@@ -404,7 +449,11 @@ func halt():
 func written(result: Dictionary):
 	var step := running
 	running = {}
+	if result.get("trash",false):
+		move_to_trash(step)
+		return
 	var fresh = result.get("fresh",{})
+	var outdated: bool = step.has("view") and (step.open != step.view or not fresh.has("preview") or w.data.clean(fresh.preview) != step.lines)
 	if fresh.get("root") == w.snapshot.root:
 		w.merge_repo(fresh,step.open)
 		# A file opened meanwhile may have been read before the write.
@@ -423,16 +472,27 @@ func written(result: Dictionary):
 		if step.action == "remove":
 			ask(result.question,remove_worktree.bind(step.cleanup.merged({"ignored":result.ignored},true)),"Remove and delete","Delete ignored files too?")
 			return
+		if step.action == "discard":
+			if outdated:
+				explain("Nothing was discarded. %s changed since GitPal showed it. Review it and try again." % step.paths[0],"Could not discard")
+			else:
+				ask(result.question,func():
+					queue.append({"action":"discard", "paths":step.paths, "seen":result.seen})
+					hold("Discarding…")
+					next(),result.yes,result.title)
+			return
 		ask(result.question,func():
 			queue.append({"action":step.action, "paths":step.paths, "anyway":true})
 			next(),"Stage anyway","Unresolved conflicts")
 		return
 	elif result.has("error"):
 		halt()
-		# The commit may exist all the same. Then the text says what is known.
-		explain(result.error,"" if result.error.begins_with("Check the repository") else "Git could not "+step.action)
+		if result.get("kept",false):
+			explain(result.error,"Could not discard")
+		else:
+			explain_failure(step,result.error)
 		return
-	elif step.action in ["switch","fetch","pull","push","remove"]:
+	elif step.action in ["switch","fetch","pull","push","remove","discard"]:
 		if step.action == "fetch":
 			w.fetch_error = ""
 		blocked = false
@@ -532,6 +592,10 @@ func press(event: InputEventMouseButton, p: Vector2) -> bool:
 		# The second press of a double-click can meet another file under the pointer.
 		if not event.double_click:
 			toggle(value)
+		return true
+	if list.get_column_at_position(at) == DISCARD and item.get_text(DISCARD) != "":
+		if not event.double_click:
+			discard(value[1])
 		return true
 	if value[1] == "":
 		item.collapsed = not item.collapsed

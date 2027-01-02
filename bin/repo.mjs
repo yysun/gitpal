@@ -5,7 +5,7 @@ import { reminders } from './reminders.mjs'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { chmodSync, existsSync, realpathSync, lstatSync, readFileSync, opendirSync, mkdtempSync, openSync, closeSync, rmSync } from 'node:fs'
-import { join, dirname, isAbsolute, resolve, delimiter, relative } from 'node:path'
+import { join, dirname, isAbsolute, resolve, delimiter, relative, parse } from 'node:path'
 
 export function supported(platform = process.platform, arch = process.arch) {
   if (platform === 'win32' && arch === 'x64') return
@@ -225,13 +225,19 @@ function watchRoots(root, run) {
 const limit = 512 * 1024
 const tooLarge = 'File exceeds 512 KiB preview limit'
 
+// The parts of a listed path, which has to stay inside the repository.
+function segments(path) {
+  const parts = path.split('/')
+  if (parts.some(part => !part || part === '.' || part === '..' || /^\.git$/i.test(part) ||
+      (process.platform === 'win32' && /[\\:]/.test(part)))) throw Error('Invalid file path')
+  return parts
+}
+
 // Local text, or a note about why there is none.
 function local(root, path) {
   if (realpathSync.native(root) !== root) throw Error('Repository location changed. Reopen the repository.')
   let file = root
-  for (const part of path.split('/')) {
-    if (!part || part === '.' || part === '..' || /^\.git$/i.test(part) ||
-        (process.platform === 'win32' && /[\\:]/.test(part))) throw Error('Invalid file path')
+  for (const part of segments(path)) {
     file = join(file, part)
     if (lstatSync(file).isSymbolicLink()) return { note: 'Symbolic link · preview disabled' }
   }
@@ -365,7 +371,7 @@ function change(run, git, root, input, args, timeout = 5 * 60000, automatic = fa
   const local = new Set(run('rev-parse', '--local-env-vars').split(/\r?\n/))
   // npx describes its own run in npm_ variables, which would mislead hooks.
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
-    !local.has(key) && !/^(npm_|GIT_(LITERAL|GLOB|NOGLOB|ICASE)_PATHSPECS$)/.test(key)))
+    !local.has(key) && !/^(npm_|GIT_(LITERAL|GLOB|NOGLOB|ICASE)_PATHSPECS$|GIT_OPTIONAL_LOCKS$)/.test(key)))
   env.GIT_TERMINAL_PROMPT = '0'
   if (automatic) {
     env.GCM_INTERACTIVE = 'never'
@@ -409,14 +415,15 @@ const branchOf = label => label.slice(0, label.lastIndexOf(' · '))
 
 // Act only on what the window listed. Another program can change the repository meanwhile.
 // Answers with a question when the user has to decide, or a notice about a finished commit.
-export function write({ root, action, paths = [], message, staged, label, head, branch, anyway, destination, automatic, cleanup }, git, timeout) {
+export function write({ root, action, paths = [], message, staged, label, head, branch, anyway, destination, automatic, cleanup, seen: asked, trashed }, git, timeout) {
   if (realpathSync.native(root) !== root) throw Error('Repository location changed. Reopen the repository.')
   if (paths.some(path => typeof path !== 'string' || !path || path.includes('\0'))) throw Error('Invalid file path')
   const { run } = repository(root, git)
   // Agents lock the index briefly. Wait before any check, so that a commit sees what they staged.
   const lock = run('rev-parse', '--path-format=absolute', '--git-path', 'index.lock')
   for (let i = 0; i < 20 && existsSync(lock); i++) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50)
-  if (existsSync(lock)) throw Error('Nothing was changed, because another program is using this repository. Try again when it ends. If none is running, delete ' + lock)
+  // Once a discarded file has left, Git itself reports the lock if it still needs the index.
+  if (existsSync(lock) && !trashed) throw Error('Nothing was changed, because another program is using this repository. Try again when it ends. If none is running, delete ' + lock)
   const act = (input, args, limit) => change(run, git, root, input, args, limit, automatic)
   const names = (...args) => {
     const fields = run('diff', '--cached', '--name-status', '-z', '--no-renames', '--ignore-submodules=none', ...args).split('\0')
@@ -510,6 +517,7 @@ export function write({ root, action, paths = [], message, staged, label, head, 
     return {}
   }
   if (action === 'stage') return stage(root, run, act, paths, anyway)
+  if (action === 'discard') return discard(root, run, act, paths[0], asked, trashed)
   if (action === 'unstage') {
     if (paths.length) outcome(act(paths.join('\0'), ['--literal-pathspecs', 'reset', '--quiet', ...FROM_INPUT]))
     return {}
@@ -598,4 +606,85 @@ function stage(root, run, act, paths, anyway) {
   if (known.length) outcome(act(known.join('\0'), ['--literal-pathspecs', 'add', '--update', ...FROM_INPUT]))
   if (fresh.length) outcome(act(fresh.join('\0'), ['--literal-pathspecs', 'add', ...FROM_INPUT]))
   return {}
+}
+
+// One unstaged file as it is now: its status, index entry and file, and whether "git add -N" only announced it.
+function unstaged(root, run, path) {
+  let folder = root
+  for (const part of segments(path).slice(0, -1)) {
+    folder = join(folder, part)
+    const stat = lstatSync(folder, { throwIfNoEntry: false })
+    if (!stat) break
+    if (!stat.isDirectory()) throw Error('A link or a file has taken the place of a folder in ' + path + '.')
+  }
+  // A file staged as deleted and then created again has two entries.
+  const code = run('status', '--porcelain=v1', '-z', '--no-renames', '--ignore-submodules=all', '--untracked-files=all', '--', path)
+    .split('\0').find(entry => entry.slice(3) === path && entry[1] !== ' ')?.slice(0, 2) ?? ''
+  const index = run('ls-files', '-z', '--stage', '--', path).split('\0').filter(line => line.slice(line.indexOf('\t') + 1) === path).join('\0')
+  const stat = lstatSync(join(root, path), { bigint: true, throwIfNoEntry: false })
+  if (stat && !stat.isFile() && !stat.isSymbolicLink()) throw Error(path + ' is no longer a file.')
+  const file = stat ? [stat.ino, stat.mode, stat.size, stat.mtimeNs, stat.ctimeNs].join(' ') : ''
+  // The status calls an announced file deleted once it is gone, so ask the index.
+  const announced = () => {
+    const staged = run('diff', '--cached', '--name-status', '--no-renames', '--ignore-submodules=all', '--', path)
+    if (staged) return staged.startsWith('D')
+    try { return run('ls-tree', '--name-only', 'HEAD', '--', path) === '' } catch { return true } // no commits yet
+  }
+  return { code, index, file, added: index !== '' && announced() }
+}
+
+// Windows deletes for good, without asking, on a drive without a Recycle Bin.
+export function recoverable(root, platform = process.platform) {
+  return platform !== 'win32' || existsSync(join(parse(root).root, '$Recycle.Bin'))
+}
+
+// Three steps, because only the window can reach the Trash. First a question, then a last check before
+// the window moves the file, then the staged version comes back. No step overwrites a file.
+function discard(root, run, act, path, seen, trashed) {
+  const bin = process.platform === 'win32' ? 'Recycle Bin' : 'Trash'
+  let now
+  try { now = unstaged(root, run, path) } catch (error) { throw Error((trashed ? '' : 'Nothing was discarded. ') + error.message) }
+  const was = seen ? JSON.parse(seen) : now
+  if (!trashed) {
+    if (!now.code) throw Error('Nothing was discarded. ' + path + ' has no unstaged changes any more.')
+    if (/U|AA|DD/.test(now.code)) throw Error('Nothing was discarded. ' + path + ' has a merge conflict.')
+    if (now.file && !recoverable(root))
+      throw Error('Nothing was discarded. This drive has no Recycle Bin, so the file could not be recovered.')
+    if (!seen) return { seen: JSON.stringify(now), ...question() }
+    if (JSON.stringify(now) !== seen) throw Error('Nothing was discarded. ' + path + ' changed after you were asked. Review it and try again.')
+    if (now.file) return { trash: true }
+  } else if (now.file && now.file === was.file) {
+    // Windows can report success for a file that it left in place.
+    return { kept: true, error: 'Nothing was discarded. The ' + bin + ' did not take ' + path + '.' }
+  }
+  if (!was.index) return {}
+  if (was.added) {
+    // Nothing was staged, so there is nothing to bring back.
+    if (now.index === was.index) outcome(act(path, ['update-index', '--force-remove', '-z', '--stdin']))
+    return {}
+  }
+  if (now.index !== was.index) throw Error('Another program changed the staged version of ' + path +
+    ' meanwhile, so GitPal restored nothing. The version that should have come back is Git object ' + was.index.split(' ')[1] + '.')
+  if (now.file) throw Error('Another program wrote ' + path + ' again meanwhile. GitPal left that version alone.')
+  outcome(act(path, ['checkout-index', '-u', '-z', '--stdin']))
+  const back = () => lstatSync(join(root, path), { throwIfNoEntry: false })
+  if (!back()) throw Error('Git did not bring back ' + path + '.')
+  // Git compares contents while file and index are equally new, and reading leaves filters off. That would
+  // keep a file with a filter listed. Let Git look once more with filters, a second later. The file is back either way.
+  try {
+    if (unstaged(root, run, path).code) {
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1100)
+      act('', ['--literal-pathspecs', 'status', '--porcelain', '--', path], 30000)
+    }
+  } catch {}
+  return {}
+
+  function question() {
+    const version = now.code[0] === ' ' ? 'its last committed version' : 'its staged version'
+    if (!now.file) return now.added
+      ? { title: 'Remove from Changes?', yes: 'Remove', question: path + ' was never staged, and the file is already gone.' }
+      : { title: 'Restore deleted file?', yes: 'Restore', question: path + ' will come back as ' + version + '.' }
+    if (!now.index || now.added) return { title: 'Discard new file?', yes: 'Move to ' + bin, question: path + ' is new. It will move to the ' + bin + '.' }
+    return { title: 'Discard changes?', yes: 'Discard', question: path + ' will go back to ' + version + '. The file with your edits will move to the ' + bin + '.' }
+  }
 }

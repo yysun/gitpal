@@ -1076,11 +1076,11 @@ static func execute(node,helper,request):
 	var output := []
 	var args := [helper,Marshalls.utf8_to_base64(JSON.stringify(request))]
 	var carrier := ""
-	if request.action in ["stage","unstage","commit","switch","fetch","pull","push"]:
+	if request.action in ["stage","unstage","commit","switch","fetch","pull","push","discard"]:
 		# A long list of paths does not fit on a command line.
 		var file := FileAccess.create_temp(FileAccess.WRITE,"gitpal",".json",true)
 		if file == null:
-			return {"error":"Could not write to the temporary folder. Nothing was changed."}
+			return {"error":"Could not write to the temporary folder."+("" if request.get("trashed",false) else " Nothing was changed.")}
 		carrier = file.get_path_absolute()
 		file.store_string(JSON.stringify(request))
 		file.close()

@@ -35,12 +35,13 @@ try {
     if (root !== request.root) throw Error('Repository changed. Reopen it before adding GitPal.')
     respond({ message: addToCodex(root) })
   } else if (request.action === 'scan') respond(discover(request.root))
-  else if (['stage', 'unstage', 'commit', 'switch', 'fetch', 'pull', 'push', 'remove'].includes(request.action)) {
+  else if (['stage', 'unstage', 'commit', 'switch', 'fetch', 'pull', 'push', 'remove', 'discard'].includes(request.action)) {
     let result
     try { result = write(request, request.git) }
     catch (error) { result = { error: error.message } }
     // The write stands even if this read fails. The window then refreshes by itself.
-    try { result.fresh = refresh(request) } catch {}
+    // After "trash" it moves the file at once, so do not spend time on reading.
+    try { if (!result.trash) result.fresh = refresh(request) } catch {}
     respond(result)
   } else if (request.action === 'inspect' || request.action === 'refresh') respond(refresh(request, request.action === 'inspect'))
   else if (request.action === 'theme') respond((await import('./theme.mjs')).readTheme(request.path))

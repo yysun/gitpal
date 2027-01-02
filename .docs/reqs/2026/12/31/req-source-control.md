@@ -37,6 +37,8 @@ Safety
 
 No new dependency or setting. Git is written to only from a press on a sign, Commit or a confirmation. Writing can run code configured in the repository, as VS Code and a terminal do; the user was told this before choosing the scope.
 
+> Discarding one unstaged file is included since 2027-01-01, see [discard-file](../../../2027/01/01/req-discard-file.md).
+
 Not included: discard, amend, push, pull, single hunks, stashes and branch operations. Known differences from VS Code: the diff is unified, a rename is a deletion and an addition, one file or group is staged at a time, a conflict where one side deleted the file stages what is on disk without asking which to keep, a rebase is not continued, and submodules and nested repositories are not listed in this view, so a staged one blocks the commit with an explanation.
 
 Check after a week of use (2027-01-07): if commits are still made elsewhere, remove the write actions and keep the diffs.
