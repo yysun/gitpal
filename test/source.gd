@@ -118,7 +118,7 @@ func cell(group, path, column):
 	return at(s.list.global_position+area.get_center())
 
 func sign_of(group, path := "", double := false):
-	click(cell(group,path,2),double)
+	click(cell(group,path,s.SIGN),double)
 
 func groups():
 	return [s.found.conflicts,s.found.staged,s.found.unstaged]
@@ -182,7 +182,7 @@ func view():
 	await show_view()
 	check(groups() == [[],["b.txt"],["b.txt","dir/new é [1].txt","gone.txt"]],"groups "+str(groups()))
 	check(item("conflicts") == null and item("staged").get_text(0) == "Staged Changes   1" and item("unstaged").get_text(0) == "Changes   3","headings")
-	check(["M","U","D"] == ["b.txt","dir/new é [1].txt","gone.txt"].map(func(p): return item("unstaged",p).get_text(3)),"letters")
+	check(["M","U","D"] == ["b.txt","dir/new é [1].txt","gone.txt"].map(func(p): return item("unstaged",p).get_text(4)),"letters")
 	check(item("unstaged","dir/new é [1].txt").get_text(1) == "dir" and s.target.text == "to main","folder and branch")
 	check("main" in s.message.placeholder_text,"placeholder")
 	# Each half opens in the center, and the overview stays.
@@ -340,7 +340,7 @@ func stage():
 	sign_of("unstaged")
 	await idle()
 	check(groups() == [[],["a 1.txt","a [1].txt","b.txt","gone.txt"],[]],"stage all "+str(groups()))
-	check(item("staged","gone.txt").get_text(3) == "D" and item("staged","a 1.txt").get_text(3) == "A","staged letters")
+	check(item("staged","gone.txt").get_text(4) == "D" and item("staged","a 1.txt").get_text(4) == "A","staged letters")
 	click(cell("staged","b.txt",0))
 	await until(func(): return has("+2"),"staged diff")
 	sign_of("staged")
@@ -375,7 +375,7 @@ func stage():
 	# Staged as deleted, then created again: both halves are listed and the commit goes through.
 	put("gone.txt","again")
 	await until(func(): return "gone.txt" in s.found.unstaged,"created again")
-	check(item("staged","gone.txt").get_text(3) == "D" and item("unstaged","gone.txt").get_text(3) == "U","two entries")
+	check(item("staged","gone.txt").get_text(4) == "D" and item("unstaged","gone.txt").get_text(4) == "U","two entries")
 	click(cell("staged","gone.txt",0))
 	await until(func(): return has("deleted file"),"staged half")
 	click(cell("unstaged","gone.txt",0))
@@ -525,7 +525,7 @@ func merge():
 	git(["merge","side"],config.a,1)
 	await until(func(): return w.snapshot.operation == "merge" and not s.found.conflicts.is_empty(),"merging")
 	await show_view()
-	check(groups() == [["b.txt"],[],["unrelated"]] and item("conflicts","b.txt").get_text(3) == "!","conflict")
+	check(groups() == [["b.txt"],[],["unrelated"]] and item("conflicts","b.txt").get_text(4) == "!","conflict")
 	check(s.message.text == "Merge branch 'side'","prepared message "+s.message.text)
 	click(cell("conflicts","b.txt",0))
 	await until(func(): return has("<<<<<<<"),"conflict diff")
@@ -939,6 +939,133 @@ func failing():
 	press(s.submit)
 	await idle()
 	check(subject() == "Mine" and s.message.text == "","commit after all "+said())
+
+func discard():
+	var bin = config.a.get_base_dir().path_join("bin")
+	DirAccess.make_dir_absolute(bin)
+	var state = {"calls":0, "after":func(): pass}
+	var moving = func(path):
+		state.calls += 1
+		DirAccess.rename_absolute(path,bin.path_join(str(state.calls)))
+		state.after.call()
+		return OK
+	s.trash = moving
+	var body = func(path): return FileAccess.get_file_as_string(config.a.path_join(path))
+	var binned = func(): return FileAccess.get_file_as_string(bin.path_join(str(state.calls)))
+	var undo = func(path, double = false): click(cell("unstaged",path,s.DISCARD),double)
+	var asked = func(title):
+		await until(func(): return title in said() and not s.busy(),"asks "+title+" "+said())
+		check(not s.blocked,"the question takes input")
+	put("b.txt","staged\n")
+	put("whole.txt","1")
+	git(["add","b.txt","whole.txt"])
+	put("b.txt","mine\n")
+	put("dir/new é [1].txt","fresh")
+	DirAccess.remove_absolute(config.a.path_join("gone.txt"))
+	await until(func(): return w.data.working == 4,"status")
+	await show_view()
+	check(s.found.unstaged.all(func(path): return item("unstaged",path).get_text(s.DISCARD) == "↺"),"signs")
+	check(item("unstaged").get_text(s.DISCARD) == "" and item("staged").get_text(s.DISCARD) == "" and item("staged","b.txt").get_text(s.DISCARD) == "","no other signs")
+	# Cancel, then an edited file with a staged half.
+	undo.call("b.txt")
+	check(s.blocked,"input is held")
+	undo.call("b.txt",true)
+	await asked.call("Discard changes?")
+	check("b.txt" in said() and "staged version" in said(),"names the file "+said())
+	await choose("Cancel")
+	await idle()
+	check(body.call("b.txt") == "mine\n" and state.calls == 0,"cancel")
+	undo.call("b.txt")
+	await asked.call("Discard changes?")
+	await choose("Discard")
+	# Presses meanwhile are not lined up, and a background fetch has to wait.
+	sign_of("unstaged","b.txt")
+	s.message.text = "Too early"
+	key(KEY_ENTER,true)
+	s.fetch(true)
+	await idle()
+	check(body.call("b.txt") == "staged\n" and binned.call() == "mine\n" and "b.txt" in s.found.staged and not "b.txt" in s.found.unstaged,"discarded "+said())
+	check(subject() == "Initial" and not w.dialog.visible and not s.blocked,"nothing else happened "+said())
+	# New and deleted files.
+	undo.call("dir/new é [1].txt")
+	await asked.call("Discard new file?")
+	await choose("Move to "+s.bin())
+	await idle()
+	check(binned.call() == "fresh" and s.found.unstaged == ["gone.txt"],"new file")
+	undo.call("gone.txt")
+	await asked.call("Restore deleted file?")
+	await choose("Restore")
+	await idle()
+	check(body.call("gone.txt") == "1\n" and s.found.unstaged.is_empty() and state.calls == 2,"restored")
+	# What is open must be what is discarded.
+	put("gone.txt","seen\n")
+	await until(func(): return "gone.txt" in s.found.unstaged,"edited")
+	for kind in ["Diff","File"]:
+		if kind == "Diff":
+			click(cell("unstaged","gone.txt",0))
+		else:
+			w.open("gone.txt","File")
+		await until(func(): return has("seen") and w.data.content.kind == kind,"open "+kind)
+		await idle()
+		w.data.lines = w.data.lines.replace("seen","older")
+		await show_view()
+		undo.call("gone.txt")
+		await until(func(): return "changed since GitPal showed it" in said(),"outdated "+kind+" "+said())
+		await choose("Close")
+		await until(func(): return has("seen"),"up to date")
+	undo.call("gone.txt")
+	await asked.call("Discard changes?")
+	put("gone.txt","late\n")
+	await choose("Discard")
+	await until(func(): return "changed after you were asked" in said(),"late edit "+said())
+	check(body.call("gone.txt") == "late\n" and state.calls == 2,"late edit stays")
+	await choose("Close")
+	await idle()
+	# A Trash that refuses, and one that only claims to work.
+	for answer in [FAILED,OK]:
+		s.trash = func(_path): return answer
+		undo.call("gone.txt")
+		await asked.call("Discard changes?")
+		await choose("Discard")
+		await until(func(): return "Nothing was discarded" in said(),"refusal "+said())
+		check(not "edits you discarded" in said() and body.call("gone.txt") == "late\n","file stays "+said())
+		await choose("Close")
+	check(not s.behind,"the list still counts")
+	s.trash = moving
+	# Trouble after the move always says where the edits are.
+	state.after = func(): put("gone.txt","theirs\n")
+	undo.call("gone.txt")
+	await asked.call("Discard changes?")
+	await choose("Discard")
+	await until(func(): return "left that version alone" in said(),"written again "+said())
+	check("with the edits you discarded" in said() and binned.call() == "late\n" and body.call("gone.txt") == "theirs\n","both versions")
+	await choose("Close")
+	await idle()
+	state.after = func(): put(".git/index.lock","")
+	undo.call("gone.txt")
+	await asked.call("Discard changes?")
+	await choose("Discard")
+	await until(func(): return "Another program is using" in said(),"locked "+said())
+	check("with the edits you discarded" in said() and not "Nothing was" in said(),"no false claim "+said())
+	DirAccess.remove_absolute(config.a.path_join(".git/index.lock"))
+	state.after = func(): pass
+	await choose("Close")
+	await until(func(): return s.found.unstaged == ["gone.txt"] and item("unstaged","gone.txt").get_text(4) == "D","listed as deleted")
+	await idle()
+	undo.call("gone.txt")
+	await asked.call("Restore deleted file?")
+	await choose("Restore")
+	await idle()
+	check(body.call("gone.txt") == "1\n","second try")
+	# + comes first, so there is nothing left to discard.
+	put("gone.txt","kept\n")
+	await until(func(): return "gone.txt" in s.found.unstaged,"edited again")
+	sign_of("unstaged","gone.txt")
+	undo.call("gone.txt")
+	await until(func(): return "no unstaged changes" in said(),"staged first "+said())
+	await choose("Close")
+	await idle()
+	check(body.call("gone.txt") == "kept\n" and "gone.txt" in s.found.staged,"staged")
 
 # As the window's own close button does.
 func close_window():

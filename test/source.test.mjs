@@ -4,9 +4,9 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { setTimeout as wait } from 'node:timers/promises'
-import { realpathSync, mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync, existsSync, unlinkSync, utimesSync, symlinkSync, renameSync } from 'node:fs'
+import { realpathSync, mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync, existsSync, unlinkSync, utimesSync, symlinkSync, renameSync, readdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, parse } from 'node:path'
 import { inspect, detail, findGit, initial, watcherPath, write } from '../bin/repo.mjs'
 
 const reader = fileURLToPath(new URL('../bin/reader.mjs', import.meta.url))
@@ -128,6 +128,165 @@ test('deletions, ignored folders and files that became folders', t => {
   put('was-file/unseen', 'x')
   act('stage', 'was-file')
   assert.ok(status().includes('?? was-file/unseen'), 'a listed new file that became a folder takes nothing in')
+})
+
+// What the window does around the three steps. The Trash is a folder here.
+function discarding(t, options) {
+  const f = fixture(t, options)
+  const bin = join(f.base, 'bin')
+  mkdirSync(bin)
+  const step = (path, extra) => write({ root: f.root, action: 'discard', paths: [path], ...extra }, f.git)
+  const trash = path => renameSync(join(f.root, path), join(bin, String(readdirSync(bin).length)))
+  const thrown = () => readdirSync(bin).map(name => readFileSync(join(bin, name), 'utf8'))
+  const discard = (path, between = () => {}) => {
+    const { seen, question, title, yes } = step(path)
+    assert.ok(question.includes(path) && title && yes)
+    if (!step(path, { seen }).trash) return
+    trash(path)
+    between()
+    return step(path, { seen, trashed: true })
+  }
+  return { ...f, step, trash, thrown, discard, text: path => readFileSync(join(f.root, path), 'utf8') }
+}
+const noBin = windows && !existsSync(join(parse(tmpdir()).root, '$Recycle.Bin')) && 'the drive has no Recycle Bin'
+
+test('discard returns one file to its staged or committed version and keeps the edits', { skip: noBin }, t => {
+  const { put, act, status, step, discard, thrown, text } = discarding(t)
+  const beside = 'dir/a 1 é.txt'
+  put(beside, 'matched if [1] were a pattern')
+  put('b.txt', 'other')
+  put(odd, 'edited')
+  assert.match(step(odd).question, /last committed version/)
+  assert.equal(text(odd), 'edited', 'asking changes nothing')
+  discard(odd)
+  assert.deepEqual([text(odd), thrown(), status()], ['one\n', ['edited'], ['.M b.txt', '?? ' + beside]])
+  act('stage', 'b.txt')
+  put('b.txt', 'later')
+  assert.match(step('b.txt').question, /staged version/)
+  discard('b.txt')
+  assert.deepEqual([text('b.txt'), thrown(), status()], ['other', ['edited', 'later'], ['?? ' + beside, 'M. b.txt']])
+  assert.throws(() => step('b.txt'), /no unstaged changes/)
+  discard(beside)
+  assert.deepEqual([thrown().at(-1), status()], ['matched if [1] were a pattern', ['M. b.txt']])
+  for (const path of ['../b.txt', '.git/config', '/b.txt']) assert.throws(() => step(path), /Invalid file path/)
+})
+
+test('discard restores deleted files and drops files that were only announced', { skip: noBin }, t => {
+  const { root, run, put, status, step, discard, trash, thrown, text } = discarding(t)
+  rmSync(join(root, 'dir'), { recursive: true })
+  assert.match(step(odd).title, /Restore/)
+  discard(odd)
+  assert.equal(text(odd), 'one\n', 'with its folder')
+  // Git forgets that it was only announced once the file is gone, and would restore it empty.
+  put('new.txt', 'new')
+  run('add', '-N', 'new.txt')
+  discard('new.txt')
+  put('new.txt', 'new')
+  run('add', '-N', 'new.txt')
+  trash('new.txt')
+  assert.match(step('new.txt').title, /Remove/)
+  discard('new.txt')
+  assert.ok(!existsSync(join(root, 'new.txt')))
+  assert.deepEqual([status(), thrown()], [[], ['new', 'new']])
+  // HEAD has this one too.
+  run('rm', '--cached', '-q', 'b.txt')
+  put('b.txt', 'mine')
+  run('add', '-N', 'b.txt')
+  discard('b.txt')
+  assert.deepEqual([status(), existsSync(join(root, 'b.txt'))], [['D. b.txt'], false])
+  put('b.txt', 'created again')
+  discard('b.txt')
+  assert.deepEqual([status(), thrown().at(-1)], [['D. b.txt'], 'created again'])
+})
+
+test('discard takes a link and not its target, and never goes through one', { skip: noBin || windows && 'links need rights' }, t => {
+  const { base, root, put, status, step, discard } = discarding(t)
+  put('target', 'keep')
+  unlinkSync(join(root, 'b.txt'))
+  symlinkSync('target', join(root, 'b.txt'))
+  const { seen } = step('b.txt')
+  assert.equal(step('b.txt', { seen }).trash, true)
+  unlinkSync(join(root, 'b.txt'))
+  step('b.txt', { seen, trashed: true })
+  assert.deepEqual([readFileSync(join(root, 'b.txt'), 'utf8'), readFileSync(join(root, 'target'), 'utf8')], ['one\n', 'keep'])
+  renameSync(join(root, 'dir'), join(base, 'outside'))
+  symlinkSync(join(base, 'outside'), join(root, 'dir'))
+  assert.throws(() => step(odd), /taken the place of a folder/)
+  assert.ok(status().includes('?? dir'))
+})
+
+test('discard stops when the file or its staged version changed', { skip: noBin }, t => {
+  const { base, root, run, put, act, status, step, discard, trash, thrown, text } = discarding(t)
+  const stale = (path, change) => {
+    const { seen } = step(path)
+    change()
+    assert.throws(() => step(path, { seen }), /Nothing was discarded/)
+  }
+  put('b.txt', 'mine')
+  stale('b.txt', () => put('b.txt', 'them'))
+  stale('b.txt', () => { run('update-index', '--chmod=+x', 'b.txt') })
+  run('reset', '-q')
+  stale('b.txt', () => act('stage', 'b.txt'))
+  put('b.txt', 'again')
+  assert.deepEqual(thrown(), [])
+  // The Trash said yes but left the file.
+  const { seen } = step('b.txt')
+  const left = step('b.txt', { seen, trashed: true })
+  assert.ok(left.kept && /did not take/.test(left.error) && text('b.txt') === 'again')
+  // Another program is faster than the restore.
+  assert.throws(() => discard('b.txt', () => put('b.txt', 'theirs')), /left that version alone/)
+  assert.equal(text('b.txt'), 'theirs')
+  const blob = run('rev-parse', ':b.txt')
+  assert.throws(() => discard('b.txt', () => run('add', '-A')), new RegExp('Another program changed.*' + blob))
+  assert.deepEqual([status().includes('D. b.txt'), existsSync(join(root, 'b.txt')), thrown()], [true, false, ['again', 'theirs']])
+  // A locked index stops the restore, and a second try finishes it.
+  put(odd, 'mine')
+  const lock = join(root, '.git', 'index.lock')
+  assert.throws(() => discard(odd, () => writeFileSync(lock, '')), error => /Another program is using/.test(error.message) && !/Nothing was/.test(error.message))
+  unlinkSync(lock)
+  discard(odd)
+  assert.equal(text(odd), 'one\n')
+  run('init', '-q', join(base, 'repo', 'nested'))
+  put('nested/file', 'x')
+  assert.throws(() => step('nested/file'), /no unstaged changes/)
+})
+
+test('discard refuses a conflict', t => {
+  const { run, put, step } = discarding(t)
+  run('switch', '-qc', 'side')
+  put('b.txt', 'side\n')
+  run('commit', '-qam', 'Side')
+  run('switch', '-q', 'main')
+  put('b.txt', 'main\n')
+  run('commit', '-qam', 'Main')
+  assert.throws(() => run('merge', 'side'))
+  assert.throws(() => step('b.txt'), /merge conflict/)
+})
+
+test('discard applies filters, and the file leaves the list', { skip: noBin }, t => {
+  const { run, put, status, discard, text, thrown, root } = discarding(t)
+  put('.gitattributes', '*.up filter=up\n')
+  run('config', 'filter.up.clean', 'tr a-z A-Z')
+  run('config', 'filter.up.smudge', 'tr A-Z a-z')
+  put('a.up', 'one\n')
+  run('add', '.')
+  run('commit', '-qm', 'Filtered')
+  put('a.up', 'edited\n')
+  const before = process.env.GIT_OPTIONAL_LOCKS
+  process.env.GIT_OPTIONAL_LOCKS = '0'
+  try { discard('a.up') } finally {
+    if (before === undefined) delete process.env.GIT_OPTIONAL_LOCKS
+    else process.env.GIT_OPTIONAL_LOCKS = before
+  }
+  assert.deepEqual([text('a.up'), status()], ['one\n', []])
+  run('config', 'filter.up.smudge', 'false')
+  run('config', 'filter.up.required', 'true')
+  put('a.up', 'edited\n')
+  assert.throws(() => discard('a.up'), /smudge/)
+  assert.ok(!existsSync(join(root, 'a.up')) && thrown().length === 2)
+  run('config', 'filter.up.smudge', 'tr A-Z a-z')
+  discard('a.up')
+  assert.equal(text('a.up'), 'one\n')
 })
 
 test('nested repositories are never staged', t => {
@@ -413,7 +572,7 @@ test('a commit checks the list after another program finishes staging', async t 
 })
 
 if (process.env.GITPAL_TEST_ENGINE) test('Godot Commit', { concurrency: true }, async t => {
-  await Promise.all(['view', 'stage', 'commit', 'merge', 'slow', 'many', 'overtaken', 'quick', 'failing', 'close'].map(name => t.test(name, async t => {
+  await Promise.all(['view', 'stage', 'commit', 'merge', 'slow', 'many', 'overtaken', 'quick', 'failing', 'discard', 'close'].map(name => t.test(name, async t => {
     const { base, root, git, run, put } = fixture(t, { commit: false })
     for (const path of ['b.txt', 'gone.txt']) put(path, '1\n')
     run('add', '.')

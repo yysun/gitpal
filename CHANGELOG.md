@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Discard the unstaged changes of one file in Commit. GitPal asks first, and moves your version to the Trash or Recycle Bin.
+
 ## 1.0.0
 
 The first release.
