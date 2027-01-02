@@ -459,6 +459,8 @@ func remove_all_merged():
 	await loaded()
 	await until(func(): return w.merged_trees().size() == 4,"merged worktrees appear")
 	check(w.quick_actions.get_child(0).text == "Remove 4 merged worktrees","one shortcut for all")
+	check(w.quick_actions.get_child(0).get_theme_color("font_color") == w.palette.BRANCH_ACCENT
+		and w.quick_actions.get_child(1).get_theme_color("font_color") == w.palette.REMINDER_ACCENT,"its own color")
 	w.dismiss_reminder(w.merged_trees().filter(func(item): return item.branch == "kept")[0])
 	w.dialog.hide()
 	# The watcher may still be reading the new worktrees. Shortcuts do nothing meanwhile.

@@ -61,8 +61,7 @@ var tree_button: Button
 var reminder_strip := Control.new()
 var loop_actions := HBoxContainer.new()
 var reminder_offset := 0.0
-var reminder_glow: StyleBoxFlat
-var reminder_hover: StyleBoxFlat
+var reminder_styles := {} # the resting and hover style by palette accent
 var glow_phase := 0.0
 var quick_actions := HBoxContainer.new()
 var dismissed := {}
@@ -79,8 +78,7 @@ func _ready():
 	if snapshot.has("root"):
 		data.attach(snapshot)
 	theme = themes.control_theme()
-	reminder_glow = reminder_style(false)
-	reminder_hover = reminder_style(true)
+	make_reminder_styles()
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	mouse_filter = MOUSE_FILTER_IGNORE
 	var layer := CanvasLayer.new()
@@ -350,7 +348,8 @@ func update_reminders():
 			if merged.size() > 1 and item == merged[0]:
 				var all := button(row,"Remove %d merged worktrees" % merged.size(),remove_merged)
 				all.tooltip_text = "\n".join(merged.map(func(tree): return tree.branch))
-				dress_reminder(all)
+				# Green sets it apart from the reminders for one worktree.
+				dress_reminder(all,"BRANCH_ACCENT")
 			add_reminder_button(row,item)
 		row.reset_size()
 
@@ -368,28 +367,35 @@ func add_reminder_button(row,item):
 	shortcut.tooltip_text = item.title+"\n"+item.detail
 	dress_reminder(shortcut)
 
-func dress_reminder(shortcut: Button):
+func dress_reminder(shortcut: Button, accent := "REMINDER_ACCENT"):
+	shortcut.set_meta("accent",accent)
 	shortcut.flat = false
 	shortcut.mouse_default_cursor_shape = CURSOR_POINTING_HAND
 	style_reminder(shortcut)
 
 func style_reminder(shortcut: Button):
-	shortcut.add_theme_color_override("font_color",palette.REMINDER_ACCENT)
+	var accent: String = shortcut.get_meta("accent")
+	var styles: Array = reminder_styles[accent]
+	shortcut.add_theme_color_override("font_color",palette[accent])
 	shortcut.add_theme_color_override("font_hover_color",palette.HUD_EMPHASIS)
-	shortcut.add_theme_stylebox_override("normal",reminder_glow)
-	shortcut.add_theme_stylebox_override("hover",reminder_hover)
-	shortcut.add_theme_stylebox_override("pressed",reminder_hover)
+	shortcut.add_theme_stylebox_override("normal",styles[0])
+	shortcut.add_theme_stylebox_override("hover",styles[1])
+	shortcut.add_theme_stylebox_override("pressed",styles[1])
 
-func reminder_style(highlight: bool) -> StyleBoxFlat:
+func make_reminder_styles():
+	for accent in ["REMINDER_ACCENT","BRANCH_ACCENT"]:
+		reminder_styles[accent] = [reminder_style(palette[accent],false),reminder_style(palette[accent],true)]
+
+func reminder_style(accent: Color, highlight: bool) -> StyleBoxFlat:
 	var glow := StyleBoxFlat.new()
-	glow.bg_color = palette.PANEL_BACKGROUND.lerp(palette.REMINDER_ACCENT,Tokens.REMINDER_HOVER_TINT if highlight else Tokens.REMINDER_TINT)
-	glow.border_color = Color(palette.REMINDER_ACCENT,Tokens.REMINDER_BORDER_OPACITY)
+	glow.bg_color = palette.PANEL_BACKGROUND.lerp(accent,Tokens.REMINDER_HOVER_TINT if highlight else Tokens.REMINDER_TINT)
+	glow.border_color = Color(accent,Tokens.REMINDER_BORDER_OPACITY)
 	glow.set_border_width_all(1)
 	glow.set_corner_radius_all(Tokens.REMINDER_RADIUS)
 	glow.set_content_margin_all(3)
 	glow.content_margin_left = 12
 	glow.content_margin_right = 12
-	glow.shadow_color = Color(palette.REMINDER_ACCENT,Tokens.REMINDER_HOVER_SHADOW_OPACITY if highlight else Tokens.REMINDER_SHADOW_OPACITY)
+	glow.shadow_color = Color(accent,Tokens.REMINDER_HOVER_SHADOW_OPACITY if highlight else Tokens.REMINDER_SHADOW_OPACITY)
 	glow.shadow_size = Tokens.REMINDER_SHADOW_SIZE
 	return glow
 
@@ -400,8 +406,9 @@ func layout_reminders(delta: float):
 	# Both rows share one halo. Keep the label and border steady for readability.
 	glow_phase = 0.0 if orbit.reduced else fposmod(glow_phase+delta*TAU/3.2,TAU)
 	var strength := snappedf(Tokens.REMINDER_SHADOW_OPACITY+Tokens.REMINDER_PULSE_OPACITY*sin(glow_phase),0.01)
-	if not is_equal_approx(reminder_glow.shadow_color.a,strength):
-		reminder_glow.shadow_color = Color(palette.REMINDER_ACCENT,strength)
+	for styles in reminder_styles.values():
+		if not is_equal_approx(styles[0].shadow_color.a,strength):
+			styles[0].shadow_color.a = strength
 	var width := reminder_strip.size.x
 	var span := quick_actions.size.x+12.0
 	var overflow := span > width
@@ -643,8 +650,7 @@ func refresh_colors():
 			child.add_theme_color_override("font_color",palette.HUD_FOREGROUND)
 	top.get_child(0).add_theme_color_override("font_color",palette.HUD_EMPHASIS)
 	warning.add_theme_color_override("font_color",palette.WARNING_FOREGROUND)
-	reminder_glow = reminder_style(false)
-	reminder_hover = reminder_style(true)
+	make_reminder_styles()
 	for row in [quick_actions,loop_actions]:
 		for shortcut in row.get_children():
 			style_reminder(shortcut)
