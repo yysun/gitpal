@@ -16,7 +16,7 @@ Instead of a status table to scan, GitPal reminds you only of what needs attenti
 
 The 3D workspace lets you bring what matters into focus from the angle and distance that feel most comfortable to you.
 
-![GitPal showing reminders in the top bar above the file tree, commit history, and uncommitted changes](docs/gitpal.png)
+![GitPal showing reminders in the top bar above the file tree, commit history, and files changed by the selected commit](docs/gitpal.png)
 
 ## Quick start
 
