@@ -378,6 +378,17 @@ func shorten(s: String,px: int,widest: float) -> String:
 		text = s.left(kept/2)+"…"+s.right(kept-kept/2)
 	return text
 
+# The size of the repository, or only its commits where the rest does not fit.
+func totals(widest: float) -> String:
+	var commits := counted(data.commits.size() if data.live else rows.size(),"commit")
+	if data.trees.is_empty():
+		return commits
+	var text := "  ·  ".join([commits,counted(data.branches.size(),"branch","branches"),counted(data.trees.size(),"worktree")])
+	return text if width_of(text,Tokens.FONT_BODY) <= widest else commits
+
+func counted(amount: int, one: String, many := "") -> String:
+	return "%d %s" % [amount,one if amount == 1 else many if many != "" else one+"s"]
+
 const REMOTE := 2
 
 func picker_rect(which: int) -> Rect2:
@@ -656,11 +667,10 @@ func _draw():
 				draw_steps()
 			label(110,73,shorten(data.file,Tokens.FONT_BODY,room),palette.TEXT_LINK_FOREGROUND)
 		else:
-			var count := "%d commits" % (data.commits.size() if data.live else rows.size())
 			if data.trees.is_empty():
-				label(20,73,count,palette.DESCRIPTION_FOREGROUND)
+				label(20,73,totals(size.x-40),palette.DESCRIPTION_FOREGROUND)
 			else:
-				label(110,36,count,palette.DESCRIPTION_FOREGROUND)
+				label(110,36,totals(size.x-164),palette.DESCRIPTION_FOREGROUND)
 				for tree in data.trees:
 					if tree.current:
 						var branch: String = tree.get("branch","")

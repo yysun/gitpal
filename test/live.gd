@@ -235,6 +235,9 @@ func graph_rows():
 	check(graph.offset == 9 and graph.rows[0] == -1,"pickers keep the view")
 	var menu = picker.call(1)
 	check(menu.get_child_count() == 2 and menu.get_child(1).get_text(2) == "linked","two worktrees")
+	var branch_count: int = w.snapshot.branches.size()
+	check(branch_count > 1 and graph.totals(10000).ends_with("  ·  %d branches  ·  2 worktrees" % branch_count),"branch and worktree totals")
+	check(graph.totals(0) == graph.counted(w.data.commits.size(),"commit"),"narrow header keeps the commit count")
 	var arrow := InputEventKey.new()
 	arrow.pressed = true
 	arrow.keycode = KEY_DOWN
