@@ -70,7 +70,6 @@ var jump: Button
 var source := preload("res://commit.gd").new(self)
 var warning: Button # shows while the repository cannot be read
 var previous_hover := -1
-var browser_hint := Label.new()
 var active_until := 0
 
 func _ready():
@@ -106,12 +105,6 @@ func _ready():
 		panels.append(panel)
 		orbit.mount(i,panel)
 	bar(top)
-	browser_hint.text = "Open in browser"
-	browser_hint.add_theme_stylebox_override("normal",theme.get_stylebox("panel","TooltipPanel"))
-	browser_hint.add_theme_color_override("font_color",palette.MENU_FOREGROUND)
-	browser_hint.mouse_filter = MOUSE_FILTER_IGNORE
-	browser_hint.hide()
-	add_child(browser_hint)
 	var logo := button(top,"GitPal" if data.live else "GitPal   /   Demo",menu)
 	logo.add_theme_font_size_override("font_size",Tokens.FONT_HEADING)
 	logo.add_theme_color_override("font_color",palette.HUD_EMPHASIS)
@@ -643,8 +636,6 @@ func refresh_colors():
 	if not preview_theme:
 		theme = themes.control_theme()
 	top.get_parent().add_theme_stylebox_override("panel",skin())
-	browser_hint.add_theme_stylebox_override("normal",theme.get_stylebox("panel","TooltipPanel"))
-	browser_hint.add_theme_color_override("font_color",palette.MENU_FOREGROUND)
 	for child in top.get_children():
 		if child is Button:
 			child.add_theme_color_override("font_color",palette.HUD_FOREGROUND)
@@ -1851,7 +1842,6 @@ func passes(event) -> bool:
 	return orbit.hit(event.position) == 2 and panels[2].native(orbit.pixel(2,event.position)) and not top.get_parent().get_rect().has_point(event.position)
 
 func _input(event):
-	browser_hint.hide()
 	# Keep the engine's idle sleep out of pointer handling and animated turns.
 	OS.low_processor_usage_mode = false
 	active_until = Time.get_ticks_msec() + 250
@@ -1909,9 +1899,6 @@ func _input(event):
 		return
 	if event is InputEventMouseMotion:
 		orbit.point(pos)
-		if i == 1 and panels[i].kind_at(p) == "Open in browser":
-			browser_hint.position = Vector2(minf(pos.x+8,size.x-browser_hint.size.x-8),pos.y+18)
-			browser_hint.show()
 		if previous_hover >= 0 and previous_hover != i:
 			panels[previous_hover].hover = -1
 			panels[previous_hover].over = -1

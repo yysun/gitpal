@@ -418,13 +418,13 @@ func kind_area(kind: String) -> Rect2:
 	if size.x < 460:
 		match kind:
 			"Preview": return Rect2(136,14,60,32)
-			"Open in browser": return Rect2(198 if markdown() else 136,14,32,32)
+			"Open in browser": return Rect2(198 if markdown() else 136,14,60,32)
 			"Diff": return Rect2(98,14,36,32)
 			_: return Rect2(56,14,40,32)
 	if kind == "Preview":
 		return Rect2(206,14,70,32)
 	if kind == "Open in browser":
-		return Rect2(278 if markdown() else 206,14,32,32)
+		return Rect2(278 if markdown() else 206,14,116,32)
 	return Rect2(110 if kind in ["Text","Image"] else 158,14,46,32)
 
 func kinds() -> Array:
@@ -453,22 +453,18 @@ func draw_kinds():
 	var choices := kinds()
 	for kind in choices:
 		var area := kind_area(kind)
-		if kind == "Open in browser":
-			var c := area.get_center()
-			draw_polyline([c+Vector2(-1,-6),c+Vector2(-7,-6),c+Vector2(-7,7),c+Vector2(6,7),c+Vector2(6,1)],palette.TEXT_LINK_FOREGROUND,1.8,true)
-			draw_polyline([c+Vector2(1,-7),c+Vector2(7,-7),c+Vector2(7,-1)],palette.TEXT_LINK_FOREGROUND,1.8,true)
-			draw_line(c+Vector2(-2,2),c+Vector2(7,-7),palette.TEXT_LINK_FOREGROUND,1.8,true)
-			continue
 		var current: bool = kind == ("Preview" if preview.visible else "Diff" if data.mode == "Diff" else choices[0])
 		if current:
 			box(area.grow_individual(0,-4,0,-4),palette.BUTTON_BACKGROUND,Tokens.CONTROL_RADIUS)
-		var enabled: bool = data.has_other() or data.mode == "File" and kind != "Diff"
+		var enabled: bool = data.has_other() or data.mode == "File" and kind != "Diff" or kind == "Open in browser"
 		var ink: Color = palette.FOREGROUND if current else palette.TEXT_LINK_FOREGROUND if enabled else palette.DISABLED_FOREGROUND
-		label(area.position.x,36,kind,ink,Tokens.FONT_BODY,int(area.size.x),font,HORIZONTAL_ALIGNMENT_CENTER)
+		# A side panel has no room for the full name.
+		var caption: String = "Browser" if kind == "Open in browser" and size.x < 460 else kind
+		label(area.position.x,36,caption,ink,Tokens.FONT_BODY,int(area.size.x),font,HORIZONTAL_ALIGNMENT_CENTER)
 	var x := kind_area(choices.back()).end.x+12
-	if size.x-x > 78:
-		var title_text: String = data.content.label if wide() or data.content.source != "" or data.content.side != "" or data.content.root != "" else "Local"
-		label(x,36,shorten(title_text,Tokens.FONT_UI,size.x-x-48),palette.DESCRIPTION_FOREGROUND,Tokens.FONT_UI)
+	# The file on disk is the usual one, so only other versions are named.
+	if size.x-x > 78 and data.content.label != "Working tree":
+		label(x,36,shorten(data.content.label,Tokens.FONT_UI,size.x-x-48),palette.DESCRIPTION_FOREGROUND,Tokens.FONT_UI)
 
 # What the panel shows, and what it can show instead.
 func title() -> String:
