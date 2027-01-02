@@ -364,6 +364,31 @@ func remove_worktree(item: Dictionary):
 	hold("Checking and removing worktree…")
 	next()
 
+# One that cannot be removed does not stop the others. What is left over is reported at the end.
+func remove_worktrees(items: Array):
+	var batch := {"ignored":[], "failed":[]}
+	for item in items:
+		queue.append({"action":"remove","cleanup":item,"batch":batch})
+	hold("Checking and removing worktrees…")
+	next()
+
+# Say what is left after the last of them.
+func settle(batch: Dictionary):
+	halt()
+	var failed := "\n\n".join(batch.failed)
+	if batch.ignored.is_empty():
+		explain(failed,"Some worktrees were not fully removed")
+		return
+	var listed := "\n\n".join(batch.ignored.map(func(item):
+		var more: int = item.ignored.size()-5
+		return item.path+"\n    "+"\n    ".join(item.ignored.slice(0,5))+("\n    … and %d more" % more if more > 0 else "")))
+	if failed != "":
+		listed += "\n\nNot fully removed for other reasons:\n\n"+failed
+	var count: int = batch.ignored.size()
+	ask("%d worktree%s left, because removing %s also permanently deletes these ignored files and folders, including their contents." % [
+		count," is" if count == 1 else "s are","it" if count == 1 else "them"],
+		remove_worktrees.bind(batch.ignored),"Remove and delete","Delete ignored files too?",passage(listed))
+
 func switch_branch(branch: String):
 	queue.append({"action":"switch", "branch":branch, "label":w.snapshot.label, "head":w.snapshot.head})
 	hold("Switching branches…")
@@ -467,6 +492,17 @@ func written(result: Dictionary):
 		behind = true
 		w.dirty = true
 		w.cooldown = 0.0
+	if step.has("batch"):
+		if result.has("question"):
+			step.batch.ignored.append(step.cleanup.merged({"ignored":result.ignored},true))
+		elif result.has("error"):
+			step.batch.failed.append(step.cleanup.branch+": "+result.error)
+		if queue.any(func(other): return other.has("batch")):
+			next()
+			return
+		if not step.batch.ignored.is_empty() or not step.batch.failed.is_empty():
+			settle(step.batch)
+			return
 	# Background failures belong in the menu. Leave dialogs and queued edits intact.
 	if step.get("automatic",false):
 		w.fetch_error = result.get("error","")
@@ -523,17 +559,21 @@ func explain(text: String, title := ""):
 	w.prompt()
 	if title != "":
 		w.caption(title,&"PopupTitle")
+	w.options.add_child(passage(text))
+	w.button(w.footer(),"Close",w.dialog.hide)
+	w.center_dialog()
+
+# Text that scrolls when it is long.
+func passage(text: String) -> TextEdit:
 	var body := TextEdit.new()
 	body.theme_type_variation = &"PopupMessage"
 	body.editable = false
 	body.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
 	body.text = text
-	w.options.add_child(body)
 	# Leave room for a scroll bar, and for the line spacing that the font does not count.
-	var area: Vector2 = body.get_theme_font("font").get_multiline_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,w.text_width()-16,Tokens.FONT_UI)
+	var area: Vector2 = w.options.get_theme_font("font","TextEdit").get_multiline_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,w.text_width()-16,Tokens.FONT_UI)
 	body.custom_minimum_size.y = clampf(area.y*1.3+8,28,minf(260,w.size.y-170))
-	w.button(w.footer(),"Close",w.dialog.hide)
-	w.center_dialog()
+	return body
 
 func ask(text: String, yes: Callable, action := "Yes", title := "", extra: Control = null):
 	w.prompt()

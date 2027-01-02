@@ -6,7 +6,7 @@ AI agents can handle most of our day-to-day Git work. What we still need is a li
 
 GitPal is designed primarily for reading. Glance at your repository status, browse commit history, and review changes as your agents work.
 
-Instead of a status table to scan, GitPal reminds you only of what needs attention, most urgent first. You can act on many of them right there, for example to pull, push or remove a merged worktree. When everything is in order, they disappear. They cover:
+Instead of a status table to scan, GitPal reminds you only of what needs attention, most urgent first. You can act on many of them right there, for example to pull, push or remove merged worktrees, one or all at once. When everything is in order, they disappear. They cover:
 
 - **Unfinished work:** conflicts to review, or a merge, rebase, cherry-pick or revert to finish.
 - **Commits you could lose:** commits that are on no branch, in this worktree or another.
