@@ -19,6 +19,7 @@ var graph := {"rows":[], "lanes":1}
 var ours := {} # the listed commits that HEAD contains, by id
 var commits := []
 var trees := []
+var branches := []
 var paths := []
 var codes := {}
 var branch := ""
@@ -138,6 +139,7 @@ func attach(snapshot):
 func update_repo(snapshot):
 	commits = snapshot.commits
 	trees = snapshot.get("trees",[])
+	branches = snapshot.get("branches",[])
 	paths = snapshot.files
 	branch = snapshot.label
 	comparisons = snapshot.get("comparisons",{})
