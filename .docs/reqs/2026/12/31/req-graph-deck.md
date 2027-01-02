@@ -30,7 +30,7 @@ The `[1]`, `[2]` and `[3]` panel shortcuts and markers stay (user, 2026-12-31). 
 
 Cost accepted for the extra rows: filled text is about 18% smaller than today when height limits it, and overview text about 12% smaller at the minimum window. Zoom still enlarges both. Labels honor the user's `log.excludeDecoration` setting, but HEAD is always marked.
 
-Not included: depth effects on the graph, the paper plane, moving scenery, free turning, the wall of projects, Git writes, and commits reachable only from remote branches, tags or stashes.
+Not included: depth effects on the graph, the paper plane, moving scenery, free turning, the wall of projects, Git writes, and commits reachable only from tags, stashes or remote branches. Since 2027-01-01 commits waiting to be pulled are listed: those on the upstream of a local branch that is behind it.
 
 Supersedes the "last 100 commits" of HEAD in [live-repositories](req-live-repositories.md) and the panel proportions of [3d-navigation](req-3d-navigation.md). Changes README.md. The local `.docs/design/DESIGN.md` describes the prototype and is reference only.
 

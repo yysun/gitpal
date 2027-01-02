@@ -395,6 +395,9 @@ func next():
 	# A refresh that started earlier describes the repository before this write.
 	w.obsolete = true
 	running.open = w.data.followed()
+	# A watched folder can refuse to be deleted on Windows.
+	if running.action == "remove":
+		w.unwatch()
 	var request := running.merged({"root":w.snapshot.root, "git":w.snapshot.git}).merged(running.open)
 	for own in ["open","view","lines"]:
 		request.erase(own)

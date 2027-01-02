@@ -29,6 +29,7 @@ var picture: TextureRect
 var rendered = null
 var illustrations := []
 var raw := false
+var folded := {} # the worktrees whose files Changes hides
 var document := ""
 var form # Commit, which shares the last panel with Changes
 var palette: Dictionary
@@ -48,8 +49,10 @@ class MarkdownTone extends RichTextEffect:
 
 var tone := MarkdownTone.new()
 var font := ThemeDB.fallback_font
+var strong: SystemFont = preload("res://font.tres").duplicate()
 
 func _ready():
+	strong.font_weight = 700
 	set_process(false)
 	clip_contents = true
 	if index == 1:
@@ -88,7 +91,7 @@ func _ready():
 
 # The row to keep in view: the selected commit, or the open file in the list it came from.
 func marked() -> int:
-	return rows.find(data.revision) if index == 1 else rows.find(data.file) if index == 2 and data.follows() else -1
+	return rows.find(data.revision) if index == 1 else rows.find(data.place(data.file,data.content.root)) if index == 2 and data.follows() else -1
 
 func sees(row: int) -> bool:
 	return row >= 0 and row*ROW >= offset and TOP+(row+1)*ROW-offset <= size.y-12
@@ -290,7 +293,7 @@ func refresh():
 			editor.deselect()
 		rows = range(data.first(),data.end_id())
 	else:
-		rows = data.changes()
+		rows = data.change_rows(folded)
 		get_viewport().render_target_update_mode = SubViewport.UPDATE_ALWAYS if form.visible else SubViewport.UPDATE_ONCE
 		form.mark()
 	scroll(0)
@@ -366,14 +369,14 @@ func link(from: Vector2, to: Vector2, lane: int, pending := false):
 	else:
 		draw_line(from,to,palette.GRAPH_LANES[lane%palette.GRAPH_LANES.size()],2,true)
 
-func width_of(s: String,px: int) -> float:
-	return font.get_string_size(s,HORIZONTAL_ALIGNMENT_LEFT,-1,sized(px)).x
+func width_of(s: String,px: int,face: Font = font) -> float:
+	return face.get_string_size(s,HORIZONTAL_ALIGNMENT_LEFT,-1,sized(px)).x
 
 # Similar names often differ only at the end, so shorten the middle.
-func shorten(s: String,px: int,widest: float) -> String:
+func shorten(s: String,px: int,widest: float,face: Font = font) -> String:
 	var text := s
 	var kept := s.length()
-	while kept > 2 and width_of(text,px) > widest:
+	while kept > 2 and width_of(text,px,face) > widest:
 		kept -= 1
 		text = s.left(kept/2)+"…"+s.right(kept-kept/2)
 	return text
@@ -461,7 +464,7 @@ func draw_kinds():
 		label(area.position.x,36,kind,ink,Tokens.FONT_BODY,int(area.size.x),font,HORIZONTAL_ALIGNMENT_CENTER)
 	var x := kind_area(choices.back()).end.x+12
 	if size.x-x > 78:
-		var title_text: String = data.content.label if wide() or data.content.source != "" or data.content.side != "" else "Local"
+		var title_text: String = data.content.label if wide() or data.content.source != "" or data.content.side != "" or data.content.root != "" else "Local"
 		label(x,36,shorten(title_text,Tokens.FONT_UI,size.x-x-48),palette.DESCRIPTION_FOREGROUND,Tokens.FONT_UI)
 
 # What the panel shows, and what it can show instead.
@@ -537,13 +540,6 @@ func draw_picker(which: int, text: String, color: Color, counts := ""):
 	var tip := rect.end.x-14
 	draw_polyline(PackedVector2Array([Vector2(tip-4,66),Vector2(tip,70),Vector2(tip+4,66)]),color,1.5,true)
 
-func chip(x: float,y: float,s: String,c: Color,widest := 130.0) -> float:
-	var text := shorten(s,Tokens.FONT_CAPTION,widest-14)
-	var width := width_of(text,Tokens.FONT_CAPTION)+14
-	box(Rect2(x,y+3,width,18),Color(c,Tokens.CHIP_TINT),Tokens.BADGE_RADIUS)
-	label(x+7,y+16,text,c,Tokens.FONT_CAPTION)
-	return x+width+6
-
 func graph(id: int,y: float):
 	var middle := y+ROW/2.0
 	var x := lane_x(data.graph.lanes-1)+20
@@ -565,19 +561,17 @@ func graph(id: int,y: float):
 	draw_circle(dot,5,palette.GRAPH_LANES[row.lane%palette.GRAPH_LANES.size()],true,-1,true)
 	draw_circle(dot,3,palette.GRAPH_NODE_BACKGROUND)
 	var badges: Array = data.badges(id)
-	# Extra width goes to labels and subjects. Author and hash stay at the right.
-	var end := size.x-385 if wide() else 175.0
-	var widest := 160+maxf(0,size.x-720)/4
+	var tint: Color = palette.GRAPH_LANES[row.lane%palette.GRAPH_LANES.size()]
+	# Labels come first, but leave room for the start of the subject. Author and hash stay at the right.
+	var end := size.x-308 if wide() else 175.0
+	var widths := badge_widths(badges,end-x)
 	for i in badges.size():
-		# Keep room for the subject, but always show the first label, which can be the open branch.
-		# Search shows every label in full.
-		var room := end-x-(0 if i == badges.size()-1 else 38)
-		if i == 0:
-			room = maxf(room,60)
-		if room < 60:
-			x = chip(x,y,"+%d" % (badges.size()-i),palette.DESCRIPTION_FOREGROUND)
-			break
-		x = badge(x,y,badges[i],palette.GRAPH_LANES[row.lane%palette.GRAPH_LANES.size()],minf(room,widest))
+		if widths[i]:
+			x = badge(x,y,badges[i],tint,widths[i])
+		else:
+			# Labels without room for a name keep their icon. Many of them overlap.
+			badge(x,y,badges[i],tint,0)
+			x += 26 if i == badges.size()-1 else clampf((end-x-26)/maxi(1,badges.size()-1-i),6,26)
 	# Commits outside the open branch step back, unless one is selected.
 	var fade := 1.0 if data.in_head(id) or id == data.revision else Tokens.GRAPH_INACTIVE_OPACITY
 	label(x,y+17,data.subject(id),Color(palette.FOREGROUND,fade),Tokens.FONT_BODY,int(size.x-(188 if wide() else 18)-x))
@@ -586,24 +580,68 @@ func graph(id: int,y: float):
 	label(size.x-176,y+17,data.commits[id].author if data.live else data.AUTHORS[posmod(id,4)],Color(palette.DESCRIPTION_FOREGROUND,fade),Tokens.FONT_UI,84)
 	label(size.x-88,y+17,data.hash_for(id),Color(palette.GRAPH_HASH_FOREGROUND,fade),Tokens.FONT_CAPTION,-1,CODE)
 
-# A label has the color of its line. The icon tells a folder (open in a worktree), a branch
-# and a tag apart. Only the open branch is filled.
+# Share the room between the labels of a commit. Short names stay whole and long ones shrink
+# equally. When names would get too short to read, the last labels show only their icon, as width 0.
+func badge_widths(badges: Array,room: float) -> Array:
+	var full := badges.map(badge_width)
+	for named in range(badges.size(),0,-1):
+		var left := room-26*(badges.size()-named)-6*named
+		var share := INF
+		var sizes := full.slice(0,named)
+		sizes.sort()
+		for i in named:
+			if sizes[i] > left/(named-i):
+				share = left/(named-i)
+				break
+			left -= sizes[i]
+		if share >= 72 or named == 1:
+			return range(badges.size()).map(func(i): return minf(full[i],maxf(share,60)) if i < named else 0.0)
+	return []
+
+const DOT := 11 # room for the gold dot of uncommitted changes
+
+func badge_width(ref: Dictionary) -> float:
+	return 33+(DOT if ref.edited else 0)+width_of(ref.name,Tokens.FONT_CAPTION,strong if ref.current else font)+remote_width(ref)
+
+func remote_width(ref: Dictionary) -> float:
+	return width_of(", ".join(ref.remotes),Tokens.FONT_CAPTION)+12 if ref.remotes else 0.0
+
+# Only the icon block has the color of the line, so that color always means the line. The icon
+# tells a branch, a tag and the folder of a detached worktree apart. The open branch is bold and
+# outlined in that color too. A gold dot means uncommitted changes, as gold does everywhere.
 func badge(x: float,y: float,ref: Dictionary,tint: Color,widest: float) -> float:
-	var remotes := ", ".join(ref.remotes)
-	var more := width_of(remotes,Tokens.FONT_CAPTION)+12 if remotes != "" else 0.0
+	var face: Font = strong if ref.current else font
+	var more := remote_width(ref)
+	var dot := DOT if ref.edited else 0
+	var room := widest-33-dot
 	# A short name matters more than the remote.
-	if more and widest-28-more < minf(60,width_of(ref.name,Tokens.FONT_CAPTION)):
+	if more and room-more < minf(60,width_of(ref.name,Tokens.FONT_CAPTION,face)):
 		more = 0
-	var text := shorten(ref.name,Tokens.FONT_CAPTION,widest-28-more)
-	var split := x+27+width_of(text,Tokens.FONT_CAPTION)
-	var width := split+1+more-x
-	box(Rect2(x,y+3,width,18),tint if ref.current else Color(tint,Tokens.REF_TINT),Tokens.BADGE_RADIUS,Color.TRANSPARENT if ref.current else Color(tint,Tokens.REF_BORDER_OPACITY))
-	var ink: Color = palette.CURRENT_REF_FOREGROUND if ref.current else tint
-	icon(Vector2(x+12,y+12),"folder" if ref.tree else "tag" if ref.kind == "tag" else "branch",ink)
-	label(x+21,y+16,text,ink,Tokens.FONT_CAPTION)
+	var text := shorten(ref.name,Tokens.FONT_CAPTION,room-more,face) if widest else ""
+	var split := x+32+dot+width_of(text,Tokens.FONT_CAPTION,face)
+	var width := split+1+more-x if widest else 20.0
+	var ink: Color = palette.FOREGROUND
+	var outline := tint if ref.current else Color(ink,Tokens.REF_BORDER_OPACITY)
+	box(Rect2(x,y+3,width,18),Color(ink,Tokens.REF_TINT),Tokens.BADGE_RADIUS,outline)
+	var block := StyleBoxFlat.new()
+	block.bg_color = tint
+	block.corner_radius_top_left = Tokens.BADGE_RADIUS
+	block.corner_radius_bottom_left = Tokens.BADGE_RADIUS
+	if not widest:
+		block.set_corner_radius_all(Tokens.BADGE_RADIUS)
+		block.border_color = palette.PANEL_BACKGROUND
+		block.border_width_left = 1
+	draw_style_box(block,Rect2(x,y+3,20,18))
+	icon(Vector2(x+10,y+12),"folder" if ref.kind == "worktree" else "tag" if ref.kind == "tag" else "branch",palette.CURRENT_REF_FOREGROUND)
+	label(x+26,y+16,text,ink,Tokens.FONT_CAPTION,-1,face)
+	if dot:
+		var spot := Vector2(split-8,y+12) if widest else Vector2(x+17,y+5)
+		if not widest:
+			draw_circle(spot,4.5,palette.PANEL_BACKGROUND,true,-1,true)
+		draw_circle(spot,3,palette.GIT_DECORATION_MODIFIED_RESOURCE_FOREGROUND,true,-1,true)
 	if more:
 		draw_line(Vector2(split,y+5),Vector2(split,y+19),Color(ink,Tokens.REF_DIVIDER_OPACITY),1)
-		label(split+5,y+16,remotes,Color(ink,Tokens.REF_REMOTE_OPACITY),Tokens.FONT_CAPTION)
+		label(split+5,y+16,", ".join(ref.remotes),Color(ink,Tokens.REF_REMOTE_OPACITY),Tokens.FONT_CAPTION)
 	return x+width+6
 
 func icon(c: Vector2,kind: String,ink: Color):
@@ -619,14 +657,42 @@ func icon(c: Vector2,kind: String,ink: Color):
 			for spot in [Vector2(-2,-4),Vector2(-2,4),Vector2(3,-3)]:
 				draw_circle(c+spot,1.9,ink,true,-1,true)
 
+# A worktree in Changes: its branch, and how many files it has. Another one than the open can be opened.
+func heading(value: Array,y: float,r: int):
+	if value[0] == data.CLEAN:
+		label(20,y+17,shorten("No changes: "+value[1],Tokens.FONT_UI,size.x-44),palette.DESCRIPTION_FOREGROUND,Tokens.FONT_UI)
+		return
+	var tree: Dictionary = data.group(value[0])
+	if r > 0:
+		draw_line(Vector2(14,y),Vector2(size.x-18,y),palette.PANEL_SECTION_HEADER_BORDER,1)
+	var count := "unreadable" if tree.failed else str(tree.paths.size())
+	label(20,y+17,"+" if folded.has(tree.root) else "−",palette.DESCRIPTION_FOREGROUND)
+	var end := size.x-24-width_of(count,Tokens.FONT_UI)
+	label(end,y+17,count,palette.GIT_DECORATION_MODIFIED_RESOURCE_FOREGROUND,Tokens.FONT_UI)
+	var hint := "Switch" if tree.root != "" else "open"
+	end = switch_tree_x()
+	label(end,y+17,hint,palette.TEXT_LINK_FOREGROUND if tree.root != "" else palette.DESCRIPTION_FOREGROUND,Tokens.FONT_UI)
+	label(36,y+17,shorten(tree.title,Tokens.FONT_BODY,end-46,strong),palette.FOREGROUND,Tokens.FONT_BODY,-1,strong)
+
+func switch_tree_x() -> float:
+	return size.x-66-width_of("Switch",Tokens.FONT_UI)
+
+# The worktree to open when its heading is pressed here, or nothing.
+func tree_at(p: Vector2) -> String:
+	var r := row_at(p)
+	if index != 2 or r < 0 or not rows[r] is Array or rows[r][1] != "" or p.x < switch_tree_x()-6 or p.x > size.x-60:
+		return ""
+	return rows[r][0]
+
 func _draw():
 	var bounds := Rect2(Vector2(2,2),size-Vector2(4,4))
 	box(bounds,palette.PANEL_BACKGROUND,Tokens.PANEL_RADIUS,palette.FOCUS_BORDER if faced_camera else palette.PANEL_BORDER)
 	if not native(Vector2(0,TOP)):
+		var open_row := marked()
 		for r in range(floori(offset/ROW),mini(rows.size(),ceili((offset+size.y-TOP)/ROW))):
 			var y := TOP+r*ROW-offset
 			var value = rows[r]
-			var selected: bool = value == data.revision if index == 1 else value == data.file and (index == 0 or data.follows())
+			var selected: bool = r == open_row if index > 0 else value == data.file and data.content.root == ""
 			if selected or r == hover:
 				var gold: bool = index == 1 and data.live and value == -1
 				var fill: Color = palette.LIST_ACTIVE_SELECTION_BACKGROUND if selected else palette.LIST_HOVER_BACKGROUND
@@ -641,9 +707,15 @@ func _draw():
 						label(43 if "/" in value else 20,y+17,"·   "+value.get_file())
 				1: graph(value,y)
 				2:
-					var code = data.codes[value] if data.live else ("A" if r == 1 else "M")
-					label(16,y+17,code,palette.GIT_DECORATION_ADDED_RESOURCE_FOREGROUND if "A" in code else palette.GIT_DECORATION_MODIFIED_RESOURCE_FOREGROUND,Tokens.FONT_UI)
-					label(44,y+17,value)
+					var away: bool = value is Array
+					if away and (value[1] == "" or value[0] == data.CLEAN):
+						heading(value,y,r)
+						continue
+					var inset := 18 if data.grouped() else 0
+					var path: String = value[1] if away else value
+					var code = (data.group(value[0]).codes if away else data.codes)[path] if data.live else ("A" if r == 1 else "M")
+					label(16+inset,y+17,code,palette.GIT_DECORATION_ADDED_RESOURCE_FOREGROUND if "A" in code else palette.GIT_DECORATION_MODIFIED_RESOURCE_FOREGROUND,Tokens.FONT_UI)
+					label(44+inset,y+17,path)
 		if rows.is_empty() or (index == 1 and data.live and data.commits.is_empty()):
 			label(20,TOP+30+rows.size()*ROW,["No files","No commits yet","No changes"][index],palette.DESCRIPTION_FOREGROUND)
 		if limit() > 0:
@@ -684,6 +756,10 @@ func _draw():
 		if returns:
 			label(20,73,"‹ Back",palette.TEXT_LINK_FOREGROUND)
 		var place: String = "%d staged    /    %d not staged" % [data.found.staged.size(),data.found.unstaged.size()+data.found.conflicts.size()] if form.visible else data.hash_for(data.revision)+"    /    %d files" % rows.size()
+		if data.grouped() and not form.visible:
+			var busy: Array = data.groups().filter(func(tree): return not tree.paths.is_empty())
+			var files: int = busy.reduce(func(sum,tree): return sum+tree.paths.size(),0)
+			place = "%d file%s    /    %d worktree%s" % [files,"" if files == 1 else "s",busy.size(),"" if busy.size() == 1 else "s"]
 		label(110 if returns else 20,73,place,palette.TEXT_LINK_FOREGROUND)
 	else:
 		label(20,73,data.branch if data.live else ("preview" if data.tree else "main"),palette.BRANCH_ACCENT,Tokens.FONT_BODY,size.x-34)

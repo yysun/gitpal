@@ -1,19 +1,22 @@
 // One short-lived request per process. Watch notifications stay in the native helper.
 import { readFileSync, realpathSync } from 'node:fs'
 import { basename, dirname, isAbsolute } from 'node:path'
-import { inspect, detail, discover, repository, write } from './repo.mjs'
+import { inspect, others, detail, discover, repository, write } from './repo.mjs'
 import { preview } from './preview.mjs'
 
 const explain = error => error.code === 'ENOENT' ? 'Missing file or folder' : error.message.slice(0, 320)
 const attempt = read => { try { return read().text } catch (error) { return explain(error) } }
 
-// The window may follow an open file (path), or one half of its changes (side).
-function refresh({ root, git, path, kind, side }, opening = false) {
+// The window may follow an open file (path), or one half of its changes (side). The file can
+// belong to another worktree (at).
+async function refresh({ action, root, git, path, kind, side, at }, opening = false) {
   const result = inspect(root, git, opening)
+  // These leave other worktrees alone, so they need not wait for them. The window keeps what it has.
+  if (!['stage', 'unstage', 'commit'].includes(action)) result.others = await others(result.trees, git)
   if (result.root !== root) return result
   if (path) {
-    result.preview = attempt(() => detail({ root, action: kind, path, side }, git))
-    if (kind === 'file') result.markup = preview(path, result.preview, side === 'staged' ? null : root)
+    result.preview = attempt(() => detail({ root: at || root, action: kind, path, side }, git))
+    if (kind === 'file') result.markup = preview(path, result.preview, side === 'staged' ? null : at || root)
   }
   return result
 }
@@ -41,9 +44,9 @@ try {
     catch (error) { result = { error: error.message } }
     // The write stands even if this read fails. The window then refreshes by itself.
     // After "trash" it moves the file at once, so do not spend time on reading.
-    try { if (!result.trash) result.fresh = refresh(request) } catch {}
+    try { if (!result.trash) result.fresh = await refresh(request) } catch {}
     respond(result)
-  } else if (request.action === 'inspect' || request.action === 'refresh') respond(refresh(request, request.action === 'inspect'))
+  } else if (request.action === 'inspect' || request.action === 'refresh') respond(await refresh(request, request.action === 'inspect'))
   else if (request.action === 'theme') respond((await import('./theme.mjs')).readTheme(request.path))
   else if (request.action === 'themes') respond((await import('./themes.mjs')).discoverThemes())
   else if (request.action === 'background') {

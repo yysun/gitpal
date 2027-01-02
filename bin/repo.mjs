@@ -1,6 +1,7 @@
 // Inspect the caller through a fixed Git executable. Reads never run repository helpers.
 // Only write(), at the end, uses the repository's own filters and hooks.
-import { execFileSync, spawnSync } from 'node:child_process'
+import { execFile, execFileSync, spawnSync } from 'node:child_process'
+import { promisify } from 'node:util'
 import { reminders } from './reminders.mjs'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
@@ -36,11 +37,13 @@ export function repository(cwd, git, root = '') {
   env.GIT_NO_LAZY_FETCH = '1'
   const options = ['--no-pager', '--literal-pathspecs', '-C', resolve(cwd), '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=' + dirname(git),
     '-c', 'diff.autoRefreshIndex=false', '-c', 'color.ui=false', '-c', 'core.quotePath=false']
+  const limits = { cwd: dirname(git), env, windowsHide: true, timeout: 30000, maxBuffer: 16 * 1024 * 1024 }
   function bytes(...args) {
-    return execFileSync(git, [...options, ...args], {
-      cwd: dirname(git), env, windowsHide: true, stdio: 'pipe',
-      timeout: 30000, maxBuffer: 16 * 1024 * 1024
-    })
+    return execFileSync(git, [...options, ...args], { ...limits, stdio: 'pipe' })
+  }
+  // The same without waiting for it.
+  async function later(...args) {
+    return (await promisify(execFile)(git, [...options, ...args], limits)).stdout
   }
   function run(...args) {
     return bytes(...args).toString('utf8').replace(/\r?\n$/, '')
@@ -55,7 +58,7 @@ export function repository(cwd, git, root = '') {
     if (/^filter\..+\.(clean|process)$/i.test(key)) options.push('-c', key + '=')
     if (/^filter\..+\.required$/i.test(key)) options.push('-c', key + '=false')
   }
-  return { root, run, bytes, hasRemote: keys.some(key => /^remote\..+\.url$/i.test(key)) }
+  return { root, run, bytes, later, hasRemote: keys.some(key => /^remote\..+\.url$/i.test(key)) }
 }
 
 // Name the branches, remote branches and tags in a full decoration.
@@ -113,12 +116,13 @@ function worktrees(root, run) {
   return { trees: visible, prunable: trees.some(tree => tree.gone && !tree.current) }
 }
 
-// Recent commits of every local branch and worktree, always including HEAD's newest 100.
+// Recent commits of every local branch and worktree, and those waiting to be pulled from
+// the given upstreams, always including HEAD's newest 100.
 // Before the first commit on a branch there is no HEAD to add.
-function recent(run, head, trees) {
+function recent(run, head, trees, upstreams) {
   const found = new Map()
   const tips = [...new Set(trees.filter(tree => tree.detached && !tree.current).map(tree => tree.head))]
-  const all = ['-200', '--ignore-missing', '--branches', ...tips]
+  const all = ['-200', '--ignore-missing', '--branches', ...upstreams, ...tips]
   for (const range of head ? [[...all, head], ['-100', head]] : [all]) {
     const log = run('log', ...range, '-z', '--no-show-signature', '--no-notes', '--decorate=full',
       '--no-patch', '--format=%H%x00%cs%x00%s%x00%an%x00%P%x00%D', '--').split('\0')
@@ -147,6 +151,29 @@ function progress(run) {
     ? readFileSync(message, 'utf8').split(/\r?\n/).filter(line => !line.startsWith('#')).join('\n').trim() : '' }
 }
 
+// The uncommitted files of the other worktrees, a few read at a time. One that cannot be read
+// is listed without files.
+export async function others(trees, git) {
+  const waiting = trees.filter(tree => !tree.current).map((tree, index) => ({ tree, index }))
+  const result = []
+  const work = async () => {
+    for (let next; (next = waiting.shift());) {
+      const { tree, index } = next
+      const title = tree.branch || tree.name
+      try {
+        const root = realpathSync.native(tree.path)
+        const text = await repository(root, git, root).later('status', '--porcelain=v1', '-z',
+          '--no-renames', '--ignore-submodules=all', '--untracked-files=all')
+        result[index] = { root, title, failed: false, working: statuses(text.split('\0')) }
+      } catch { result[index] = { root: tree.path, title, failed: true, working: [] } }
+    }
+  }
+  await Promise.all([work(), work(), work(), work()])
+  return result
+}
+
+const statuses = entries => entries.filter(Boolean).map(line => [line.slice(3), line.slice(0, 2).replaceAll(' ', '.')])
+
 // Whether another worktree has uncommitted changes. If Git cannot tell, assume it has.
 function edited(path, git) {
   try {
@@ -158,7 +185,7 @@ export function inspect(cwd, git = findGit(undefined, cwd), opening = true) {
   const { root, run, hasRemote } = repository(cwd, git)
   const [header, ...entries] = run('status', '--porcelain=v1', '-z', '--branch', '--no-renames',
     '--ignore-submodules=all', '--no-ahead-behind', '--untracked-files=all').split('\0')
-  const working = entries.filter(Boolean).map(line => [line.slice(3), line.slice(0, 2).replaceAll(' ', '.')])
+  const working = statuses(entries)
   const unborn = header.startsWith('## No commits yet on ') || header.startsWith('## Initial commit on ')
   const branch = header.replace(/^## (No commits yet on |Initial commit on )?/, '').split('...')[0]
   const head = unborn ? '' : run('rev-parse', '--verify', 'HEAD^{commit}')
@@ -184,15 +211,17 @@ export function inspect(cwd, git = findGit(undefined, cwd), opening = true) {
       ahead: Number(counts.match(/ahead (\d+)/)?.[1] ?? 0)
     }
   }
+  base ||= ['main', 'master'].find(name => tips.has(name)) ?? ''
   const branches = [...tips.keys()]
   const tracking = comparisons[branch] ?? null
-  const commits = recent(run, head, trees)
+  const incoming = new Set(branches.filter(name => comparisons[name]?.behind).map(name => tips.get(name).upstream))
+  const commits = recent(run, head, trees, incoming)
   const label = unborn ? branch + ' · unborn' :
     (branch === 'HEAD (no branch)' ? 'Detached HEAD' : branch) + ' · ' + head.slice(0, 10)
   const history = commits.map(c => c.oid.slice(0, 8) + '   ' + c.date + '   ' + c.subject + '   ·   ' + c.author).join('\n')
   const status = working.map(([path, code]) => code + '  ' + path).join('\n')
   const files = [...new Set(run('ls-files', '-z', '--cached', '--others', '--exclude-standard').split('\0').filter(Boolean))].sort()
-  const result = { root, label, head, ...progress(run), history, status, commits, trees, branches, comparisons, tracking, destination, hasRemote, working, files }
+  const result = { root, label, head, ...progress(run), history, status, commits, trees, base, branches, comparisons, tracking, destination, hasRemote, working, files }
   result.reminders = reminders(result, run, branch, tips, base, prunable, path => edited(path, git))
   if (opening) result.watchDirs = watchRoots(root, run)
   return result
@@ -331,7 +360,10 @@ export function detail({ root, action, path, oid, side }, git) {
 }
 
 export function initial(cwd, git) {
-  try { return inspect(cwd, git) }
+  try {
+    // The first refresh adds the other worktrees, so they do not hold up the window.
+    return { ...inspect(cwd, git), others: [] }
+  }
   catch (error) {
     if (!/^fatal: not a git repository \(or /.test(error.cause?.stderr)) throw error
     return { root: realpathSync.native(cwd), chooser: true, label: 'Open a repository',

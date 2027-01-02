@@ -250,7 +250,7 @@ func graph_rows():
 	check(not w.worker.is_started(),"current worktree does nothing")
 	var label = func(name): return w.data.commits.find_custom(func(c): return c.refs.any(func(ref): return ref.name == name))
 	var at_main = w.data.badges(label.call("main"))
-	check(at_main[0].name == "main" and at_main[0].current and at_main.filter(func(b): return b.name == "linked" and b.tree and not b.current).size() == 1,"one label for each worktree")
+	check(at_main[0].name == "main" and at_main[0].current and at_main.filter(func(b): return b.name == "linked" and not b.current).size() == 1,"one label for each worktree")
 	check(at_main.all(func(b): return b.kind != "worktree"),"no folder names beside branches")
 	check(w.data.in_head(w.data.head) and not w.data.in_head(label.call("flood")),"commits of another branch step back")
 	w.focus(1)
@@ -863,6 +863,59 @@ func shortcuts():
 	await loaded()
 	check(w.options.get_child(-2).text.contains("different command"),"show install conflict")
 
+# Changes lists every worktree. Files of another one open without switching to it.
+func worktrees():
+	w.read_repo("inspect",config.a)
+	await loaded()
+	var changes = w.panels[2]
+	check(changes.rows == [config.path],"one worktree has no headings")
+	var linked: String = config.base.path_join("linked tree")
+	git(["worktree","add","-b","linked",linked])
+	git(["worktree","add","-b","idle",config.base.path_join("idle tree")])
+	await until(func(): return w.data.others.size() == 2 and w.sides.size() == 2,"worktrees appear")
+	check(changes.rows == [["",""],config.path,["clean","idle, linked"]] or changes.rows == [["",""],config.path,["clean","linked, idle"]],"clean worktrees share a row "+str(changes.rows))
+	var put = func(body):
+		var stream = FileAccess.open(linked.path_join(config.path),FileAccess.WRITE)
+		stream.store_string(body)
+		stream.close()
+	put.call("from linked\n")
+	await until(func(): return changes.rows.has([linked,config.path]),"an edit elsewhere")
+	check(changes.rows == [["",""],config.path,[linked,""],[linked,config.path],["clean","idle"]],"grouped "+str(changes.rows))
+	var at = func(row, x = 60.0): return Vector2(x,changes.TOP+changes.rows.find(row)*changes.ROW-changes.offset+5)
+	# The same path in two worktrees is two files.
+	w.activate(2,at.call([linked,config.path]),false)
+	await loaded()
+	check(w.snapshot.root == config.a and w.data.lines.contains("+from linked") and w.data.content.label == "linked","diff without switching "+w.data.lines)
+	check(changes.marked() == 3 and w.data.listing() == [config.path],"marked in its worktree")
+	w.toggle_kind()
+	await loaded()
+	check(w.data.mode == "File" and w.data.lines == "from linked\n","full text")
+	w.toggle_kind()
+	await loaded()
+	put.call("again\n")
+	await until(func(): return w.data.lines.contains("+again"),"the open diff follows")
+	w.activate(2,at.call(config.path),false)
+	await loaded()
+	check(w.data.lines.contains("+modified") and changes.marked() == 1,"same path in the open worktree")
+	w.activate(2,at.call([linked,""]),false)
+	check(not changes.rows.has([linked,config.path]) and w.snapshot.root == config.a,"fold")
+	w.activate(2,at.call([linked,""]),false)
+	check(changes.rows.has([linked,config.path]),"unfold")
+	w.activate(2,at.call(["clean","idle"]),false)
+	check(not w.worker.is_started(),"the last row does nothing")
+	# A commit lists only its own files.
+	w.select_revision(0)
+	await loaded()
+	check(not w.data.grouped() and changes.rows == [config.path],"a commit")
+	w.working_tree()
+	check(w.data.grouped() and w.source.visible,"Commit stays as it is")
+	w.source.switch(false)
+	w.activate(2,at.call([linked,""],changes.switch_tree_x()+4),false)
+	await loaded()
+	check(w.snapshot.root == linked and changes.rows[0] == ["",""] and changes.rows.has([config.a,config.path]),"switch "+str(changes.rows))
+	w.stop_watch()
+	check(w.sides.is_empty(),"watchers stop")
+
 func run():
 	root.size = Vector2i(1000,650)
 	config = JSON.parse_string(FileAccess.get_file_as_string(OS.get_cmdline_user_args()[0]))
@@ -871,6 +924,11 @@ func run():
 	await process_frame
 	if OS.get_cmdline_user_args()[1] == "shortcuts":
 		await shortcuts()
+		print("PASS live repositories")
+		quit()
+		return
+	if OS.get_cmdline_user_args()[1] == "worktrees":
+		await worktrees()
 		print("PASS live repositories")
 		quit()
 		return
