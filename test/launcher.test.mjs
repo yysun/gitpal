@@ -2,7 +2,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, mkdirSync, rmSync, readFileSync, writeFileSync, existsSync } from 'node:fs'
+import { copyFileSync, mkdtempSync, mkdirSync, rmSync, readFileSync, writeFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, delimiter } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -17,6 +17,43 @@ function temp(t) {
   t.after(() => rmSync(path, { recursive: true, force: true, maxRetries: 4 }))
   return path
 }
+
+test('bare CLI sets up the desktop before launch, while --open bypasses setup', t => {
+  // Isolate the entry point from the real desktop and engine.
+  const cwd = temp(t)
+  const bin = join(cwd, 'bin')
+  mkdirSync(bin)
+  const cli = join(bin, 'gitpal.mjs')
+  copyFileSync(new URL('../bin/gitpal.mjs', import.meta.url), cli)
+  writeFileSync(join(cwd, 'package.json'), '{"version":"test"}')
+  writeFileSync(join(bin, 'desktop.mjs'), `
+    export const addToDesktop = () => "Installed shortcut"
+  `)
+  writeFileSync(join(bin, 'repo.mjs'), `
+    export function supported() {}
+    export function findGit() {}
+    export function repository() {}
+    export function watcherPath() {}
+    export function initial(root) { return { root } }
+  `)
+  writeFileSync(join(bin, 'window.mjs'), `
+    export function serialized() { return "viewer" }
+    export function openWindow() {}
+  `)
+  mkdirSync(join(cwd, 'node_modules', 'godotpal'), { recursive: true })
+  writeFileSync(join(cwd, 'node_modules', 'godotpal', 'index.js'), 'exports.launch = () => {}')
+  const run = (...args) => execFileSync(process.execPath, [cli, ...args], {
+    cwd, windowsHide: true, encoding: 'utf8', timeout: 10000, stdio: 'pipe'
+  })
+  assert.match(run(), /^Installed shortcut\r?\nGitPal viewer/)
+  const installed = run('--add-to-desktop')
+  assert.match(installed, /Installed shortcut/)
+  assert.doesNotMatch(installed, /GitPal viewer/)
+  assert.match(run('--open'), /^GitPal viewer/)
+  writeFileSync(join(bin, 'desktop.mjs'), 'export function addToDesktop() { throw Error("Conflict") }')
+  assert.match(run(), /^GitPal viewer/)
+  assert.throws(() => run('--unknown'), /Usage/)
+})
 
 test('Claude setup installs a manual personal skill outside Git and protects custom commands', {
   skip: !['win32', 'darwin'].includes(process.platform)
@@ -35,8 +72,10 @@ test('Claude setup installs a manual personal skill outside Git and protects cus
   const first = readFileSync(file, 'utf8')
   assert.match(first, /^---\nname: gitpal\n/)
   assert.match(first, /^disable-model-invocation: true$/m)
-  assert.match(first, /^npx --yes "github:yysun\/gitpal#semver:1\.x"$/m)
+  assert.match(first, /^npx --yes "github:yysun\/gitpal#semver:1\.x" --open$/m)
   assert.match(run(), /already installed/)
+  writeFileSync(file, first.replace(' --open', ''))
+  assert.match(run(), /Updated/)
   assert.equal(readFileSync(file, 'utf8'), first)
   writeFileSync(file, 'custom skill')
   assert.throws(() => run(), /different .* skill/)
@@ -64,8 +103,10 @@ test('Codex setup from a subdirectory adds one action without launching the view
   const first = readFileSync(file, 'utf8')
   const { actions } = parse(first)
   assert.equal(actions.length, 1)
-  assert.deepEqual({ ...actions[0] }, { name: 'GitPal', icon: 'run', command: 'npx --yes "github:yysun/gitpal#semver:1.x"' })
+  assert.deepEqual({ ...actions[0] }, { name: 'GitPal', icon: 'run', command: 'npx --yes "github:yysun/gitpal#semver:1.x" --open' })
   assert.match(run(), /already configured/)
+  writeFileSync(file, first.replace(' --open', ''))
+  assert.match(run(), /Updated/)
   assert.equal(readFileSync(file, 'utf8'), first)
 })
 

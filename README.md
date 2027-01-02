@@ -20,13 +20,15 @@ The 3D workspace lets you bring what matters into focus from the angle and dista
 
 ## Quick start
 
-With Node.js 22+ and Git installed, run this command from your Git repository.
+With Node.js 22+ and Git installed, run this command in your repository to open GitPal.
 
 ```sh
 npx "github:yysun/gitpal#semver:1.x"
 ```
 
-GitPal downloads its runtime automatically on first launch. Windows x64 and macOS on Apple Silicon have been tested. macOS on Intel is unverified.
+The command creates the desktop shortcut if it’s missing. GitPal downloads its runtime on first launch. Next time, double-click **GitPal** on your desktop and choose **Open repository…**.
+
+Windows x64 and macOS on Apple Silicon have been tested. macOS on Intel is unverified.
 
 To review a diff, select a file in **Changes**. To commit, select the uncommitted files row in **History**, click **+** beside each file you want to stage, enter a message, and click **Commit**.
 

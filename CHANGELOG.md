@@ -11,4 +11,4 @@ The first release.
 - Fetch clears branches that were deleted on the remote. The Fetch button also updates tags that were moved there.
 - Preview Markdown and images.
 - Choose a theme, including your VS Code themes, and a background.
-- Open GitPal from the desktop, the Codex toolbar or Claude Code.
+- Run GitPal with `npx` to open it and create a desktop shortcut if one is missing. You can also launch GitPal from the Codex toolbar or Claude Code.

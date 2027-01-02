@@ -1,9 +1,10 @@
 import { lstatSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
 import { parse, stringify } from 'smol-toml'
 
 // Follow the newest 1.x release, not whatever is on the default branch.
-const command = 'npx --yes "github:yysun/gitpal#semver:1.x"'
+const command = 'npx --yes "github:yysun/gitpal#semver:1.x" --open'
 
 export function addToCodex(root) {
   let dir = root
@@ -20,13 +21,24 @@ export function addToCodex(root) {
   const original = stat ? readFileSync(file, 'utf8') : ''
   const header = original.trim() ? '' : stringify({ version: 1, name: basename(root), setup: { script: '' } })
   const source = original.replace(/^\uFEFF/, '')
-  const { actions = [] } = parse(source)
+  const config = parse(source)
+  const { actions = [] } = config
   if (!Array.isArray(actions)) throw Error('Expected an actions list in ' + file)
   for (const action of actions) {
     if (action.name?.toLowerCase() !== 'gitpal') continue
-    // Actions added before releases existed follow the default branch. They still work.
-    if ([command, 'npx --yes "github:yysun/gitpal"', 'npx "github:yysun/gitpal"'].includes(action.command)) {
-      return 'GitPal is already configured in ' + file
+    const launches = [command, 'npx --yes "github:yysun/gitpal" --open', 'npx "github:yysun/gitpal" --open']
+    if (launches.includes(action.command)) return 'GitPal is already configured in ' + file
+    // Upgrade only a recognized command, preserving comments and other actions.
+    const next = action.command + ' --open'
+    if (launches.includes(next)) {
+      const old = action.command
+      action.command = next
+      for (const quote of [value => "'" + value + "'", JSON.stringify]) {
+        const updated = original.replace(quote(old), quote(next))
+        if (!isDeepStrictEqual(parse(updated.replace(/^\uFEFF/, '')), config)) continue
+        writeFileSync(file, updated)
+        return 'Updated Run → GitPal in ' + file
+      }
     }
     throw Error('An action named GitPal already has a different command in ' + file)
   }

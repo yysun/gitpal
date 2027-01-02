@@ -11,7 +11,7 @@ disable-model-invocation: true
 Run the following command in the current project's working directory using the Bash tool with run_in_background set to true.
 
 \`\`\`sh
-npx --yes "github:yysun/gitpal#semver:1.x"
+npx --yes "github:yysun/gitpal#semver:1.x" --open
 \`\`\`
 
 Report any immediate launch error. Do not wait for the window to close or perform any Git operations.
@@ -35,8 +35,13 @@ export function addToClaude() {
   const file = join(dir, 'SKILL.md')
   const existing = lstatSync(file, { throwIfNoEntry: false })
   if (existing) {
-    if (existing.isFile() && readFileSync(file, 'utf8').replaceAll('\r\n', '\n') === skill) {
-      return '/gitpal is already installed at ' + file
+    if (existing.isFile() && existing.nlink === 1) {
+      const previous = readFileSync(file, 'utf8').replaceAll('\r\n', '\n')
+      if (previous === skill) return '/gitpal is already installed at ' + file
+      if (previous === skill.replace(' --open', '')) {
+        writeFileSync(file, skill)
+        return 'Updated /gitpal at ' + file
+      }
     }
     throw Error('A different /gitpal skill already exists at ' + file)
   }

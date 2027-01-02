@@ -7,7 +7,7 @@ script = ""
 [[actions]]
 name = "GitPal"
 icon = "run"
-command = 'npx --yes "github:yysun/gitpal"'
+command = 'npx --yes "github:yysun/gitpal" --open'
 
 [[actions]]
 name = "GitPal Local"

@@ -1,3 +1,4 @@
+// Create or upgrade GitPal's desktop launcher without replacing unrelated items.
 import { execFileSync } from 'node:child_process'
 import { constants, copyFileSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -31,9 +32,15 @@ function windowsShortcut(desktop, folder) {
     $shell = New-Object -ComObject WScript.Shell
     $link = $shell.CreateShortcut($file)
     if (Test-Path -LiteralPath $file) {
-      if ($link.TargetPath -ne $env:GITPAL_NODE -or $link.Arguments -cne $env:GITPAL_ARGS -or
+      if ($link.TargetPath -ne $env:GITPAL_NODE -or
           $link.WorkingDirectory -ne $env:GITPAL_FOLDER) { throw "A different desktop item already exists at $file" }
-      "Already installed at $file"
+      if ($link.Arguments -ceq $env:GITPAL_ARGS) {
+        "Already installed at $file"
+      } elseif (($link.Arguments + ' --open') -ceq $env:GITPAL_ARGS) {
+        $link.Arguments = $env:GITPAL_ARGS
+        $link.Save()
+        "Updated $file"
+      } else { throw "A different desktop item already exists at $file" }
     } else {
       $link.TargetPath = $env:GITPAL_NODE
       $link.Arguments = $env:GITPAL_ARGS
@@ -50,7 +57,7 @@ function windowsShortcut(desktop, folder) {
     return execFileSync(powershell, ['-NoProfile', '-NonInteractive', '-Command', script], {
       windowsHide: true, encoding: 'utf8', stdio: 'pipe', timeout: 30000,
       env: { ...process.env, GITPAL_DESKTOP: desktop ?? '', GITPAL_NODE: process.execPath,
-        GITPAL_ARGS: '"' + npx + '" --yes "github:yysun/gitpal#semver:1.x"', GITPAL_FOLDER: folder, GITPAL_ICON: icon }
+        GITPAL_ARGS: '"' + npx + '" --yes "github:yysun/gitpal#semver:1.x" --open', GITPAL_FOLDER: folder, GITPAL_ICON: icon }
     }).trim()
   } catch (error) {
     // Keep the embedded PowerShell script out of the viewer's error dialog.
@@ -81,13 +88,16 @@ export function macShortcut(desktop, folder, nodeDir, gitDir) {
   const script = `#!/bin/sh
 export PATH=${quote(nodeDir + ':' + gitDir)}:"$PATH"
 cd ${quote(folder)} || exit 1
-exec npx --yes "github:yysun/gitpal#semver:1.x"
+exec npx --yes "github:yysun/gitpal#semver:1.x" --open
 `
   if (exists(app)) {
-    if (exists(app).isDirectory() && exists(executable)?.isFile() && readFileSync(executable, 'utf8') === script) {
-      return 'Already installed at ' + app
-    }
-    conflict(app)
+    if (![app, contents, join(contents, 'MacOS')].every(dir => exists(dir)?.isDirectory()) ||
+        !exists(executable)?.isFile() || exists(executable).nlink !== 1) conflict(app)
+    const previous = readFileSync(executable, 'utf8')
+    if (previous === script) return 'Already installed at ' + app
+    if (previous !== script.replace(/ --open\n$/, '\n')) conflict(app)
+    writeFileSync(executable, script)
+    return 'Updated ' + app
   }
   mkdirSync(app)
   mkdirSync(join(contents, 'MacOS'), { recursive: true })

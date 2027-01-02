@@ -19,7 +19,7 @@ const detached = process.env.GITPAL_DETACHED === '1'
 delete process.env.GITPAL_DETACHED
 function launchDetached() {
   return new Promise((ok, fail) => {
-    const child = spawn(process.execPath, [fileURLToPath(import.meta.url)], {
+    const child = spawn(process.execPath, [fileURLToPath(import.meta.url), '--open'], {
       env: { ...process.env, GITPAL_DETACHED: '1' }, detached: true, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe']
     })
     child.stdout.pipe(process.stdout)
@@ -37,21 +37,31 @@ function launchDetached() {
 
 async function main() {
   supported()
-  if (process.argv[2] === '--add-to-desktop') {
-    if (process.argv.length !== 3) throw Error('Usage: gitpal --add-to-desktop')
+  const command = process.argv[2]
+  if (process.argv.length > 3 || (!local && ![undefined, '--open', '--add-to-desktop', '--add-to-claude', '--add-to-codex'].includes(command))) {
+    throw Error('Usage: gitpal [--open | --add-to-desktop | --add-to-claude | --add-to-codex]')
+  }
+  if (command === '--add-to-desktop') {
     const { addToDesktop } = await import('./desktop.mjs')
     console.log(addToDesktop())
+    console.log('Double-click GitPal on your desktop to open a repository.')
     return
   }
-  if (process.argv[2] === '--add-to-claude') {
-    if (process.argv.length !== 3) throw Error('Usage: gitpal --add-to-claude')
+  if (command === '--add-to-claude') {
     const { addToClaude } = await import('./claude.mjs')
     console.log(addToClaude())
     return
   }
   const git = findGit()
-  if (process.argv[2] === '--add-to-codex') {
-    if (process.argv.length !== 3) throw Error('Usage: gitpal --add-to-codex')
+  if (command === undefined) {
+    try {
+      const { addToDesktop } = await import('./desktop.mjs')
+      console.log(addToDesktop())
+    } catch (error) {
+      console.warn('GitPal: desktop shortcut setup failed. ' + error.message)
+    }
+  }
+  if (command === '--add-to-codex') {
     const { addToCodex } = await import('./codex.mjs')
     const { root } = repository(process.cwd(), git)
     console.log(addToCodex(root))
