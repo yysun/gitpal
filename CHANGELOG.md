@@ -3,6 +3,9 @@
 ## Unreleased
 
 - The GitPal shortcut now goes in the Applications folder of your home folder on macOS, or the Start menu on Windows. An existing desktop shortcut keeps working, and you can delete it.
+- History shows commits waiting to be pulled, and labels your main branch and its remote before other branches.
+- Labels in History are easier to read: only the icon has the color of its graph line, and the branch you have open is bold. Every label shows instead of a count of hidden ones, and branches open in other worktrees look like any other branch.
+- Changes lists the uncommitted files of every worktree. Open their diffs without leaving the one you are in, or switch to it from its heading. In History, a gold dot marks each branch with uncommitted changes.
 
 ## 1.0.0
 

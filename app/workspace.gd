@@ -877,14 +877,46 @@ func show_trouble():
 	source.explain("What you see was last read at "+read_at+" and may be out of date. GitPal keeps trying.\n\n"+trouble,"GitPal cannot read this repository")
 
 func stop_watch():
+	unwatch()
 	if not watcher.is_empty():
 		watcher.stdio.close()
 		watcher.stderr.close()
 		watcher.clear()
 
+# The bundled watcher takes few folders, so each other worktree gets one of its own, unless a
+# folder that is already watched contains it.
+var sides := {}
+
+func unwatch():
+	for side in sides.values():
+		side.stdio.close()
+		side.stderr.close()
+	sides.clear()
+
+func watch_others():
+	var wanted := {}
+	var covered: Array = snapshot.get("watchDirs",[]).duplicate()
+	var roots: Array = snapshot.get("others",[]).filter(func(tree): return not tree.failed).map(func(tree): return tree.root)
+	roots.sort()
+	for root_path in roots:
+		if not covered.any(func(dir): return root_path.begins_with(dir+"/") or root_path.begins_with(dir+"\\")):
+			covered.append(root_path)
+			wanted[root_path] = true
+	for root_path in sides.keys():
+		if not wanted.has(root_path) or not OS.is_process_running(sides[root_path].pid):
+			sides[root_path].stdio.close()
+			sides[root_path].stderr.close()
+			sides.erase(root_path)
+	for root_path in wanted:
+		if not sides.has(root_path):
+			var side := OS.execute_with_pipe(snapshot.watcher,PackedStringArray([root_path]),false)
+			if not side.is_empty():
+				sides[root_path] = side
+
 func start_watch():
 	stop_watch()
 	watcher = OS.execute_with_pipe(snapshot.watcher,PackedStringArray(snapshot.watchDirs),false)
+	watch_others()
 	backup = BACKUP_INTERVAL
 	health_check = 30.0
 	retry_delay = 2.0
@@ -909,11 +941,16 @@ func watch_repo(delta,minimized):
 		pipe_check = 0.25
 		if not watcher.is_empty() and not watcher.stdio.get_buffer(256).is_empty():
 			dirty = true
+		for side in sides.values():
+			if not side.stdio.get_buffer(256).is_empty():
+				dirty = true
 	if health_check <= 0:
 		health_check = 30.0
 		if watcher.is_empty() or not OS.is_process_running(watcher.pid):
 			start_watch()
 			dirty = true
+		else:
+			watch_others()
 	if backup <= 0:
 		dirty = true
 	if worker.is_started() or source.busy() or dialog.visible or history_menu or not gesture.is_empty():
@@ -969,6 +1006,8 @@ func merge_repo(info, asked = {}):
 	var spot = spotted()
 	snapshot.merge(info,true)
 	data.update_repo(snapshot)
+	if not suspended and not watcher.is_empty():
+		watch_others()
 	update_reminders()
 	data.lines = lines
 	data.markup = markup
@@ -1139,7 +1178,7 @@ func stop_browser():
 
 func open_browser():
 	stop_browser()
-	var request := Marshalls.utf8_to_base64(JSON.stringify({"root":snapshot.root,"path":data.file,
+	var request := Marshalls.utf8_to_base64(JSON.stringify({"root":data.content.root if data.content.root != "" else snapshot.root,"path":data.file,
 		"git":snapshot.git,"oid":data.content.source,"side":data.content.side}))
 	var helper: String = snapshot.helper.get_base_dir().path_join("browser.mjs")
 	browser = OS.execute_with_pipe(snapshot.node,[helper,request],false)
@@ -1234,7 +1273,7 @@ func arrived(ticket, text, failed := false, markup = null):
 # Keep the open file in view in Changes.
 func follow():
 	if data.follows():
-		panels[2].seek(panels[2].rows.find(data.file))
+		panels[2].seek(panels[2].marked())
 
 func working_tree():
 	dialog.hide()
@@ -1305,19 +1344,19 @@ func reveal(id):
 	panel.offset = 0 if row < fits else (row-2)*panel.ROW
 
 # Opening again what is already open keeps the place in it, but not where it came from.
-func open(path, mode, listed := false, side := ""):
+func open(path, mode, listed := false, side := "", tree := ""):
 	# What Commit opens is read on a thread of its own.
 	if worker.is_started() and side == "":
 		return
 	remember()
-	var entry = data.entry(path,mode,listed,side)
+	var entry = data.entry(path,mode,listed,side,tree)
 	var held: bool = data.holds(entry)
 	if held:
 		entry.merge(data.content)
 		data.content = entry
 		data.reading = true
 		refresh()
-	elif data.file == path and data.content.source == entry.source and data.content.side == side:
+	elif data.file == path and data.content.source == entry.source and data.content.side == side and data.content.root == tree:
 		flip(entry)
 	# Writes can outrun the watcher, so read a local file again.
 	if not held or entry.source == "":
@@ -1330,7 +1369,7 @@ func read(entry):
 	if entry.side != "":
 		source.read(ticket)
 	elif data.live:
-		read_repo(entry.kind.to_lower(),snapshot.root,-1,entry.file)
+		read_repo(entry.kind.to_lower(),entry.root if entry.root != "" else snapshot.root,-1,entry.file)
 	else:
 		arrived(ticket,data.sample())
 
@@ -1366,7 +1405,7 @@ func toggle_kind():
 	if data.holds(entry):
 		# Back before the other side arrived.
 		entry = data.content.duplicate()
-	elif entry.file == data.file and entry.side == data.content.side and entry.source == data.content.source:
+	elif entry.file == data.file and entry.side == data.content.side and entry.source == data.content.source and entry.root == data.content.root:
 		flip(entry)
 	read(entry)
 
@@ -1716,7 +1755,19 @@ func activate(i,p,double):
 					panel.refresh()
 			1:
 				select_revision(value,orbit.target.fill)
-			2: open(value,"Diff",true)
+			2:
+				if not value is Array:
+					open(value,"Diff",true)
+				elif value[0] == data.CLEAN:
+					return
+				elif value[1] != "":
+					open(value[1],"Diff",true,"",value[0])
+				elif panel.tree_at(p) != "":
+					read_tree(value[0])
+				else:
+					if not panel.folded.erase(value[0]):
+						panel.folded[value[0]] = true
+					panel.refresh()
 
 func key(event):
 	if event.keycode == KEY_ESCAPE:
@@ -1834,7 +1885,7 @@ func _input(event):
 			panels[i].over = panels[i].picker_at(p)
 			panels[i].redraw()
 		# Show what a drag would do: turn the view or pick up a panel.
-		Input.set_default_cursor_shape(Input.CURSOR_MOVE if i < 0 else Input.CURSOR_POINTING_HAND if panels[i].over >= 0 or panels[i].step_at(p) or panels[i].switch_at(p) or panels[i].kind_at(p) != "" else Input.CURSOR_DRAG if p.y < panels[i].TOP else Input.CURSOR_ARROW)
+		Input.set_default_cursor_shape(Input.CURSOR_MOVE if i < 0 else Input.CURSOR_POINTING_HAND if panels[i].over >= 0 or panels[i].step_at(p) or panels[i].switch_at(p) or panels[i].tree_at(p) != "" or panels[i].kind_at(p) != "" else Input.CURSOR_DRAG if p.y < panels[i].TOP else Input.CURSOR_ARROW)
 		if editing:
 			forward(i,event,p)
 		return

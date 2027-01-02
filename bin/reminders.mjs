@@ -35,7 +35,6 @@ export function reminders(repo, run, branch, tips, base, prunable, edited) {
     else if (behind) add('pull', 'Pull ' + count(behind), target + ' → ' + branch, 'Pull')
   }
 
-  base ||= ['main', 'master'].find(name => tips.has(name))
   const trunk = tips.get(base)
   const merged = new Set()
   if (trunk && tips.size > 1) {

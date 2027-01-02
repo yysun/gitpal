@@ -52,6 +52,7 @@ func _initialize():
 	check(graph(tips+"r:","t0").lanes == 12,"many lanes")
 	check(graph("a:b,b b:","a").rows.size() == 2,"repeated parent")
 	badges()
+	widths()
 	if not failed:
 		print("PASS lanes")
 	quit(1 if failed else 0)
@@ -66,25 +67,51 @@ func badges():
 			commit.call("b",["a"],[["remote","origin/main"],["tag","v1"],["branch","main"],["remote","up/main"]]),
 			commit.call("a",["gone"],[["remote","origin/solo"],["worktree","loose"]])]}
 	d.attach(snapshot)
-	var seen = func(id): return d.badges(id).map(func(b): return [b.name,b.kind,b.tree,b.current,b.remotes])
-	check(seen.call(0) == [["fix/one","branch",true,false,[]],["origin/one","remote",false,false,[]]],"a worktree goes by its branch")
-	check(seen.call(1) == [["main","branch",true,true,["origin","up"]],["v1","tag",false,false,[]]],"the open branch comes first, with its remotes")
-	check(seen.call(2) == [["origin/solo","remote",false,false,[]],["loose","worktree",true,false,[]]],"a detached worktree keeps its folder name")
+	var seen = func(id): return d.badges(id).map(func(b): return [b.name,b.kind,b.current,b.remotes])
+	check(seen.call(0) == [["fix/one","branch",false,[]],["origin/one","remote",false,[]]],"a worktree goes by its branch")
+	check(seen.call(1) == [["main","branch",true,["origin","up"]],["v1","tag",false,[]]],"the open branch comes first, with its remotes")
+	snapshot.base = "solo"
+	snapshot.commits[2].refs.push_front({"kind":"branch","name":"agent/x"})
+	d.update_repo(snapshot)
+	check(seen.call(2).map(func(b): return b[0]) == ["origin/solo","agent/x","loose"],"the main branch's remote comes before other branches")
+	snapshot.commits[2].refs.append({"kind":"branch","name":"solo"})
+	check(seen.call(2)[0] == ["solo","branch",false,["origin"]],"the main branch comes before other branches")
+	snapshot.commits[2].refs.pop_back()
+	snapshot.commits[2].refs.pop_front()
+	check(seen.call(2) == [["origin/solo","remote",false,[]],["loose","worktree",false,[]]],"a detached worktree keeps its folder name")
 	check([0,1,2].map(d.in_head) == [false,true,true],"commits that HEAD contains")
 	check(snapshot.trees.map(d.tree_title) == ["main","fix/one","loose"],"tab names")
 	snapshot.trees.append(tree.call("loose","topic",false))
 	snapshot.trees.push_front(tree.call("second","main",false))
 	d.update_repo(snapshot)
-	check(seen.call(1)[0] == ["main","branch",true,true,["origin","up"]] and seen.call(1).size() == 2,"the open branch is also open elsewhere")
+	check(seen.call(1)[0] == ["main","branch",true,["origin","up"]] and seen.call(1).size() == 2,"the open branch is also open elsewhere")
 	check(seen.call(2).size() == 2,"a folder name shared with a branch's worktree")
 	snapshot.trees.pop_front()
 	snapshot.trees[0].branch = ""
 	d.update_repo(snapshot)
-	check(seen.call(1)[0] == ["HEAD","branch",true,true,[]] and seen.call(1)[1] == ["main","branch",false,false,["origin","up"]],"detached HEAD")
+	check(seen.call(1)[0] == ["HEAD","branch",true,[]] and seen.call(1)[1] == ["main","branch",false,["origin","up"]],"detached HEAD")
 	snapshot.head = ""
 	d.update_repo(snapshot)
 	check([0,1,2].map(d.in_head) == [true,true,true],"nothing steps back without a HEAD")
 	check(d.subject(-1) == "No uncommitted changes","clean")
+	check(d.badges(1).all(func(b): return not b.edited),"no dots when clean")
+	snapshot.others = [{"root":"/x", "title":"fix/one", "failed":false, "working":[["a",".M"]]},{"root":"/y", "title":"v1", "failed":false, "working":[["a",".M"]]}]
+	d.update_repo(snapshot)
+	check(d.badges(0).map(func(b): return b.edited) == [true,false],"a dot on the branch with uncommitted changes")
+	check(d.badges(1).all(func(b): return not b.edited),"a tag has no dot")
 	snapshot.working = [["a","D."],["a","??"]]
 	d.update_repo(snapshot)
 	check(d.subject(-1) == "1 uncommitted file","one file listed twice")
+
+# Every label of a commit shows, if only as an icon (0).
+func widths():
+	var p = preload("res://panel.gd").new()
+	var ref = func(name): return {"name":name, "current":false, "remotes":[], "edited":false}
+	var long := "claude/a-rather-long-branch-name-1234567"
+	var short: float = p.badge_width(ref.call("main"))
+	check(p.badge_widths([],300) == [],"no labels")
+	check(p.badge_widths([ref.call("main"),ref.call(long)],2000) == [short,p.badge_width(ref.call(long))],"full names when they fit")
+	var shared: Array = p.badge_widths([ref.call(long),ref.call("main"),ref.call(long)],300)
+	check(shared[1] == short and shared[0] == shared[2] and is_equal_approx(shared[0]+shared[1]+shared[2]+18,300),"long names share the room")
+	check(p.badge_widths([ref.call(long),ref.call(long),ref.call(long)],140).slice(1) == [0.0,0.0],"the last labels become icons")
+	p.free()

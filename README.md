@@ -30,7 +30,7 @@ The command also adds a GitPal shortcut if it’s missing: to **Applications** i
 
 Windows x64 and macOS on Apple Silicon have been tested. macOS on Intel is unverified.
 
-To review a diff, select a file in **Changes**. To commit, select the uncommitted files row in **History**, click **+** beside each file you want to stage, enter a message, and click **Commit**.
+To review a diff, select a file in **Changes**, which lists the uncommitted files of every worktree. To commit, select the uncommitted files row in **History**, click **+** beside each file you want to stage, enter a message, and click **Commit**.
 
 Open **•••** for settings. Under **Add GitPal to**, choose **Applications** (**Start menu** on Windows), **Codex toolbar** for the current project, or **Claude Code** for the `/gitpal` shortcut.
 

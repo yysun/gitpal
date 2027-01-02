@@ -9,7 +9,7 @@ import { setTimeout as wait } from 'node:timers/promises'
 import { realpathSync, mkdtempSync, mkdirSync, rmSync, writeFileSync, symlinkSync, existsSync, readFileSync, statSync, utimesSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { discover, initial, inspect, detail, findGit, watcherPath, write } from '../bin/repo.mjs'
+import { discover, initial, inspect, others, detail, findGit, watcherPath, write } from '../bin/repo.mjs'
 
 function fixture(t) {
   const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'GitPal é 测试 ')))
@@ -136,6 +136,13 @@ test('branch counts compare HEAD with the configured upstream', t => {
   run('update-ref', upstream, 'HEAD')
   run('switch', 'main')
   assert.deepEqual(counts(), { behind: 2, ahead: 1 })
+  run('branch', '-D', 'other')
+  const waiting = () => inspect(root, git).commits.filter(c => c.subject.startsWith('remote')).map(c => [c.subject, c.refs.map(ref => ref.name)])
+  assert.deepEqual(waiting(), [['remote two', ['origin/topic']], ['remote one', []]], 'history lists commits to pull')
+  run('switch', '-c', 'elsewhere')
+  assert.equal(waiting().length, 2, 'also while another branch is open')
+  assert.equal(inspect(root, git).base, 'main')
+  run('switch', 'main')
   assert.equal(inspect(root, git).reminders[0].action, 'Sync…')
   run('update-ref', '-d', upstream)
   assert.equal(counts(), null)
@@ -518,6 +525,37 @@ test('history labels other worktrees and lists detached ones', t => {
   assert.deepEqual(inspect(one, git).trees.filter(tree => tree.current).map(tree => tree.name), ['1/A'])
 })
 
+test('uncommitted files of other worktrees', async t => {
+  const { base, root, git, run, path } = fixture(t)
+  const [topic, loose, clean, broken] = ['topic tree', 'loose', 'clean', 'broken'].map(name => join(base, name))
+  run('worktree', 'add', '-q', '-b', 'topic', topic)
+  run('worktree', 'add', '-q', '--detach', loose)
+  run('worktree', 'add', '-q', '-b', 'clean', clean)
+  run('worktree', 'add', '-q', '-b', 'broken', broken)
+  writeFileSync(join(topic, path), 'edited elsewhere\n')
+  mkdirSync(join(topic, 'new'))
+  writeFileSync(join(topic, 'new/é.txt'), 'new')
+  writeFileSync(join(loose, path), 'staged')
+  execFileSync(git, ['-C', loose, 'add', '.'], { windowsHide: true })
+  const read = async at => Object.fromEntries((await others(inspect(at, git).trees, git)).map(tree => [tree.title, tree]))
+  const { topic: edited, ...rest } = await read(root)
+  assert.deepEqual([edited.root, edited.failed], [topic, false])
+  assert.deepEqual(edited.working, [[path, '.M'], ['new/é.txt', '??']])
+  assert.deepEqual(rest.loose.working, [[path, 'M.']])
+  assert.deepEqual([rest.clean.working, rest.clean.failed], [[], false])
+  assert.deepEqual(Object.keys(await read(topic)).sort(), ['broken', 'clean', 'loose', 'main'], 'the open worktree is left out')
+  // One that cannot be read must not hide the others.
+  writeFileSync(join(broken, '.git'), 'gitdir: nowhere')
+  const after = await others([...inspect(root, git).trees, { path: join(base, 'missing'), name: 'missing', branch: '', current: false }], git)
+  assert.ok(after.find(tree => tree.title === 'missing').failed)
+  assert.equal(after.find(tree => tree.title === 'topic').working.length, 2)
+  // An open file of another worktree comes back with a refresh of this one.
+  const request = Buffer.from(JSON.stringify({ action: 'refresh', root, git, path, kind: 'diff', side: '', at: topic })).toString('base64')
+  const reply = JSON.parse(Buffer.from(execFileSync(process.execPath, [fileURLToPath(new URL('../bin/reader.mjs', import.meta.url)), request], { encoding: 'utf8' }), 'base64'))
+  assert.equal(reply.root, root)
+  assert.match(reply.preview, /\+edited elsewhere/)
+})
+
 test('empty repositories and shallow clones', t => {
   const { base, root, other, git, run } = fixture(t)
   assert.deepEqual([inspect(other, git).head, inspect(other, git).commits], ['', []])
@@ -597,5 +635,5 @@ if (process.env.GITPAL_TEST_ENGINE) test('Godot live repositories', { concurrenc
         env: { ...process.env, CLAUDE_CONFIG_DIR: join(base, 'claude') } })
     assert.match(stdout, /PASS live repositories/)
   })
-  await Promise.all(['refresh', 'steps', 'previews', 'fetch', 'remote', 'shortcuts'].map(live))
+  await Promise.all(['refresh', 'steps', 'previews', 'fetch', 'remote', 'shortcuts', 'worktrees'].map(live))
 })

@@ -1,5 +1,7 @@
 # Graph labels
 
+Since 2027-01-01 only a label's icon block has the color of its line. Names are neutral, and the open branch is bold with a colored outline instead of filled. Tinted names in a colored label read as if color showed the kind of branch. Every label shows, the last ones as icons when space is short, in place of "+N". A folder icon now means only a detached worktree: marking every branch open in a worktree confused the user, and the worktree picker already lists them. Lines are never gold, which means uncommitted changes.
+
 ## Summary
 
 The user found worktrees, branches and the working tree hard to read. One thing had several names: a folder name on its tab, a branch name in the graph, a separate HEAD label and a separate remote label. Label colors showed the kind and did not match the lines. Changed on 2026-12-31 after a preview that the user approved.
