@@ -37,14 +37,14 @@ function launchDetached() {
 
 async function main() {
   supported()
-  const command = process.argv[2]
-  if (process.argv.length > 3 || (!local && ![undefined, '--open', '--add-to-desktop', '--add-to-claude', '--add-to-codex'].includes(command))) {
-    throw Error('Usage: gitpal [--open | --add-to-desktop | --add-to-claude | --add-to-codex]')
+  // --add-to-desktop is the 1.0.0 name.
+  const command = process.argv[2] === '--add-to-desktop' ? '--add-to-apps' : process.argv[2]
+  if (process.argv.length > 3 || (!local && ![undefined, '--open', '--add-to-apps', '--add-to-claude', '--add-to-codex'].includes(command))) {
+    throw Error('Usage: gitpal [--open | --add-to-apps | --add-to-claude | --add-to-codex]')
   }
-  if (command === '--add-to-desktop') {
-    const { addToDesktop } = await import('./desktop.mjs')
-    console.log(addToDesktop())
-    console.log('Double-click GitPal on your desktop to open a repository.')
+  if (command === '--add-to-apps') {
+    const { addToApps } = await import('./apps.mjs')
+    console.log(addToApps())
     return
   }
   if (command === '--add-to-claude') {
@@ -55,10 +55,10 @@ async function main() {
   const git = findGit()
   if (command === undefined) {
     try {
-      const { addToDesktop } = await import('./desktop.mjs')
-      console.log(addToDesktop())
+      const { addToApps } = await import('./apps.mjs')
+      console.log(addToApps())
     } catch (error) {
-      console.warn('GitPal: desktop shortcut setup failed. ' + error.message)
+      console.warn('GitPal: shortcut setup failed. ' + error.message)
     }
   }
   if (command === '--add-to-codex') {

@@ -26,13 +26,13 @@ With Node.js 22+ and Git installed, run this command in your repository to open 
 npx "github:yysun/gitpal#semver:1.x"
 ```
 
-The command creates the desktop shortcut if it’s missing. GitPal downloads its runtime on first launch. Next time, double-click **GitPal** on your desktop and choose **Open repository…**.
+The command also adds a GitPal shortcut if it’s missing: to **Applications** in your home folder on macOS, or to the **Start menu** on Windows. GitPal downloads its runtime on first launch. Next time, open **GitPal** from Spotlight or Start and choose **Open repository…**.
 
 Windows x64 and macOS on Apple Silicon have been tested. macOS on Intel is unverified.
 
 To review a diff, select a file in **Changes**. To commit, select the uncommitted files row in **History**, click **+** beside each file you want to stage, enter a message, and click **Commit**.
 
-Open **•••** for settings. Under **Add GitPal to**, choose **Desktop**, **Codex toolbar** for the current project, or **Claude Code** for the `/gitpal` shortcut.
+Open **•••** for settings. Under **Add GitPal to**, choose **Applications** (**Start menu** on Windows), **Codex toolbar** for the current project, or **Claude Code** for the `/gitpal` shortcut.
 
 ## For developers
 

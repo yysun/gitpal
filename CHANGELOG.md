@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The GitPal shortcut now goes in the Applications folder of your home folder on macOS, or the Start menu on Windows. An existing desktop shortcut keeps working, and you can delete it.
+
 ## 1.0.0
 
 The first release.

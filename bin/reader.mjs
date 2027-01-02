@@ -23,9 +23,9 @@ try {
   const [source, file] = process.argv.slice(2)
   const request = JSON.parse(source === '--file' ? readFileSync(file, 'utf8') : Buffer.from(source, 'base64').toString())
 
-  if (request.action === 'add-desktop') {
-    const { addToDesktop } = await import('./desktop.mjs')
-    respond({ message: addToDesktop() })
+  if (request.action === 'add-apps') {
+    const { addToApps } = await import('./apps.mjs')
+    respond({ message: addToApps() })
   } else if (request.action === 'add-claude') {
     const { addToClaude } = await import('./claude.mjs')
     respond({ message: addToClaude() })

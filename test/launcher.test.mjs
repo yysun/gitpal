@@ -18,16 +18,16 @@ function temp(t) {
   return path
 }
 
-test('bare CLI sets up the desktop before launch, while --open bypasses setup', t => {
-  // Isolate the entry point from the real desktop and engine.
+test('bare CLI adds the shortcut before launch, while --open bypasses setup', t => {
+  // Isolate the entry point from the real apps folder and engine.
   const cwd = temp(t)
   const bin = join(cwd, 'bin')
   mkdirSync(bin)
   const cli = join(bin, 'gitpal.mjs')
   copyFileSync(new URL('../bin/gitpal.mjs', import.meta.url), cli)
   writeFileSync(join(cwd, 'package.json'), '{"version":"test"}')
-  writeFileSync(join(bin, 'desktop.mjs'), `
-    export const addToDesktop = () => "Installed shortcut"
+  writeFileSync(join(bin, 'apps.mjs'), `
+    export const addToApps = () => "Installed shortcut"
   `)
   writeFileSync(join(bin, 'repo.mjs'), `
     export function supported() {}
@@ -46,11 +46,13 @@ test('bare CLI sets up the desktop before launch, while --open bypasses setup', 
     cwd, windowsHide: true, encoding: 'utf8', timeout: 10000, stdio: 'pipe'
   })
   assert.match(run(), /^Installed shortcut\r?\nGitPal viewer/)
-  const installed = run('--add-to-desktop')
-  assert.match(installed, /Installed shortcut/)
-  assert.doesNotMatch(installed, /GitPal viewer/)
+  for (const flag of ['--add-to-apps', '--add-to-desktop']) {
+    const installed = run(flag)
+    assert.match(installed, /Installed shortcut/)
+    assert.doesNotMatch(installed, /GitPal viewer/)
+  }
   assert.match(run('--open'), /^GitPal viewer/)
-  writeFileSync(join(bin, 'desktop.mjs'), 'export function addToDesktop() { throw Error("Conflict") }')
+  writeFileSync(join(bin, 'apps.mjs'), 'export function addToApps() { throw Error("Conflict") }')
   assert.match(run(), /^GitPal viewer/)
   assert.throws(() => run('--unknown'), /Usage/)
 })

@@ -493,7 +493,7 @@ func menu():
 			button(options,"Last auto-fetch failed…",source.explain.bind(fetch_error,"Auto-fetch failed"))
 	if data.live:
 		settings.group("ADD GITPAL TO")
-		button(options,"Desktop",read_repo.bind("add-desktop",snapshot.root))
+		button(options,"Start menu" if OS.get_name() == "Windows" else "Applications",read_repo.bind("add-apps",snapshot.root))
 		var codex := button(options,"Codex toolbar (current project)",read_repo.bind("add-codex",snapshot.root))
 		codex.disabled = snapshot.get("chooser",false)
 		codex.tooltip_text = "Open a repository first" if codex.disabled else snapshot.root

@@ -833,7 +833,7 @@ func menu_item(title):
 func shortcuts():
 	w.menu()
 	check(menu_item("Codex toolbar (current project)").disabled,"chooser needs a project")
-	check(not menu_item("Desktop").disabled,"desktop available without a project")
+	check(not menu_item("Start menu" if OS.get_name() == "Windows" else "Applications").disabled,"shortcut available without a project")
 	var home := OS.get_environment("CLAUDE_CONFIG_DIR").replace("\\","/")
 	check(home == config.base.replace("\\","/").path_join("claude"),"temporary Claude config")
 	menu_item("Claude Code").pressed.emit()

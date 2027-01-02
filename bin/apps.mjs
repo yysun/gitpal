@@ -1,4 +1,5 @@
-// Create or upgrade GitPal's desktop launcher without replacing unrelated items.
+// Add GitPal to ~/Applications or the Start menu without replacing unrelated items.
+// Both are per user, so setup never needs administrator rights.
 import { execFileSync } from 'node:child_process'
 import { constants, copyFileSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -10,12 +11,12 @@ function exists(path) {
 }
 
 function conflict(path) {
-  throw Error('A different desktop item already exists at ' + path)
+  throw Error('A different item already exists at ' + path)
 }
 
-// Use the Windows known folder so redirected desktops (including OneDrive) work.
+// Use the Windows known folder so redirected Start menus work.
 // Pass paths as data, never as PowerShell source.
-function windowsShortcut(desktop, folder) {
+function windowsShortcut(apps, folder) {
   const npx = join(dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npx-cli.js')
   if (!exists(npx)) throw Error('Cannot find npx alongside Node.js at ' + npx)
   const icon = join(folder, 'gitpal.ico')
@@ -26,21 +27,17 @@ function windowsShortcut(desktop, folder) {
   const script = `
     $ErrorActionPreference = 'Stop'
     [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
-    $desktop = $env:GITPAL_DESKTOP
-    if (!$desktop) { $desktop = [Environment]::GetFolderPath('DesktopDirectory') }
-    $file = Join-Path $desktop 'GitPal.lnk'
+    $apps = $env:GITPAL_APPS
+    if (!$apps) { $apps = [Environment]::GetFolderPath('Programs') }
+    if (!$apps) { throw 'Cannot find the Start menu folder.' }
+    $file = Join-Path $apps 'GitPal.lnk'
     $shell = New-Object -ComObject WScript.Shell
     $link = $shell.CreateShortcut($file)
     if (Test-Path -LiteralPath $file) {
       if ($link.TargetPath -ne $env:GITPAL_NODE -or
-          $link.WorkingDirectory -ne $env:GITPAL_FOLDER) { throw "A different desktop item already exists at $file" }
-      if ($link.Arguments -ceq $env:GITPAL_ARGS) {
-        "Already installed at $file"
-      } elseif (($link.Arguments + ' --open') -ceq $env:GITPAL_ARGS) {
-        $link.Arguments = $env:GITPAL_ARGS
-        $link.Save()
-        "Updated $file"
-      } else { throw "A different desktop item already exists at $file" }
+          $link.WorkingDirectory -ne $env:GITPAL_FOLDER -or
+          $link.Arguments -cne $env:GITPAL_ARGS) { throw "A different item already exists at $file" }
+      "Already installed at $file"
     } else {
       $link.TargetPath = $env:GITPAL_NODE
       $link.Arguments = $env:GITPAL_ARGS
@@ -56,12 +53,12 @@ function windowsShortcut(desktop, folder) {
   try {
     return execFileSync(powershell, ['-NoProfile', '-NonInteractive', '-Command', script], {
       windowsHide: true, encoding: 'utf8', stdio: 'pipe', timeout: 30000,
-      env: { ...process.env, GITPAL_DESKTOP: desktop ?? '', GITPAL_NODE: process.execPath,
+      env: { ...process.env, GITPAL_APPS: apps ?? '', GITPAL_NODE: process.execPath,
         GITPAL_ARGS: '"' + npx + '" --yes "github:yysun/gitpal#semver:1.x" --open', GITPAL_FOLDER: folder, GITPAL_ICON: icon }
     }).trim()
   } catch (error) {
     // Keep the embedded PowerShell script out of the viewer's error dialog.
-    throw Error(error.stderr?.trim().split(/\r?\n/)[0] || 'Could not create the Windows desktop shortcut.')
+    throw Error(error.stderr?.trim().split(/\r?\n/)[0] || 'Could not create the Start menu shortcut.')
   }
 }
 
@@ -80,8 +77,8 @@ function quote(value) {
   return "'" + value.replaceAll("'", "'\\''") + "'"
 }
 
-export function macShortcut(desktop, folder, nodeDir, gitDir) {
-  const app = join(desktop, 'GitPal.app')
+export function macShortcut(apps, folder, nodeDir, gitDir) {
+  const app = join(apps, 'GitPal.app')
   const contents = join(app, 'Contents')
   const executable = join(contents, 'MacOS', 'GitPal')
   // Finder doesn't inherit the user's interactive shell PATH.
@@ -93,12 +90,11 @@ exec npx --yes "github:yysun/gitpal#semver:1.x" --open
   if (exists(app)) {
     if (![app, contents, join(contents, 'MacOS')].every(dir => exists(dir)?.isDirectory()) ||
         !exists(executable)?.isFile() || exists(executable).nlink !== 1) conflict(app)
-    const previous = readFileSync(executable, 'utf8')
-    if (previous === script) return 'Already installed at ' + app
-    if (previous !== script.replace(/ --open\n$/, '\n')) conflict(app)
-    writeFileSync(executable, script)
-    return 'Updated ' + app
+    if (readFileSync(executable, 'utf8') !== script) conflict(app)
+    return 'Already installed at ' + app
   }
+  // A new Mac account has no ~/Applications.
+  mkdirSync(apps, { recursive: true })
   mkdirSync(app)
   mkdirSync(join(contents, 'MacOS'), { recursive: true })
   mkdirSync(join(contents, 'Resources'))
@@ -108,14 +104,21 @@ exec npx --yes "github:yysun/gitpal#semver:1.x" --open
   return 'Created ' + app
 }
 
-export function addToDesktop({ desktop, base } = {}) {
+// The new shortcut is out of sight, so say where to find it.
+function withHint(message, hint) {
+  return message.startsWith('Created') ? message + '\n' + hint : message
+}
+
+export function addToApps({ apps, base } = {}) {
   const windows = process.platform === 'win32'
   const data = base ?? (windows ? process.env.LOCALAPPDATA : join(homedir(), 'Library', 'Application Support'))
   if (!data) throw Error('Restore LOCALAPPDATA and retry.')
+  // Earlier desktop shortcuts also start in this folder, so keep its name.
   const folder = join(data, 'GitPal', 'Desktop')
   mkdirSync(folder, { recursive: true })
-  if (windows) return windowsShortcut(desktop, folder)
+  if (windows) return withHint(windowsShortcut(apps, folder), 'Next time, press Start and type GitPal.')
   const nodeDir = dirname(process.execPath)
   if (!exists(join(nodeDir, 'npx'))) throw Error('Cannot find npx alongside Node.js in ' + nodeDir)
-  return macShortcut(desktop ?? join(homedir(), 'Desktop'), folder, nodeDir, dirname(findGit()))
+  return withHint(macShortcut(apps ?? join(homedir(), 'Applications'), folder, nodeDir, dirname(findGit())),
+    'Next time, open GitPal from Spotlight or the Applications folder in your home folder.')
 }
