@@ -55,6 +55,8 @@ test('bare CLI adds the shortcut before launch, while --open bypasses setup', t 
   writeFileSync(join(bin, 'apps.mjs'), 'export function addToApps() { throw Error("Conflict") }')
   assert.match(run(), /^GitPal viewer/)
   assert.throws(() => run('--unknown'), /Usage/)
+  writeFileSync(join(cwd, 'package.json'), '{"version":"test","dependencies":{"godotpal":"1","gitpal-absent":"1"}}')
+  assert.throws(() => run('--open'), /Missing packages: gitpal-absent\. Run npm ci/)
 })
 
 test('Claude setup installs a manual personal skill outside Git and protects custom commands', {

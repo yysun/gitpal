@@ -2,6 +2,7 @@
 // Launch only the packaged project. The worktree is an input to Git, never Godot's cwd.
 import { spawn } from 'node:child_process'
 import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -33,6 +34,15 @@ function launchDetached() {
       ok()
     })
   })
+}
+
+// A source checkout can keep an older install after a dependency is added. Previews would then fail without a reason.
+function requireDependencies(dependencies = {}) {
+  const { resolve } = createRequire(import.meta.url)
+  const missing = Object.keys(dependencies).filter(name => {
+    try { resolve(name) } catch (error) { return error.code === 'MODULE_NOT_FOUND' }
+  })
+  if (missing.length) throw Error('Missing packages: ' + missing.join(', ') + '. Run npm ci in the GitPal folder, then start GitPal again.')
 }
 
 async function main() {
@@ -68,7 +78,8 @@ async function main() {
     return
   }
   if (process.platform === 'win32' && !local && !detached) return launchDetached()
-  const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url)))
+  const { version, dependencies } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url)))
+  requireDependencies(dependencies)
   const snapshot = { version, git, watcher: watcherPath(), node: process.execPath, helper: fileURLToPath(new URL('reader.mjs', import.meta.url)),
     ...initial(process.cwd(), git) }
   const base = process.platform === 'win32' ? process.env.LOCALAPPDATA : join(homedir(), 'Library', 'Caches')
