@@ -1,5 +1,10 @@
 # Agent Instructions
 
+## Testing
+
+- Match tests to the change. For docs, text or images, run only the tests that read the changed files, or none if no test does.
+- For code, run the tests that cover the changed behavior. Run the full suite before a release, or when a change reaches across areas.
+- Run each check once. Rerun only what failed or what a later edit affects.
 - Run tests headless whenever possible.
 
 ## Writing the README
