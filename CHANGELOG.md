@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Remove all merged worktrees at once, from the top bar or Reminders. Dismiss a worktree's reminder to keep it.
 - History shows the number of local branches and worktrees beside the number of commits.
 - The GitPal shortcut now goes in the Applications folder of your home folder on macOS, or the Start menu on Windows. An existing desktop shortcut keeps working, and you can delete it.
 - Discard the unstaged changes of one file in Commit. GitPal asks first, and moves your version to the Trash or Recycle Bin.

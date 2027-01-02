@@ -345,7 +345,12 @@ func update_reminders():
 		for child in row.get_children():
 			row.remove_child(child)
 			child.queue_free()
+		var merged := merged_trees()
 		for item in reminders:
+			if merged.size() > 1 and item == merged[0]:
+				var all := button(row,"Remove %d merged worktrees" % merged.size(),remove_merged)
+				all.tooltip_text = "\n".join(merged.map(func(tree): return tree.branch))
+				dress_reminder(all)
 			add_reminder_button(row,item)
 		row.reset_size()
 
@@ -361,6 +366,9 @@ func add_reminder_button(row,item):
 		text = item.title
 	var shortcut := button(row,text,show_reminders if item.action == "" else act_on_reminder.bind(item))
 	shortcut.tooltip_text = item.title+"\n"+item.detail
+	dress_reminder(shortcut)
+
+func dress_reminder(shortcut: Button):
 	shortcut.flat = false
 	shortcut.mouse_default_cursor_shape = CURSOR_POINTING_HAND
 	style_reminder(shortcut)
@@ -441,8 +449,33 @@ func show_reminders():
 			dismissed.erase(snapshot.root)
 			update_reminders()
 			show_reminders())
+	if merged_trees().size() > 1:
+		button(actions,"Remove %d merged worktrees…" % merged_trees().size(),remove_merged)
 	button(actions,"Close",dialog.hide)
 	center_dialog()
+
+# Dismissed ones are left out, so dismissing a worktree keeps it.
+func merged_trees() -> Array:
+	return reminders.filter(func(item): return item.action == "Remove")
+
+func remove_merged():
+	var items := merged_trees()
+	if items.is_empty() or source.busy() or worker.is_started():
+		return
+	dialog.hide()
+	var choice := {"alsoRemote":false}
+	var extra := VBoxContainer.new()
+	extra.add_child(source.passage("\n".join(items.map(func(item): return item.branch+"\n    "+item.path))))
+	var remote := items.filter(func(item): return item.get("remote") != null).size()
+	if remote > 0:
+		var also := CheckBox.new()
+		also.text = "Also delete %d of these branches on the remote" % remote
+		also.toggled.connect(func(on): choice.alsoRemote = on)
+		extra.add_child(also)
+	source.ask("This also deletes their local branches. GitPal will check that each worktree is clean and its branch is still merged into %s." % items[0].base,
+		func(): source.remove_worktrees(items.map(func(item):
+			return item.merged({"alsoRemote":choice.alsoRemote and item.get("remote") != null}))),
+		"Remove all","Remove %d merged worktrees?" % items.size(),extra)
 
 func dismiss_reminder(item):
 	dismissed[snapshot.root].append(item)

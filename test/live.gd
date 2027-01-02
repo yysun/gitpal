@@ -383,6 +383,7 @@ func remote_actions():
 	await until(func(): return not w.source.busy(),"cleanup completes")
 	check(OS.execute(config.snapshot.git,["-C",remote,"rev-parse","--verify","--quiet","refs/heads/done"]) != 0,"remote branch deleted")
 	check(not w.dialog.visible and w.reminders.is_empty() and not w.snapshot.branches.has("done"),"cleanup refresh")
+	await remove_all_merged()
 	git(["branch","incoming"])
 	git(["switch","incoming"])
 	git(["commit","--allow-empty","-m","Incoming"])
@@ -440,6 +441,50 @@ func remote_actions():
 	w.act_on_reminder(found.call()[0])
 	await until(func(): return w.snapshot.root.ends_with("loose"),"reminder opens the worktree")
 	check(w.reminders.any(func(item): return item.kind == "detached"),"the open worktree keeps the warning")
+
+func remove_all_merged():
+	# Opening a repository also fetches, which would get in the way of the steps below.
+	w.auto_fetch = false
+	var names = ["plain","cached","locked","kept"]
+	var at = func(tree): return config.base.path_join("all "+tree)
+	var exists = func(tree): return DirAccess.dir_exists_absolute(at.call(tree))
+	for tree in names:
+		git(["branch",tree])
+		git(["update-ref","-m","commit: Work","refs/heads/"+tree,"HEAD~1"])
+		git(["worktree","add",at.call(tree),tree])
+	git(["config","core.excludesFile",config.base.path_join("ignore")])
+	FileAccess.open(config.base.path_join("ignore"),FileAccess.WRITE).store_string("cache\n")
+	FileAccess.open(at.call("cached").path_join("cache"),FileAccess.WRITE).store_string("x")
+	w.read_repo("inspect",config.a)
+	await loaded()
+	await until(func(): return w.merged_trees().size() == 4,"merged worktrees appear")
+	check(w.quick_actions.get_child(0).text == "Remove 4 merged worktrees","one shortcut for all")
+	w.dismiss_reminder(w.merged_trees().filter(func(item): return item.branch == "kept")[0])
+	w.dialog.hide()
+	# The watcher may still be reading the new worktrees. Shortcuts do nothing meanwhile.
+	await until(func(): return not w.worker.is_started() and not w.source.busy(),"quiet before the removal")
+	w.quick_actions.get_child(0).pressed.emit()
+	var listed = w.options.get_child(-2).get_child(0).text
+	check(listed.contains("plain") and listed.contains("cached") and not listed.contains("kept"),"lists what goes, without dismissed ones")
+	w.options.get_child(-1).get_child(0).pressed.emit()
+	check(not w.source.busy() and exists.call("plain"),"cancel keeps them all")
+	w.quick_actions.get_child(0).pressed.emit()
+	git(["worktree","lock",at.call("locked")])
+	w.options.get_child(-1).get_child(-1).pressed.emit()
+	await until(func(): return not w.source.busy(),"bulk cleanup completes")
+	check(not exists.call("plain") and exists.call("cached") and exists.call("locked") and exists.call("kept"),"removes only what is safe")
+	listed = w.options.get_child(-2).text
+	check(w.dialog.visible and listed.contains("cache") and listed.contains("locked: Nothing was removed"),"one question, with the failure")
+	w.options.get_child(-1).get_child(-1).pressed.emit()
+	await until(func(): return not w.source.busy(),"ignored files confirmed")
+	check(not exists.call("cached") and not w.dialog.visible and not w.source.blocked,"confirmed worktree removed")
+	check(not w.snapshot.branches.has("plain") and not w.snapshot.branches.has("cached") and w.snapshot.branches.has("locked"),"branches follow")
+	git(["worktree","unlock",at.call("locked")])
+	for tree in ["locked","kept"]:
+		git(["worktree","remove",at.call(tree)])
+		git(["branch","-D",tree])
+	w.read_repo("inspect",config.a)
+	await loaded()
 
 func fetch_counts():
 	w.auto_fetch = false
