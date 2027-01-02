@@ -1,6 +1,6 @@
 # Discard scenarios
 
-Use disposable Git repositories. `test/source.gd` covers 1–6 headless with a stand-in for the Trash.
+Use disposable Git repositories. `test/source.gd` covers 1–6 headless with a stand-in for the Trash, except the failing filter in 6, which `test/source.test.mjs` covers.
 
 1. Stage a file, edit it again, and press ↺ on it under Changes. The question names it and says staged changes stay. Cancel: nothing changes. Confirm: it equals the staged version, and the edits are in the Trash.
 2. Press ↺ on a new file and confirm: it is in the Trash and no longer listed. Press it on a deleted file and confirm: it is back.

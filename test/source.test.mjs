@@ -6,8 +6,8 @@ import { execFileSync, spawn } from 'node:child_process'
 import { setTimeout as wait } from 'node:timers/promises'
 import { realpathSync, mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync, existsSync, unlinkSync, utimesSync, symlinkSync, renameSync, readdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, parse } from 'node:path'
-import { inspect, detail, findGit, initial, watcherPath, write } from '../bin/repo.mjs'
+import { join } from 'node:path'
+import { inspect, detail, findGit, initial, recoverable, watcherPath, write } from '../bin/repo.mjs'
 
 const reader = fileURLToPath(new URL('../bin/reader.mjs', import.meta.url))
 const odd = 'dir/a [1] é.txt'
@@ -148,7 +148,7 @@ function discarding(t, options) {
   }
   return { ...f, step, trash, thrown, discard, text: path => readFileSync(join(f.root, path), 'utf8') }
 }
-const noBin = windows && !existsSync(join(parse(tmpdir()).root, '$Recycle.Bin')) && 'the drive has no Recycle Bin'
+const noBin = !recoverable(tmpdir()) && 'the drive has no Recycle Bin'
 
 test('discard returns one file to its staged or committed version and keeps the edits', { skip: noBin }, t => {
   const { put, act, status, step, discard, thrown, text } = discarding(t)
@@ -211,7 +211,7 @@ test('discard takes a link and not its target, and never goes through one', { sk
   assert.deepEqual([readFileSync(join(root, 'b.txt'), 'utf8'), readFileSync(join(root, 'target'), 'utf8')], ['one\n', 'keep'])
   renameSync(join(root, 'dir'), join(base, 'outside'))
   symlinkSync(join(base, 'outside'), join(root, 'dir'))
-  assert.throws(() => step(odd), /taken the place of a folder/)
+  assert.throws(() => step(odd), /Nothing was discarded.*taken the place of a folder/)
   assert.ok(status().includes('?? dir'))
 })
 
@@ -242,13 +242,19 @@ test('discard stops when the file or its staged version changed', { skip: noBin 
   // A locked index stops the restore, and a second try finishes it.
   put(odd, 'mine')
   const lock = join(root, '.git', 'index.lock')
-  assert.throws(() => discard(odd, () => writeFileSync(lock, '')), error => /Another program is using/.test(error.message) && !/Nothing was/.test(error.message))
+  assert.throws(() => discard(odd, () => writeFileSync(lock, '')), error => /index\.lock/.test(error.message) && !/Nothing was/.test(error.message))
   unlinkSync(lock)
   discard(odd)
   assert.equal(text(odd), 'one\n')
   run('init', '-q', join(base, 'repo', 'nested'))
   put('nested/file', 'x')
   assert.throws(() => step('nested/file'), /no unstaged changes/)
+})
+
+test('discard needs a Recycle Bin on Windows', () => {
+  assert.equal(recoverable('/', 'darwin'), true)
+  // No drive of a Mac has one, so the Windows rule refuses there. A drive that does not exist has none either.
+  assert.equal(recoverable(windows ? '\\\\.\\none\\repo' : '/', 'win32'), false)
 })
 
 test('discard refuses a conflict', t => {

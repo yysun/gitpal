@@ -322,7 +322,7 @@ func bin() -> String:
 
 func explain_failure(step: Dictionary, error: String):
 	if step.get("trashed",false):
-		explain("%s is in the %s, with the edits you discarded.\n\n%s\n\nIf the file is listed as deleted, ↺ brings back the version in Git." % [step.paths[0],bin(),error],"Discarded, but not restored")
+		explain("%s is in the %s, with the edits you discarded.\n\n%s\n\nIf the file is listed as deleted, press ↺ on it to finish." % [step.paths[0],bin(),error],"Discarded, but not restored")
 	else:
 		# The commit may exist all the same. Then the text says what is known.
 		explain(error,"" if error.begins_with("Check the repository") else "Git could not "+step.action)

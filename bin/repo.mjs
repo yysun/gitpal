@@ -422,7 +422,8 @@ export function write({ root, action, paths = [], message, staged, label, head, 
   // Agents lock the index briefly. Wait before any check, so that a commit sees what they staged.
   const lock = run('rev-parse', '--path-format=absolute', '--git-path', 'index.lock')
   for (let i = 0; i < 20 && existsSync(lock); i++) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50)
-  if (existsSync(lock)) throw Error((trashed ? 'Another' : 'Nothing was changed, because another') + ' program is using this repository. Try again when it ends. If none is running, delete ' + lock)
+  // Once a discarded file has left, Git itself reports the lock if it still needs the index.
+  if (existsSync(lock) && !trashed) throw Error('Nothing was changed, because another program is using this repository. Try again when it ends. If none is running, delete ' + lock)
   const act = (input, args, limit) => change(run, git, root, input, args, limit, automatic)
   const names = (...args) => {
     const fields = run('diff', '--cached', '--name-status', '-z', '--no-renames', '--ignore-submodules=none', ...args).split('\0')
@@ -632,17 +633,22 @@ function unstaged(root, run, path) {
   return { code, index, file, added: index !== '' && announced() }
 }
 
+// Windows deletes for good, without asking, on a drive without a Recycle Bin.
+export function recoverable(root, platform = process.platform) {
+  return platform !== 'win32' || existsSync(join(parse(root).root, '$Recycle.Bin'))
+}
+
 // Three steps, because only the window can reach the Trash. First a question, then a last check before
 // the window moves the file, then the staged version comes back. No step overwrites a file.
 function discard(root, run, act, path, seen, trashed) {
   const bin = process.platform === 'win32' ? 'Recycle Bin' : 'Trash'
-  const now = unstaged(root, run, path)
+  let now
+  try { now = unstaged(root, run, path) } catch (error) { throw Error((trashed ? '' : 'Nothing was discarded. ') + error.message) }
   const was = seen ? JSON.parse(seen) : now
   if (!trashed) {
     if (!now.code) throw Error('Nothing was discarded. ' + path + ' has no unstaged changes any more.')
     if (/U|AA|DD/.test(now.code)) throw Error('Nothing was discarded. ' + path + ' has a merge conflict.')
-    // Windows deletes for good, without asking, where there is no Recycle Bin.
-    if (now.file && process.platform === 'win32' && !existsSync(join(parse(root).root, '$Recycle.Bin')))
+    if (now.file && !recoverable(root))
       throw Error('Nothing was discarded. This drive has no Recycle Bin, so the file could not be recovered.')
     if (!seen) return { seen: JSON.stringify(now), ...question() }
     if (JSON.stringify(now) !== seen) throw Error('Nothing was discarded. ' + path + ' changed after you were asked. Review it and try again.')

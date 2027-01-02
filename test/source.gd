@@ -978,13 +978,16 @@ func discard():
 	undo.call("b.txt")
 	await asked.call("Discard changes?")
 	await choose("Discard")
-	# Presses meanwhile are not lined up, and a background fetch has to wait.
+	# Presses meanwhile are not lined up, and a background fetch has to wait for the restore.
+	state.after = func(): (func(): state.order = [s.running.get("trashed",false),s.queue.map(func(step): return step.action)]).call_deferred()
 	sign_of("unstaged","b.txt")
 	s.message.text = "Too early"
 	key(KEY_ENTER,true)
 	s.fetch(true)
 	await idle()
 	check(body.call("b.txt") == "staged\n" and binned.call() == "mine\n" and "b.txt" in s.found.staged and not "b.txt" in s.found.unstaged,"discarded "+said())
+	check(state.order == [true,["fetch"]],"restore comes first "+str(state.order))
+	state.after = func(): pass
 	check(subject() == "Initial" and not w.dialog.visible and not s.blocked,"nothing else happened "+said())
 	# New and deleted files.
 	undo.call("dir/new é [1].txt")
@@ -1045,7 +1048,7 @@ func discard():
 	undo.call("gone.txt")
 	await asked.call("Discard changes?")
 	await choose("Discard")
-	await until(func(): return "Another program is using" in said(),"locked "+said())
+	await until(func(): return "index.lock" in said(),"locked "+said())
 	check("with the edits you discarded" in said() and not "Nothing was" in said(),"no false claim "+said())
 	DirAccess.remove_absolute(config.a.path_join(".git/index.lock"))
 	state.after = func(): pass
