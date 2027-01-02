@@ -1702,8 +1702,6 @@ func activate(i,p,double):
 		return
 	var kind: String = panel.kind_at(p)
 	if kind != "":
-		if kind == "Image":
-			return
 		if kind == "Open in browser":
 			if not double:
 				open_browser()
@@ -1713,7 +1711,7 @@ func activate(i,p,double):
 				toggle_kind()
 			else:
 				panel.refresh()
-		elif kind.replace("Text","File") != source.latest().kind:
+		elif ("File" if kind in ["Text","Image"] else kind) != source.latest().kind:
 			toggle_kind()
 		return
 	if panel.switch_at(p):
